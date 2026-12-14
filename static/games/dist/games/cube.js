@@ -1,9 +1,9 @@
 "use strict";
 // --- src/cube.ts ---
 "use strict";
-// 3x3x3 Rubik's cube model: facelet state, move notation parser and validation.
+// NxNxN Rubik's cube model: facelet state, move notation parser and validation.
 //
-// Facelet layout follows Kociemba's convention (URFDLB order, 9 stickers per face):
+// Facelet layout follows Kociemba's convention (URFDLB order, N² stickers per face):
 //   U: viewed from above, B at the top         R: viewed from the right, U at the top
 //   F: viewed from the front, U at the top     D: viewed from below, F at the top
 //   L: viewed from the left, U at the top      B: viewed from the back, U at the top
@@ -11,23 +11,22 @@
 var Rubik;
 (function (Rubik) {
     Rubik.FACES = 'URFDLB';
-    const ALL = [-1, 0, 1];
-    const DEFS = {
-        R: { axis: 0, layers: [1], dir: -1 }, L: { axis: 0, layers: [-1], dir: 1 }, M: { axis: 0, layers: [0], dir: 1 },
-        Rw: { axis: 0, layers: [0, 1], dir: -1 }, Lw: { axis: 0, layers: [-1, 0], dir: 1 }, x: { axis: 0, layers: ALL, dir: -1 },
-        U: { axis: 1, layers: [1], dir: -1 }, D: { axis: 1, layers: [-1], dir: 1 }, E: { axis: 1, layers: [0], dir: 1 },
-        Uw: { axis: 1, layers: [0, 1], dir: -1 }, Dw: { axis: 1, layers: [-1, 0], dir: 1 }, y: { axis: 1, layers: ALL, dir: -1 },
-        F: { axis: 2, layers: [1], dir: -1 }, B: { axis: 2, layers: [-1], dir: 1 }, S: { axis: 2, layers: [0], dir: -1 },
-        Fw: { axis: 2, layers: [0, 1], dir: -1 }, Bw: { axis: 2, layers: [-1, 0], dir: 1 }, z: { axis: 2, layers: ALL, dir: -1 },
-    };
-    Rubik.BASES = Object.keys(DEFS);
-    /** Convert a swipe along one projected tangent to an outer or middle layer turn. */
-    function layerTurn(axis, layer, sign) {
-        const base = Rubik.BASES.find(name => {
-            const def = DEFS[name];
-            return def.axis === axis && def.layers.length === 1 && def.layers[0] === layer;
-        });
-        return { base, turns: DEFS[base].dir === sign ? 1 : 3 };
+    Rubik.MAX_ORDER = 17;
+    function validOrder(n) {
+        return Number.isInteger(n) && n >= 2 && n <= Rubik.MAX_ORDER;
+    }
+    Rubik.validOrder = validOrder;
+    Rubik.orderOf = (state) => Math.sqrt(state.length / 6);
+    Rubik.BASES = [...Rubik.FACES, ...Array.from(Rubik.FACES, f => f + 'w'), ...'MESxyz'];
+    const axisOf = (face) => 'RLMx'.includes(face) ? 0 : 'UDEy'.includes(face) ? 1 : 2;
+    const dirOf = (face) => 'LDBME'.includes(face) ? 1 : -1;
+    /** Single-layer moves count from the closer face. Half-integer coordinates
+     * keep even cubes symmetric about zero without a fictitious middle layer. */
+    function layerTurn(axis, layer, sign, n = 3) {
+        const depth = (n + 1) / 2 - Math.abs(layer);
+        const face = (layer === 0 ? 'MES' : layer > 0 ? 'RUF' : 'LDB')[axis];
+        const base = layer === 0 || depth === 1 ? face : depth + face;
+        return { base, turns: dirOf(face) === sign ? 1 : 3 };
     }
     Rubik.layerTurn = layerTurn;
     // ---- Facelet geometry ---------------------------------------------------
@@ -39,23 +38,31 @@ var Rubik;
         { n: [-1, 0, 0], right: [0, 0, 1], down: [0, -1, 0] }, // L
         { n: [0, 0, -1], right: [-1, 0, 0], down: [0, -1, 0] }, // B
     ];
-    Rubik.FACELETS = (() => {
-        const out = [];
+    const key = (p, n) => p.join(',') + '|' + n.join(',');
+    const spins = new WeakMap();
+    const geometries = new Map();
+    function geometry(order) {
+        const cached = geometries.get(order);
+        if (cached)
+            return cached;
+        if (!validOrder(order))
+            throw new RangeError('Invalid cube order');
+        const faces = [];
+        const r = (order - 1) / 2;
         for (const { n, right, down } of FACE_FRAMES) {
-            for (let i = 0; i < 9; i++) {
-                const col = (i % 3) - 1, row = Math.floor(i / 3) - 1;
-                const pos = [
-                    n[0] + col * right[0] + row * down[0],
-                    n[1] + col * right[1] + row * down[1],
-                    n[2] + col * right[2] + row * down[2],
-                ];
-                out.push({ pos, normal: n });
+            for (let i = 0; i < order * order; i++) {
+                const col = i % order - r, row = Math.floor(i / order) - r;
+                const coord = (a) => n[a] * r + col * right[a] + row * down[a];
+                faces.push({ pos: [coord(0), coord(1), coord(2)], normal: n });
             }
         }
-        return out;
-    })();
-    const key = (p, n) => p.join(',') + '|' + n.join(',');
-    const INDEX = new Map(Rubik.FACELETS.map((f, i) => [key(f.pos, f.normal), i]));
+        const index = new Map(faces.map((f, i) => [key(f.pos, f.normal), i]));
+        const g = { faces, index, perms: new Map() };
+        geometries.set(order, g);
+        return g;
+    }
+    Rubik.facelets = (n) => geometry(n).faces;
+    Rubik.FACELETS = Rubik.facelets(3);
     /** Rotates a vector by `q` quarter turns about the given axis (right-hand rule). */
     function rotate(v, axis, q) {
         let [x, y, z] = v;
@@ -72,45 +79,72 @@ var Rubik;
     Rubik.rotate = rotate;
     /** Signed quarter turns about +axis (2 for half turns, keeps the clockwise sign for animation). */
     function quarterTurns(move) {
-        const def = DEFS[move.base];
-        return def.dir * (move.turns === 3 ? -1 : move.turns);
+        return dirOf(move.base.replace(/^\d+/, '')[0]) * (move.turns === 3 ? -1 : move.turns);
     }
     Rubik.quarterTurns = quarterTurns;
-    function moveAxis(move) {
-        const def = DEFS[move.base];
-        return { axis: def.axis, layers: def.layers };
+    function moveAxis(move, n = 3) {
+        const face = move.base.replace(/^\d+/, '')[0];
+        const axis = axisOf(face), r = (n - 1) / 2;
+        if ('xyz'.includes(face))
+            return { axis, layers: Array.from({ length: n }, (_, i) => i - r) };
+        if ('MES'.includes(face))
+            return { axis, layers: n % 2 ? [0] : [-.5, .5] };
+        const wide = move.base.endsWith('w');
+        const depth = parseInt(move.base, 10) || (wide ? 2 : 1);
+        if (depth > n)
+            throw new RangeError('Layer outside cube');
+        const layers = Array.from({ length: wide ? depth : 1 }, (_, i) => dirOf(face) * (depth - 1 - i - r));
+        return { axis, layers };
     }
     Rubik.moveAxis = moveAxis;
-    const PERMS = new Map();
     /** perm[i] = destination index of the sticker currently at i. */
-    function permutation(move) {
+    function permutation(move, n) {
+        const { faces, index, perms } = geometry(n);
         const id = format([move]);
-        const cached = PERMS.get(id);
+        const cached = perms.get(id);
         if (cached)
             return cached;
-        const def = DEFS[move.base];
+        const { axis, layers } = moveAxis(move, n);
         const q = quarterTurns(move);
-        const perm = new Int8Array(54);
-        Rubik.FACELETS.forEach((f, i) => {
-            if (!def.layers.includes(f.pos[def.axis])) {
+        const perm = new Uint16Array(faces.length);
+        const deltas = new Uint8Array(faces.length);
+        const area = n * n;
+        faces.forEach((f, i) => {
+            if (!layers.includes(f.pos[axis])) {
                 perm[i] = i;
                 return;
             }
-            perm[i] = INDEX.get(key(rotate(f.pos, def.axis, q), rotate(f.normal, def.axis, q)));
+            const dest = index.get(key(rotate(f.pos, axis, q), rotate(f.normal, axis, q)));
+            perm[i] = dest;
+            const right = rotate(FACE_FRAMES[Math.floor(i / area)].right, axis, q);
+            const frame = FACE_FRAMES[Math.floor(dest / area)];
+            const dot = (v) => v[0] * right[0] + v[1] * right[1] + v[2] * right[2];
+            deltas[i] = dot(frame.right) === 1 ? 0 : dot(frame.down) === 1 ? 1 : dot(frame.right) === -1 ? 2 : 3;
         });
-        PERMS.set(id, perm);
+        spins.set(perm, deltas);
+        perms.set(id, perm);
         return perm;
     }
-    // ---- State helpers ------------------------------------------------------
-    function solved() {
-        return Array.from({ length: 54 }, (_, i) => Math.floor(i / 9));
+    Rubik.permutation = permutation;
+    // Plain colors are 0..5. Arrow stickers use 6 + 6 * clockwise quarter turns + color.
+    Rubik.angle = (v) => Math.floor(v / 6) - 1;
+    Rubik.directed = (s) => s[0] >= 6 && s.every(v => v >= 6 && v < 30);
+    Rubik.sticker = (color, direction) => color + 6 * (1 + direction % 4);
+    function solved(n = 3, arrows = false) {
+        if (!validOrder(n))
+            throw new RangeError('Invalid cube order');
+        return Array.from({ length: 6 * n * n }, (_, i) => (arrows ? 6 : 0) + Math.floor(i / (n * n)));
     }
     Rubik.solved = solved;
     function applyMove(state, move) {
-        const perm = permutation(move);
-        const next = new Array(54);
-        for (let i = 0; i < 54; i++)
-            next[perm[i]] = state[i];
+        const perm = permutation(move, Rubik.orderOf(state));
+        const next = new Array(state.length);
+        const delta = Rubik.directed(state) ? spins.get(perm) : undefined;
+        for (let i = 0; i < state.length; i++) {
+            const v = state[i];
+            const rotated = delta ? v + 6 * delta[i] : v;
+            next[perm[i]] = delta && rotated >= 30 ? rotated - 24 : rotated;
+        }
         return next;
     }
     Rubik.applyMove = applyMove;
@@ -122,27 +156,21 @@ var Rubik;
     }
     Rubik.applyMoves = applyMoves;
     function isSolved(state) {
-        for (let f = 0; f < 6; f++) {
-            const c = state[f * 9];
-            for (let i = 1; i < 9; i++)
-                if (state[f * 9 + i] !== c)
-                    return false;
-        }
-        return true;
+        const area = state.length / 6;
+        for (let i = 0; i < state.length; i++)
+            if (state[i] !== state[i - i % area])
+                return false;
+        if (!Rubik.directed(state))
+            return true;
+        const centers = Array.from({ length: 6 }, (_, f) => state[f * area]);
+        const orientation = ORIENTATIONS.get(centers.map(c => c % 6).join(''));
+        return !!orientation && centers.every((c, f) => c === orientation.sample[f * 9]);
     }
     Rubik.isSolved = isSolved;
     function invert(moves) {
         return moves.slice().reverse().map(m => ({ base: m.base, turns: (4 - m.turns) }));
     }
     Rubik.invert = invert;
-    /** Whether the current orientation still has every center at its home face. */
-    function centersHome(state) {
-        for (let f = 0; f < 6; f++)
-            if (state[f * 9 + 4] !== f)
-                return false;
-        return true;
-    }
-    Rubik.centersHome = centersHome;
     /** Facelet string relative to the current centers (input format for Kociemba solvers). */
     function toFaceletString(state) {
         const faceOf = new Array(6);
@@ -152,26 +180,33 @@ var Rubik;
     }
     Rubik.toFaceletString = toFaceletString;
     function toColorString(state) {
-        return state.map(c => c < 0 ? '.' : Rubik.FACES[c]).join('');
+        return state.map(c => c < 0 ? '.' : Rubik.FACES[c % 6] + (c >= 6 ? Rubik.angle(c) : '')).join('');
     }
     Rubik.toColorString = toColorString;
-    /** Parses a 54-char URFDLB string (`.`/`?`/`-` = unpainted, returned as -1). */
-    function parseColorString(text) {
+    /** Parses a 6N²-char URFDLB string (`.`/`?`/`-` = unpainted, returned as -1). */
+    function parseColorString(text, n = 3, arrows = false) {
         const clean = text.replace(/\s+/g, '').toUpperCase();
-        if (clean.length !== 54)
+        if (!validOrder(n))
             return null;
         const out = [];
-        for (const ch of clean) {
-            if (ch === '.' || ch === '?' || ch === '-') {
+        for (let i = 0; i < clean.length; i++) {
+            const ch = clean[i];
+            if ('.?-'.includes(ch)) {
                 out.push(-1);
                 continue;
             }
             const c = Rubik.FACES.indexOf(ch);
             if (c < 0)
                 return null;
-            out.push(c);
+            if (arrows) {
+                if (!/[0-3]/.test(clean[++i] ?? ''))
+                    return null;
+                out.push(Rubik.sticker(c, Number(clean[i])));
+            }
+            else
+                out.push(c);
         }
-        return out;
+        return out.length === 6 * n * n ? out : null;
     }
     Rubik.parseColorString = parseColorString;
     // ---- Notation -----------------------------------------------------------
@@ -184,7 +219,7 @@ var Rubik;
      * Parses standard notation: `R U R' U'`, `R2`, `Rw`/`r`, `M E S`, `x y z`,
      * repetition suffixes (`R3`, `U2'`) and groups like `(R U R' U')3` or `[R U]'`.
      */
-    function parse(input, limit = 1000) {
+    function parse(input, n = 3, limit = 1000) {
         const text = input.replace(/[’′‘`´]/g, "'");
         let i = 0;
         const fail = (at) => {
@@ -210,7 +245,7 @@ var Rubik;
                 skip();
                 if (i >= text.length)
                     return { ok: true, moves: out };
-                const ch = text[i];
+                let ch = text[i];
                 if (ch === ')' || ch === ']') {
                     if (depth === 0)
                         return fail(i);
@@ -236,6 +271,13 @@ var Rubik;
                     continue;
                 }
                 const start = i;
+                const prefix = /^\d+/.exec(text.slice(i))?.[0];
+                if (prefix) {
+                    i += prefix.length;
+                    ch = text[i];
+                    if (!ch || !'URFDLB'.includes(ch) || prefix[0] === '0' || Number(prefix) > n)
+                        return fail(start);
+                }
                 let base;
                 if ('URFDLB'.includes(ch)) {
                     i++;
@@ -250,7 +292,7 @@ var Rubik;
                     i++;
                     base = WIDE_LOWER[ch];
                 }
-                else if ('MESxyz'.includes(ch)) {
+                else if ('xyz'.includes(ch) || (n > 2 && 'MES'.includes(ch))) {
                     i++;
                     base = ch;
                 }
@@ -262,6 +304,8 @@ var Rubik;
                 const q = ((count % 4) * (prime ? 3 : 1)) % 4;
                 if (q && out.length >= limit)
                     return fail(start);
+                if (prefix)
+                    base = prefix + base;
                 if (q !== 0)
                     out.push({ base: base, turns: q });
             }
@@ -286,19 +330,20 @@ var Rubik;
         return out;
     }
     Rubik.simplify = simplify;
-    /** Random-move scramble without redundant same-axis sequences. */
-    function randomScramble(length = 25, rand = Math.random) {
-        const faces = ['U', 'D', 'R', 'L', 'F', 'B'];
-        const axisOf = (f) => 'UD'.includes(f) ? 0 : 'RL'.includes(f) ? 1 : 2;
+    /** Alternate axes and include inner layers on higher orders. */
+    function scrambleFor(n, rand = Math.random) {
+        return randomScramble(n === 2 ? 12 : n === 3 ? 25 : n * 9, rand, n);
+    }
+    Rubik.scrambleFor = scrambleFor;
+    function randomScramble(length = 25, rand = Math.random, n = 3) {
         const out = [];
-        while (out.length < length) {
-            const f = faces[Math.floor(rand() * 6)];
-            const last = out[out.length - 1], prev = out[out.length - 2];
-            if (last && last.base === f)
-                continue;
-            if (last && prev && axisOf(last.base) === axisOf(f) && prev.base === f)
-                continue;
-            out.push({ base: f, turns: (1 + Math.floor(rand() * 3)) });
+        let axis = Math.floor(rand() * 3);
+        for (let i = 0; i < length; i++) {
+            axis = (axis + 1 + Math.floor(rand() * 2)) % 3;
+            const face = (rand() < .5 ? 'RUF' : 'LDB')[axis];
+            const width = 1 + Math.floor(rand() * Math.floor(n / 2));
+            const base = width === 1 ? face : (width === 2 ? '' : String(width)) + face + 'w';
+            out.push({ base, turns: (1 + Math.floor(rand() * 3)) });
         }
         return out;
     }
@@ -329,8 +374,9 @@ var Rubik;
                     p ^= 1;
         return p;
     }
+    Rubik.parity = parity;
     /** Checks whether a color layout is a reachable cube state. Centers may be in any rotated orientation. */
-    function validate(colors) {
+    function validateCore(colors) {
         if (colors.length !== 54 || colors.some(c => !Number.isInteger(c) || c < 0 || c > 5))
             return 'unpainted';
         const counts = [0, 0, 0, 0, 0, 0];
@@ -388,30 +434,197 @@ var Rubik;
             return 'parity';
         return null;
     }
-    Rubik.validate = validate;
     const ORIENTATIONS = (() => {
-        const seen = new Set();
-        const queue = [solved()];
+        const seen = new Map();
+        const queue = [[]];
         const rots = [{ base: 'x', turns: 1 }, { base: 'y', turns: 1 }, { base: 'z', turns: 1 }];
         while (queue.length) {
-            const s = queue.pop();
-            const id = [0, 1, 2, 3, 4, 5].map(f => s[f * 9 + 4]).join('');
+            const moves = queue.shift();
+            const s = applyMoves(solved(3, true), moves);
+            const id = [0, 1, 2, 3, 4, 5].map(f => s[f * 9 + 4] % 6).join('');
             if (seen.has(id))
                 continue;
-            seen.add(id);
+            seen.set(id, { sample: s, moves });
             for (const r of rots)
-                queue.push(applyMove(s, r));
+                queue.push([...moves, r]);
         }
         return seen;
     })();
+    // Extract the 3x3 skeleton. Even orders only contribute corners, so supply
+    // fictitious edges whose permutation parity matches that of the corners.
+    function core(state) {
+        const n = Rubik.orderOf(state), out = solved();
+        for (let i = 0; i < 54; i++) {
+            const row = Math.floor(i / 3) % 3, col = i % 3;
+            if (!(n % 2) && (row === 1 || col === 1))
+                continue;
+            out[i] = state[Math.floor(i / 9) * n * n + (row * n + col) * (n - 1) / 2] % 6;
+        }
+        if (!(n % 2) && validateCore(out) === 'parity')
+            [out[10], out[19]] = [out[19], out[10]];
+        return out;
+    }
+    Rubik.core = core;
+    function normalize(state) {
+        if (Rubik.orderOf(state) % 2 === 0)
+            return [];
+        const sample = core(state);
+        const id = Array.from({ length: 6 }, (_, f) => sample[f * 9 + 4]).join('');
+        return invert(ORIENTATIONS.get(id).moves);
+    }
+    Rubik.normalize = normalize;
+    /** A movable center is identified by its color and its offset rotated
+     * back to the original face frame. Its arrow determines that rotation. */
+    function homeIndex(i, value, n) {
+        let row = Math.floor(i / n) % n, col = i % n;
+        for (let k = 0; k < Rubik.angle(value); k++)
+            [row, col] = [n - 1 - col, row];
+        return value % 6 * n * n + row * n + col;
+    }
+    Rubik.homeIndex = homeIndex;
+    const orbitCache = new Map();
+    /** Each non-central wing or center has 24 possible slots under rotations.
+     * For wings, keep the other sticker of the same cubie alongside the slot. */
+    function orbits(n) {
+        const cached = orbitCache.get(n);
+        if (cached)
+            return cached;
+        const faces = Rubik.facelets(n), r = (n - 1) / 2;
+        const rotations = Array.from('xyz', base => permutation({ base, turns: 1 }, n));
+        const at = new Map();
+        faces.forEach(({ pos }, i) => {
+            const id = pos.join(',');
+            const group = at.get(id) ?? [];
+            group.push(i);
+            at.set(id, group);
+        });
+        const seen = new Set(), result = [];
+        faces.forEach(({ pos }, i) => {
+            if (seen.has(i))
+                return;
+            const offsets = pos.map(Math.abs).filter(x => x < r).sort((a, b) => b - a);
+            if (!offsets[0])
+                return; // corner, central edge or fixed center
+            const slots = [i], mates = [];
+            seen.add(i);
+            for (const index of slots) {
+                if (offsets.length === 1) {
+                    const mate = at.get(faces[index].pos.join(',')).find(j => j !== index);
+                    mates.push(mate);
+                    seen.add(mate);
+                }
+                for (const rot of rotations) {
+                    const next = rot[index];
+                    if (!seen.has(next)) {
+                        seen.add(next);
+                        slots.push(next);
+                    }
+                }
+            }
+            result.push({ slots, mates, offsets });
+        });
+        result.sort((a, b) => b.mates.length - a.mates.length);
+        orbitCache.set(n, result);
+        return result;
+    }
+    Rubik.orbits = orbits;
+    /** Destination slot for each piece. Identical unmarked centers are
+     * interchangeable, so prefer keeping correct stickers in place. */
+    function destinations(state, orbit) {
+        const { slots, mates } = orbit, n = Rubik.orderOf(state), area = n * n;
+        const arrows = Rubik.directed(state);
+        if (!mates.length && arrows)
+            return slots.map(i => slots.indexOf(homeIndex(i, state[i], n)));
+        const targets = slots.map((i, j) => Math.floor(i / area) * 6 + (mates.length ? Math.floor(mates[j] / area) : 0));
+        const keys = slots.map((i, j) => (state[i] % 6) * 6 + (mates.length ? state[mates[j]] % 6 : 0));
+        const dest = keys.map((v, j) => v === targets[j] ? j : -1);
+        dest.forEach((d, j) => {
+            if (d < 0)
+                dest[j] = targets.findIndex((v, k) => v === keys[j] && !dest.includes(k));
+        });
+        if (!mates.length && parity(dest)) {
+            const a = keys.findIndex((_, j) => dest[j] !== j);
+            const b = keys.findIndex((v, j) => j !== a && v === keys[a]);
+            if (b >= 0)
+                [dest[a], dest[b]] = [dest[b], dest[a]];
+        }
+        return dest;
+    }
+    Rubik.destinations = destinations;
+    function validate(state) {
+        const n = Rubik.orderOf(state), arrows = Rubik.directed(state);
+        if (!validOrder(n) || state.some(v => !Number.isInteger(v) || v < 0 || (!arrows && v > 5)))
+            return 'unpainted';
+        const counts = [0, 0, 0, 0, 0, 0];
+        for (const v of state)
+            counts[v % 6]++;
+        if (counts.some(c => c !== n * n))
+            return 'count';
+        const problem = validateCore(core(state));
+        if (problem)
+            return problem;
+        const aligned = applyMoves(state, normalize(state));
+        const corners = core(aligned);
+        const cornerParity = parity(CORNER_FACELETS.map(fl => {
+            const key = fl.map(i => corners[i]).sort().join('');
+            return CORNER_COLORS.findIndex(triple => [...triple].sort().join('') === key);
+        }));
+        if (arrows) {
+            const faces = Rubik.facelets(n), homes = new Map();
+            let sum = 0;
+            for (let i = 0; i < aligned.length; i++) {
+                const id = faces[i].pos.join(',');
+                const origin = faces[homeIndex(i, aligned[i], n)].pos.join(',');
+                if (homes.has(id) && homes.get(id) !== origin)
+                    return 'direction';
+                homes.set(id, origin);
+                if (i % (n * n) === (n * n - 1) / 2)
+                    sum += Rubik.angle(aligned[i]);
+            }
+            if (n % 2 && sum % 2 !== cornerParity)
+                return 'direction';
+        }
+        const oddWings = new Set();
+        for (const orbit of orbits(n)) {
+            const dest = destinations(aligned, orbit);
+            if (dest.includes(-1))
+                return arrows && !orbit.mates.length ? 'direction' : 'piece';
+            if (new Set(dest).size !== 24)
+                return 'duplicate';
+            if (orbit.mates.length) {
+                if (parity(dest))
+                    oddWings.add(orbit.offsets[0]);
+            }
+            else if (arrows) {
+                // An outer quarter turn cycles four centers in every orbit. A slice
+                // flips parity once per occurrence of its offset in this orbit.
+                let expected = cornerParity;
+                for (const offset of orbit.offsets)
+                    if (oddWings.has(offset))
+                        expected ^= 1;
+                if (parity(dest) !== expected)
+                    return 'parity';
+            }
+        }
+        return null;
+    }
+    Rubik.validate = validate;
 })(Rubik || (Rubik = {}));
 
 // --- src/cube-i18n.ts ---
 "use strict";
 const cubeText = {
     'zh-CN': {
-        title: '三阶魔方',
-        intro: '在 3D 画布中旋转经典三阶魔方，支持公式指令、按钮操作、自定义开局与一键自动求解。',
+        title: 'N 阶魔方',
+        order: '魔方阶数',
+        arrows: '箭头模式',
+        finish: '直接还原',
+        directionHelp: '每张贴纸的箭头都要和初始方向一致。整体旋转不影响判定。',
+        layersHelp: '2R 表示右起第二层，3Rw 表示右侧三层。偶数阶的 M、E、S 转动中间两层。',
+        paintArrows: '选择箭头方向后涂色，状态串中每个颜色字母后用 0、1、2、3 分别表示 ↑、→、↓、←。',
+        errDirection: '贴纸方向与所在块不符，或中心方向无法还原。',
+        badOrder: '请选择有效的阶数。',
+        intro: '支持切换阶数、方向、公式开局、贴纸编辑和离线求解。',
         moves: '步数',
         undo: '撤销',
         reset: '重置本局',
@@ -424,7 +637,7 @@ const cubeText = {
         custom: '自定义开局',
         solve: '自动求解',
         solving: '求解中…',
-        idleTitle: '三阶魔方',
+        idleTitle: 'N 阶魔方',
         idleDesc: '点击「随机打乱」开始挑战，或通过「自定义开局」输入打乱公式、手动涂色设置初始状态。',
         playingTitle: '还原中',
         playingDesc: '拖动魔方贴纸可直接转动对应层，拖动空白处旋转视角，也可以在下方输入公式或点击按钮。',
@@ -451,15 +664,15 @@ const cubeText = {
         algHelp: '从还原状态开始执行下面的公式作为开局，支持 R U F L D B、小写/w 宽层、M E S、x y z、括号重复如 (R U R\' U\')3。',
         randomAlg: '随机公式',
         apply: '应用开局',
-        paintHelp: '选择颜色后点击或拖动涂抹贴纸，中心块固定不可修改。展开图方向与 Kociemba 标准一致（U 在上，L F R B 横排，D 在下）。',
+        paintHelp: '拖动涂色。奇数阶正中央的颜色固定。展开图按 U 在上、L F R B 横排、D 在下排列。',
         loadCurrent: '载入当前',
         clearAll: '全部清空',
         solvedPreset: '还原状态',
         eraser: '橡皮擦',
-        faceletString: '状态字符串（URFDLB 顺序 54 位，. 表示未涂色）',
-        invalidString: '状态字符串需为 54 位，只能包含 U R F D L B 或 .',
+        faceletString: '状态字符串（URFDLB 顺序 {count} 位，. 表示未涂色）',
+        invalidString: '状态串格式不正确，请检查长度、颜色和方向。',
         errUnpainted: '还有贴纸未涂色。',
-        errCount: '每种颜色必须恰好 9 块。',
+        errCount: '每种颜色必须恰好 {area} 块。',
         errCenters: '中心块颜色组合不合法。',
         errPiece: '存在不可能出现的棱块或角块颜色组合。',
         errDuplicate: '有重复的棱块或角块。',
@@ -474,11 +687,19 @@ const cubeText = {
         helpRules: '目标是让魔方每个面都恢复为同一种颜色。标准配色：白顶黄底、绿前蓝后、红右橙左。',
         helpNotation: '记号：U 上、D 下、R 右、L 左、F 前、B 后，单字母为顺时针 90°（面对该面看），加 \' 为逆时针，加 2 为 180°。小写字母或加 w 表示同时转动两层；M/E/S 为中间层；x/y/z 为整体旋转。',
         helpControls: '在画布上拖动贴纸可转动所在层，拖动空白处旋转视角，滚轮缩放，双击空白处重置视角。也可以在指令框中输入公式按回车执行，或点击右侧按钮。',
-        helpSolver: '自动求解使用 Kociemba 二阶段算法（cube.js），通常给出 22 步以内的解法，可单步执行或自动播放。',
+        helpSolver: '离线求解会还原角块、棱块和中心。若已有更短的逆向操作序列，会优先使用。可单步、播放或直接还原。',
     },
     'zh-TW': {
-        title: '三階魔術方塊',
-        intro: '在 3D 畫布中旋轉經典三階魔術方塊，支援公式指令、按鈕操作、自訂開局與一鍵自動求解。',
+        title: 'N 階魔術方塊',
+        order: '方塊階數',
+        arrows: '箭頭模式',
+        finish: '直接還原',
+        directionHelp: '每張貼紙的箭頭都要和初始方向一致。整體旋轉不影響判定。',
+        layersHelp: '2R 表示右起第二層，3Rw 表示右側三層。偶數階的 M、E、S 轉動中間兩層。',
+        paintArrows: '選擇箭頭方向後塗色，狀態字串中每個顏色字母後用 0、1、2、3 分別表示 ↑、→、↓、←。',
+        errDirection: '貼紙方向與所在塊不符，或中心方向無法還原。',
+        badOrder: '請選擇有效的階數。',
+        intro: '支援切換階數、方向、公式開局、貼紙編輯和離線求解。',
         moves: '步數',
         undo: '復原',
         reset: '重置本局',
@@ -491,7 +712,7 @@ const cubeText = {
         custom: '自訂開局',
         solve: '自動求解',
         solving: '求解中…',
-        idleTitle: '三階魔術方塊',
+        idleTitle: 'N 階魔術方塊',
         idleDesc: '點擊「隨機打亂」開始挑戰，或透過「自訂開局」輸入打亂公式、手動塗色設定初始狀態。',
         playingTitle: '還原中',
         playingDesc: '拖動方塊貼紙可直接轉動對應層，拖動空白處旋轉視角，也可以在下方輸入公式或點擊按鈕。',
@@ -518,15 +739,15 @@ const cubeText = {
         algHelp: '從還原狀態開始執行下列公式作為開局，支援 R U F L D B、小寫/w 寬層、M E S、x y z、括號重複如 (R U R\' U\')3。',
         randomAlg: '隨機公式',
         apply: '套用開局',
-        paintHelp: '選擇顏色後點擊或拖動塗抹貼紙，中心塊固定不可修改。展開圖方向與 Kociemba 標準一致（U 在上，L F R B 橫排，D 在下）。',
+        paintHelp: '拖動塗色。奇數階正中央的顏色固定。展開圖按 U 在上、L F R B 橫排、D 在下排列。',
         loadCurrent: '載入目前',
         clearAll: '全部清空',
         solvedPreset: '還原狀態',
         eraser: '橡皮擦',
-        faceletString: '狀態字串（URFDLB 順序 54 位，. 表示未塗色）',
-        invalidString: '狀態字串需為 54 位，只能包含 U R F D L B 或 .',
+        faceletString: '狀態字串（URFDLB 順序 {count} 位，. 表示未塗色）',
+        invalidString: '狀態字串格式不正確，請檢查長度、顏色和方向。',
         errUnpainted: '還有貼紙未塗色。',
-        errCount: '每種顏色必須恰好 9 塊。',
+        errCount: '每種顏色必須恰好 {area} 塊。',
         errCenters: '中心塊顏色組合不合法。',
         errPiece: '存在不可能出現的邊塊或角塊顏色組合。',
         errDuplicate: '有重複的邊塊或角塊。',
@@ -541,11 +762,19 @@ const cubeText = {
         helpRules: '目標是讓方塊每個面都恢復為同一種顏色。標準配色：白頂黃底、綠前藍後、紅右橙左。',
         helpNotation: '記號：U 上、D 下、R 右、L 左、F 前、B 後，單字母為順時針 90°（面對該面看），加 \' 為逆時針，加 2 為 180°。小寫字母或加 w 表示同時轉動兩層；M/E/S 為中間層；x/y/z 為整體旋轉。',
         helpControls: '在畫布上拖動貼紙可轉動所在層，拖動空白處旋轉視角，滾輪縮放，雙擊空白處重置視角。也可以在指令框輸入公式按 Enter 執行，或點擊右側按鈕。',
-        helpSolver: '自動求解使用 Kociemba 二階段演算法（cube.js），通常給出 22 步以內的解法，可單步執行或自動播放。',
+        helpSolver: '離線求解會還原角塊、邊塊和中心。若已有較短的反向操作序列，會優先使用。可單步、播放或直接還原。',
     },
     en: {
-        title: "Rubik's Cube",
-        intro: 'Turn a classic 3×3 cube on a 3D canvas with notation commands, buttons, custom setups and one-click solving.',
+        title: 'N×N Cube',
+        order: 'Cube size',
+        arrows: 'Arrows',
+        finish: 'Finish now',
+        directionHelp: 'Match all arrows to their starting directions. Rotating the whole cube still counts as solved.',
+        layersHelp: '2R turns the second layer from the right. 3Rw turns the three rightmost layers. M, E and S turn both middle layers on even cubes.',
+        paintArrows: 'Pick an arrow before painting. In the state string, follow each color with 0, 1, 2 or 3 for ↑, →, ↓ or ←.',
+        errDirection: 'Sticker directions are inconsistent or the center orientations cannot be solved.',
+        badOrder: 'Select a supported cube size.',
+        intro: 'Choose a size, turn layers, paint stickers and solve offline.',
         moves: 'moves',
         undo: 'Undo',
         reset: 'Restart this cube',
@@ -558,7 +787,7 @@ const cubeText = {
         custom: 'Custom start',
         solve: 'Solve',
         solving: 'Solving…',
-        idleTitle: "Rubik's Cube",
+        idleTitle: 'N×N Cube',
         idleDesc: 'Press Scramble to start, or use Custom start to enter a scramble or paint the stickers yourself.',
         playingTitle: 'Solving in progress',
         playingDesc: 'Drag a sticker to turn its layer, drag empty space to orbit, or type moves and use the buttons below.',
@@ -585,15 +814,15 @@ const cubeText = {
         algHelp: "The moves below are applied to a solved cube. Supports R U F L D B, wide turns (r or Rw), M E S, x y z and groups like (R U R' U')3.",
         randomAlg: 'Random',
         apply: 'Apply',
-        paintHelp: 'Pick a color, then click or drag over stickers. Centers are fixed. The net follows the Kociemba layout (U on top, L F R B across, D below).',
+        paintHelp: 'Drag to paint. The exact center color is fixed on odd cubes. The net has U above, L F R B across and D below.',
         loadCurrent: 'Load current',
         clearAll: 'Clear all',
         solvedPreset: 'Solved',
         eraser: 'Eraser',
-        faceletString: 'State string (54 chars in URFDLB order, . = unpainted)',
-        invalidString: 'The state string must be 54 characters of U R F D L B or .',
+        faceletString: 'State string ({count} chars in URFDLB order, . = unpainted)',
+        invalidString: 'Check the length, colors and directions in the state string.',
         errUnpainted: 'Some stickers are not painted yet.',
-        errCount: 'Each color must appear exactly 9 times.',
+        errCount: 'Each color must appear exactly {area} times.',
         errCenters: 'The center colors are not a valid arrangement.',
         errPiece: 'Some edge or corner has an impossible color combination.',
         errDuplicate: 'An edge or corner piece appears twice.',
@@ -608,11 +837,19 @@ const cubeText = {
         helpRules: 'Return every face to a single color. Standard scheme: white top, yellow bottom, green front, blue back, red right, orange left.',
         helpNotation: "Notation: U up, D down, R right, L left, F front, B back. A letter alone is a 90° clockwise turn as seen facing that side, ' is counter-clockwise and 2 is a half turn. Lowercase or w turns two layers; M/E/S are slices; x/y/z rotate the whole cube.",
         helpControls: 'Drag a sticker to turn its layer, drag empty space to orbit, scroll to zoom and double-click empty space to reset the view. You can also type moves and press Enter, or use the buttons on the right.',
-        helpSolver: "The solver uses Kociemba's two-phase algorithm (cube.js) and usually finds solutions of 22 moves or fewer. Step through them or let them play.",
+        helpSolver: 'The offline solver restores corners, edges and centers. It can also use a shorter verified reverse sequence. Step, play or finish immediately.',
     },
     ja: {
-        title: 'ルービックキューブ',
-        intro: '3D キャンバス上で 3×3 キューブを回転。記号入力、ボタン操作、カスタム配置、自動解法に対応。',
+        title: 'N×N キューブ',
+        order: 'サイズ',
+        arrows: '矢印モード',
+        finish: '一括で揃える',
+        directionHelp: '各ステッカーの矢印も初期の向きに揃えます。全体の持ち替えは完成に影響しません。',
+        layersHelp: '2R は右から 2 層目、3Rw は右の 3 層を回します。偶数サイズの M・E・S は中央の 2 層を回します。',
+        paintArrows: '矢印を選んで塗ります。文字列では各色の後に 0、1、2、3 で ↑、→、↓、← を指定します。',
+        errDirection: 'ステッカーの向きが不正か、センターの向きを揃えられません。',
+        badOrder: '対応するサイズを選択してください。',
+        intro: 'サイズ変更、矢印、手順入力、色塗りとオフライン解法に対応。',
         moves: '手',
         undo: '元に戻す',
         reset: 'この配置からやり直す',
@@ -625,7 +862,7 @@ const cubeText = {
         custom: 'カスタム配置',
         solve: '自動解法',
         solving: '解法を計算中…',
-        idleTitle: 'ルービックキューブ',
+        idleTitle: 'N×N キューブ',
         idleDesc: '「スクランブル」で開始するか、「カスタム配置」で手順入力や色塗りで初期状態を設定しましょう。',
         playingTitle: '解いています',
         playingDesc: 'ステッカーをドラッグするとその層を回転、空白をドラッグすると視点を回転。記号入力やボタンも使えます。',
@@ -652,15 +889,15 @@ const cubeText = {
         algHelp: "完成状態から下の手順を適用して初期配置にします。R U F L D B、小文字/w のワイド回転、M E S、x y z、(R U R' U')3 のような括弧の繰り返しに対応。",
         randomAlg: 'ランダム',
         apply: '適用',
-        paintHelp: '色を選んでステッカーをクリックまたはドラッグで塗ります。センターは固定です。展開図は Kociemba 形式（上に U、横に L F R B、下に D）です。',
+        paintHelp: 'ドラッグで塗ります。奇数サイズは各面の中央色が固定です。上に U、横に L F R B、下に D が並びます。',
         loadCurrent: '現在の状態',
         clearAll: 'すべて消去',
         solvedPreset: '完成状態',
         eraser: '消しゴム',
-        faceletString: '状態文字列（URFDLB 順 54 文字、. は未塗装）',
-        invalidString: '状態文字列は U R F D L B または . の 54 文字にしてください。',
+        faceletString: '状態文字列（URFDLB 順 {count} 文字、. は未塗装）',
+        invalidString: '文字列の長さ、色、向きを確認してください。',
         errUnpainted: '未塗装のステッカーがあります。',
-        errCount: '各色はちょうど 9 枚必要です。',
+        errCount: '各色はちょうど {area} 枚必要です。',
         errCenters: 'センターの色の組み合わせが正しくありません。',
         errPiece: 'ありえない色の組み合わせのエッジまたはコーナーがあります。',
         errDuplicate: '同じエッジまたはコーナーが重複しています。',
@@ -675,7 +912,7 @@ const cubeText = {
         helpRules: 'すべての面を 1 色に揃えるのが目標です。標準配色：上 白、下 黄、前 緑、後 青、右 赤、左 橙。',
         helpNotation: "記号：U 上、D 下、R 右、L 左、F 前、B 後。文字のみはその面から見て時計回り 90°、' は反時計回り、2 は 180°。小文字または w は 2 層、M/E/S は中層、x/y/z はキューブ全体の持ち替えです。",
         helpControls: 'ステッカーをドラッグでその層を回転、空白のドラッグで視点回転、ホイールでズーム、空白のダブルクリックで視点リセット。記号を入力して Enter、または右側のボタンでも操作できます。',
-        helpSolver: '自動解法は Kociemba の 2 フェーズアルゴリズム（cube.js）を使い、通常 22 手以内の解を見つけます。1 手ずつ、または自動再生で実行できます。',
+        helpSolver: '角、辺、センターをオフラインで揃えます。検証済みの逆手順が短い場合はそちらを使います。1 手ずつ、自動再生、一括実行が可能です。',
     },
 };
 
@@ -694,10 +931,10 @@ var Rubik;
         return new THREE.ShapeGeometry(path, 6);
     }
     function createView(canvas, turn) {
-        const { FACELETS, moveAxis, quarterTurns, layerTurn, rotate } = Rubik;
+        const { facelets, moveAxis, quarterTurns, layerTurn, rotate } = Rubik;
         const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
         const scene = new THREE.Scene(), pivot = new THREE.Group();
-        const camera = new THREE.PerspectiveCamera(32, 1, .1, 60);
+        const camera = new THREE.PerspectiveCamera(32, 1, .1, 250);
         const sun = new THREE.DirectionalLight(0xffffff, 2.1);
         sun.position.set(4, 8, 5);
         const fill = new THREE.DirectionalLight(0xdbeaff, 1.1);
@@ -705,30 +942,52 @@ var Rubik;
         scene.add(pivot, sun, fill, new THREE.AmbientLight(0xffffff, 1.85));
         const body = new THREE.RoundedBoxGeometry(.987, .987, .987, 3, .078);
         const plastic = new THREE.MeshStandardMaterial({ color: '#151a23', roughness: .39 });
-        const pieces = [];
-        for (let x = -1; x <= 1; x++)
-            for (let y = -1; y <= 1; y++)
-                for (let z = -1; z <= 1; z++) {
-                    const piece = new THREE.Mesh(body, plastic);
-                    piece.position.set(x, y, z);
-                    pieces.push(piece);
-                    scene.add(piece);
-                }
+        const pieces = [], stickers = [], arrows = [];
         const shape = stickerShape();
         const materials = Rubik.colors.map(color => new THREE.MeshStandardMaterial({ color, roughness: .54 }));
-        const stickers = FACELETS.map(({ pos, normal }, index) => {
-            const sticker = new THREE.Mesh(shape, materials[Math.floor(index / 9)]);
-            const [x, y, z] = normal;
-            sticker.position.set(pos[0] + x * .495, pos[1] + y * .495, pos[2] + z * .495);
-            sticker.lookAt(pos[0] + x, pos[1] + y, pos[2] + z);
-            sticker.userData.index = index;
-            scene.add(sticker);
-            return sticker;
-        });
+        const lightInk = new THREE.MeshStandardMaterial({ color: '#ffffff' });
+        const darkInk = new THREE.MeshStandardMaterial({ color: '#112031' });
+        const path = new THREE.Shape();
+        path.moveTo(0, .29).lineTo(.25, .025).lineTo(.085, .025).lineTo(.085, -.24)
+            .lineTo(-.085, -.24).lineTo(-.085, .025).lineTo(-.25, .025).lineTo(0, .29);
+        const arrowShape = new THREE.ShapeGeometry(path);
+        let n = 3;
+        function rebuild(order) {
+            n = order;
+            if (pieces.length)
+                scene.remove(...pieces, ...stickers);
+            pieces.length = stickers.length = arrows.length = 0;
+            const r = (n - 1) / 2;
+            for (let x = -r; x <= r; x++)
+                for (let y = -r; y <= r; y++)
+                    for (let z = -r; z <= r; z++) {
+                        if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < r)
+                            continue;
+                        const piece = new THREE.Mesh(body, plastic);
+                        piece.position.set(x, y, z);
+                        pieces.push(piece);
+                        scene.add(piece);
+                    }
+            facelets(n).forEach(({ pos, normal }, index) => {
+                const sticker = new THREE.Mesh(shape, materials[Math.floor(index / (n * n))]);
+                const [x, y, z] = normal;
+                sticker.position.set(pos[0] + x * .495, pos[1] + y * .495, pos[2] + z * .495);
+                // Match the URFDLB face frames, including the two poles.
+                sticker.rotation.set(-y * Math.PI / 2, z < 0 ? Math.PI : x * Math.PI / 2, 0);
+                sticker.userData.index = index;
+                const arrow = new THREE.Mesh(arrowShape, darkInk);
+                arrow.position.z = .003;
+                sticker.add(arrow);
+                arrows.push(arrow);
+                stickers.push(sticker);
+                scene.add(sticker);
+            });
+            zoom = 1;
+        }
         let yaw = .62, pitch = .49, zoom = 1;
         function draw() { renderer.render(scene, camera); }
         function orbit() {
-            const r = 10.9 / (Math.min(1, camera.aspect) * zoom);
+            const r = 10.9 * n / 3 / (Math.min(1, camera.aspect) * zoom);
             camera.position.set(r * Math.sin(yaw) * Math.cos(pitch), r * Math.sin(pitch), r * Math.cos(yaw) * Math.cos(pitch));
             camera.lookAt(0, 0, 0);
             draw();
@@ -753,18 +1012,34 @@ var Rubik;
             pivot.rotation.set(0, 0, 0);
             if (pivot.children.length)
                 scene.add(...pivot.children);
-            stickers.forEach((mesh, i) => { mesh.material = materials[state[i]]; });
-            draw();
+            const changed = stickers.length !== state.length;
+            if (changed)
+                rebuild(Rubik.orderOf(state));
+            const marked = Rubik.directed(state);
+            stickers.forEach((mesh, i) => {
+                const v = state[i], color = v % 6;
+                mesh.material = materials[color];
+                const arrow = arrows[i];
+                arrow.visible = marked;
+                if (marked) {
+                    arrow.material = color === 5 || color === 1 ? lightInk : darkInk;
+                    arrow.rotation.z = -Rubik.angle(v) * Math.PI / 2;
+                }
+            });
+            if (changed)
+                orbit();
+            else
+                draw();
         }
         function animate(move, progress) {
-            const { axis, layers } = moveAxis(move);
+            const { axis, layers } = moveAxis(move, n);
             const key = ['x', 'y', 'z'][axis];
             if (!pivot.children.length) {
                 for (const piece of pieces)
                     if (layers.includes(piece.position[key]))
                         pivot.add(piece);
                 stickers.forEach((mesh, i) => {
-                    if (layers.includes(FACELETS[i].pos[axis]))
+                    if (layers.includes(facelets(n)[i].pos[axis]))
                         pivot.add(mesh);
                 });
             }
@@ -782,7 +1057,7 @@ var Rubik;
         // Compare the swipe with the two possible positive rotation tangents
         // projected at the actual hit point, including perspective foreshortening.
         function swipe(hit, dx, dy) {
-            const face = FACELETS[hit.object.userData.index];
+            const face = facelets(n)[hit.object.userData.index];
             const from = hit.point.clone().project(camera);
             let best = 0, move;
             for (const axis of [0, 1, 2]) {
@@ -794,7 +1069,7 @@ var Rubik;
                 const score = (dx * x + dy * y) / Math.hypot(x, y);
                 if (Math.abs(score) > best) {
                     best = Math.abs(score);
-                    move = layerTurn(axis, face.pos[axis], Math.sign(score));
+                    move = layerTurn(axis, face.pos[axis], Math.sign(score), n);
                 }
             }
             if (move)
@@ -832,7 +1107,7 @@ var Rubik;
             reset(); };
         canvas.onwheel = e => {
             e.preventDefault();
-            zoom = Math.max(.72, Math.min(1.48, zoom * Math.exp(-e.deltaY * .001)));
+            zoom = Math.max(.72, Math.min(n > 5 ? 2.5 : 1.48, zoom * Math.exp(-e.deltaY * .001)));
             orbit();
         };
         return { show, animate, reset };
@@ -849,23 +1124,26 @@ var Rubik;
         return Rubik.text().parseError.replace('{token}', () => error.token.slice(0, 30));
     }
     Rubik.parseError = parseError;
-    function makeNet(host, paint) {
+    function makeNet(host, n, paint) {
         const { colors, FACES } = Rubik;
+        host.replaceChildren();
+        host.style.setProperty('--order', String(n));
+        host.classList.toggle('dense', n > 5);
+        const area = n * n;
         const cells = [];
         const positions = ['2 / 1', '3 / 2', '2 / 2', '2 / 3', '1 / 2', '4 / 2'];
         for (let f = 0; f < 6; f++) {
             const face = document.createElement('div');
+            face.dataset.face = FACES[f];
             const [col, row] = positions[f].split(' / ');
             face.style.gridColumn = col;
             face.style.gridRow = row;
             host.append(face);
-            for (let j = 0; j < 9; j++) {
-                const i = f * 9 + j;
-                const cell = document.createElement(paint && j !== 4 ? 'button' : 'span');
+            for (let j = 0; j < area; j++) {
+                const i = f * area + j;
+                const cell = document.createElement(paint ? 'button' : 'span');
                 cell.dataset.cell = String(i);
-                if (j === 4)
-                    cell.textContent = FACES[f];
-                if (paint && j !== 4)
+                if (paint)
                     cell.onclick = () => paint(i);
                 face.append(cell);
                 cells.push(cell);
@@ -886,43 +1164,57 @@ var Rubik;
             host.onpointermove = e => { if (host.hasPointerCapture(e.pointerId))
                 dab(e); };
         }
-        return (state) => cells.forEach((cell, i) => {
-            const color = state[i];
+        function drawCell(state, i) {
+            const cell = cells[i];
+            const v = state[i], color = v % 6;
+            cell.textContent = v >= 6 ? '↑→↓←'[Rubik.angle(v)] :
+                i % area === (area - 1) / 2 ? FACES[Math.floor(i / area)] : '';
             cell.style.background = colors[color] ?? 'var(--key)';
             cell.style.color = color === 5 ? 'white' : '#17212c';
-            cell.setAttribute('aria-label', FACES[Math.floor(i / 9)] + (i % 9 + 1) + ' · ' + (FACES[color] ?? '–'));
-        });
+            cell.setAttribute('aria-label', FACES[Math.floor(i / area)] + (i % area + 1) + ' · ' + (FACES[color] ?? '–') + (v >= 6 ? cell.textContent : ''));
+        }
+        return (state, changed) => {
+            if (changed !== undefined)
+                drawCell(state, changed);
+            else
+                for (let i = 0; i < cells.length; i++)
+                    drawCell(state, i);
+        };
     }
     Rubik.makeNet = makeNet;
     function setup(current, apply) {
-        const { colors, FACES, format, randomScramble, parseColorString, toColorString, solved, validate, parse, applyMoves } = Rubik;
+        const { colors, FACES, format, scrambleFor, parseColorString, toColorString, solved, validate, parse, applyMoves } = Rubik;
         const c = Rubik.text();
-        modal(c.setupTitle);
+        const n = Rubik.orderOf(current), arrows = Rubik.directed(current), area = n * n;
+        const center = (i) => i % area === (area - 1) / 2;
+        modal(c.setupTitle + ' · ' + n + '×' + n);
         content.innerHTML = `
       <div class="cube-editor">
         <div class="cube-row"><button id="cubeAlgTab">${c.tabAlg}</button><button id="cubePaintTab">${c.tabPaint}</button></div>
         <div id="cubeAlgPane">
-          <p>${c.algHelp}</p>
+          <p>${c.algHelp} ${c.layersHelp}</p>
           <textarea id="cubeAlg" rows="3" maxlength="4000" spellcheck="false" aria-label="${c.tabAlg}" placeholder="${c.commandPlaceholder}"></textarea>
           <button id="cubeRandom">${c.randomAlg}</button>
         </div>
         <div id="cubePaintPane" hidden>
-          <p>${c.paintHelp}</p>
+          <p>${c.paintHelp} ${arrows ? c.paintArrows : ''}</p>
           <div id="cubePalette" class="cube-row"></div>
+          <div id="cubeAngles" class="cube-row" hidden></div>
+          <div id="cubeFaces" class="cube-row" hidden></div>
           <div id="cubePaint" class="cube-net"></div>
           <div class="cube-row">
             <button id="cubeLoad">${c.loadCurrent}</button><button id="cubeClear">${c.clearAll}</button>
             <button id="cubeSolved">${c.solvedPreset}</button>
           </div>
-          <label for="cubeString">${c.faceletString}</label>
-          <textarea id="cubeString" rows="2" spellcheck="false" maxlength="128"></textarea>
+          <label for="cubeString">${c.faceletString.replace('{count}', String(area * (arrows ? 12 : 6)))}</label>
+          <textarea id="cubeString" rows="2" spellcheck="false" maxlength="8000"></textarea>
         </div>
         <div class="cube-error" role="alert" id="cubeSetupError"></div>
         <button id="cubeApply" class="primary">${c.apply}</button>
       </div>`;
         const alg = get('#cubeAlg'), raw = get('#cubeString');
         const error = get('#cubeSetupError');
-        let painting = false, color = 0, draft = current.slice();
+        let painting = false, color = 0, direction = 0, draft = current.slice();
         function tab(paint) {
             painting = paint;
             get('#cubeAlgPane').hidden = paint;
@@ -933,7 +1225,7 @@ var Rubik;
         }
         button('cubeAlgTab').onclick = () => tab(false);
         button('cubePaintTab').onclick = () => tab(true);
-        button('cubeRandom').onclick = () => { alg.value = format(randomScramble()); error.textContent = ''; };
+        button('cubeRandom').onclick = () => { alg.value = format(scrambleFor(n)); error.textContent = ''; };
         alg.oninput = () => { error.textContent = ''; };
         const palette = get('#cubePalette');
         for (let i = 0; i <= 6; i++) {
@@ -954,10 +1246,40 @@ var Rubik;
             };
             palette.append(swatch);
         }
-        const draw = makeNet(get('#cubePaint'), i => {
-            draft[i] = color;
-            update(draft);
+        const net = get('#cubePaint');
+        const draw = makeNet(net, n, i => {
+            if (center(i) && !arrows)
+                return;
+            const value = center(i) ? (draft[i] < 0 ? Math.floor(i / area) : draft[i] % 6) : color;
+            const next = value < 0 || !arrows ? value : Rubik.sticker(value, direction);
+            if (draft[i] === next)
+                return;
+            draft[i] = next;
+            error.textContent = '';
+            raw.value = toColorString(draft);
+            draw(draft, i);
         });
+        function choices(host, labels, select) {
+            host.hidden = false;
+            Array.from(labels).forEach((name, i) => {
+                const btn = document.createElement('button');
+                btn.textContent = name;
+                btn.onclick = () => {
+                    for (const el of host.children)
+                        el.setAttribute('aria-pressed', String(el === btn));
+                    select(i);
+                };
+                host.append(btn);
+            });
+            host.firstElementChild.click();
+        }
+        if (arrows)
+            choices(get('#cubeAngles'), '↑→↓←', i => { direction = i; });
+        if (n > 4)
+            choices(get('#cubeFaces'), '⊞' + FACES, i => {
+                net.classList.toggle('single', i !== 0);
+                Array.from(net.children).forEach((el, f) => { el.hidden = i !== 0 && f !== i - 1; });
+            });
         function update(state) {
             draft = state.slice();
             raw.value = toColorString(draft);
@@ -965,7 +1287,7 @@ var Rubik;
             draw(draft);
         }
         raw.oninput = () => {
-            const parsed = parseColorString(raw.value);
+            const parsed = parseColorString(raw.value, n, arrows);
             error.textContent = parsed ? '' : c.invalidString;
             if (parsed) {
                 draft = parsed;
@@ -973,11 +1295,11 @@ var Rubik;
             }
         };
         button('cubeLoad').onclick = () => update(current);
-        button('cubeClear').onclick = () => update(solved().map((v, i) => i % 9 === 4 ? v : -1));
-        button('cubeSolved').onclick = () => update(solved());
+        button('cubeClear').onclick = () => update(solved(n, arrows).map((v, i) => center(i) ? v : -1));
+        button('cubeSolved').onclick = () => update(solved(n, arrows));
         button('cubeApply').onclick = () => {
             if (painting) {
-                const state = parseColorString(raw.value);
+                const state = parseColorString(raw.value, n, arrows);
                 if (!state) {
                     error.textContent = c.invalidString;
                     return;
@@ -985,7 +1307,7 @@ var Rubik;
                 const problem = validate(state);
                 if (problem) {
                     const errors = {
-                        unpainted: c.errUnpainted, count: c.errCount, centers: c.errCenters, piece: c.errPiece,
+                        unpainted: c.errUnpainted, direction: c.errDirection, count: c.errCount.replace('{area}', String(area)), centers: c.errCenters, piece: c.errPiece,
                         duplicate: c.errDuplicate, twist: c.errTwist, flip: c.errFlip, parity: c.errParity,
                     };
                     error.textContent = errors[problem];
@@ -994,12 +1316,12 @@ var Rubik;
                 apply(state, '');
             }
             else {
-                const parsed = parse(alg.value);
+                const parsed = parse(alg.value, n);
                 if (!parsed.ok) {
                     error.textContent = parseError(parsed);
                     return;
                 }
-                apply(applyMoves(solved(), parsed.moves), format(parsed.moves));
+                apply(applyMoves(solved(n, arrows), parsed.moves), format(parsed.moves));
             }
             closeModal();
         };
@@ -1022,13 +1344,17 @@ var Rubik;
     }
     function game() {
         // The lazy build transpiles each namespace file independently.
-        const { solved, isSolved, moveAxis, format, toColorString, parseColorString, parse, validate, applyMoves, applyMove, randomScramble, invert, toFaceletString, FACES, colors, createView, makeNet, setup, text, parseError } = Rubik;
+        const { solved, isSolved, moveAxis, format, toColorString, parseColorString, parse, validate, applyMoves, applyMove, scrambleFor, invert, FACES, colors, createView, makeNet, setup, text, parseError } = Rubik;
         const host = get('#cube');
         host.innerHTML = `
       <section class="panel cube-stage">
         <canvas id="cubeCanvas" role="img"></canvas>
         <div id="cubeFallback" hidden><div class="cube-net"></div><p></p></div>
         <button id="cubeView"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M7 9l5-3 5 3v6l-5 3-5-3zM7 9l5 3 5-3M12 12v6"/></svg></button>
+        <div class="cube-modes">
+          <select id="cubeOrder"></select>
+          <button id="cubeArrows"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span></span></button>
+        </div>
         <div id="cubeHistory" dir="ltr"></div>
       </section>
       <div class="cube-side">
@@ -1057,10 +1383,14 @@ var Rubik;
           <div id="cubeSolution" hidden>
             <div class="row"><b></b><button id="cubeClose"><svg><use href="#cross"/></svg></button></div>
             <div id="cubeSteps"></div>
-            <div class="cube-row"><button id="cubeStep"></button><button id="cubePlay" class="primary"></button></div>
+            <div class="cube-row"><button id="cubeStep"></button><button id="cubePlay" class="primary"></button><button id="cubeFinish"></button></div>
           </div>
         </section>
       </div>`;
+        const order = get('#cubeOrder');
+        for (let i = 2; i <= Rubik.MAX_ORDER; i++)
+            order.add(new Option(i + ' × ' + i, String(i)));
+        let n = 3, arrows = false;
         let initial = solved(), state = initial, algorithm = '';
         let history = [], assisted = false, active = false;
         let elapsed = 0, since;
@@ -1078,7 +1408,7 @@ var Rubik;
         let worker, request = 0, solving = false;
         let queue = [], undoing = false;
         const playing = () => !isSolved(state);
-        const won = () => !playing() && history.some(m => moveAxis(m).layers.length < 3);
+        const won = () => !playing() && history.some(m => moveAxis(m, n).layers.length < n);
         const elapsedMs = () => elapsed + (since === undefined ? 0 : performance.now() - since);
         function tick() { get('#cubeTime').textContent = clock(elapsedMs()); }
         function syncClock() {
@@ -1095,26 +1425,52 @@ var Rubik;
             }
             tick();
         }
-        function persist() {
-            save(key, { initial: toColorString(initial), algorithm, history: format(history),
+        function slot() { return key + '.' + n + (arrows ? '.arrows' : '.plain'); }
+        function persist(target = key) {
+            save(target, { n, arrows, initial: toColorString(initial), algorithm, history: format(history),
                 elapsed: elapsedMs(), assisted, playing: playing() });
         }
-        function restore() {
-            const data = read(key);
+        function restore(data) {
             if (!isObject(data) || typeof data.initial !== 'string' || typeof data.history !== 'string')
-                return;
-            const base = parseColorString(data.initial);
-            const moves = parse(data.history, 100000);
+                return false;
+            const size = typeof data.n === 'number' ? data.n : 3, marked = data.arrows === true;
+            if (!Rubik.validOrder(size))
+                return false;
+            const base = parseColorString(data.initial, size, marked);
+            const moves = parse(data.history, size, 100000);
             if (!base || validate(base) || !moves.ok)
-                return;
+                return false;
+            n = size;
+            arrows = marked;
             initial = base;
             history = moves.moves;
             state = applyMoves(initial, history);
             algorithm = typeof data.algorithm === 'string' ? data.algorithm : '';
             assisted = data.assisted === true;
             elapsed = typeof data.elapsed === 'number' && data.elapsed >= 0 ? data.elapsed : 0;
+            return true;
         }
-        restore();
+        restore(read(key));
+        function changeMode(size, marked) {
+            if (size === n && marked === arrows)
+                return;
+            persist(slot());
+            n = size;
+            arrows = marked;
+            since = undefined;
+            input.value = '';
+            if (fallback)
+                fallback = makeNet(get('#cubeFallback .cube-net'), n);
+            if (!restore(read(slot())))
+                start(solved(n, arrows), '');
+            else {
+                stop();
+                status();
+                persist();
+            }
+        }
+        order.onchange = () => changeMode(Number(order.value), arrows);
+        button('cubeArrows').onclick = () => changeMode(n, !arrows);
         document.addEventListener('visibilitychange', () => {
             if (!active)
                 return;
@@ -1127,20 +1483,24 @@ var Rubik;
         function draw() {
             view?.show(state);
             fallback?.(state);
-            for (const [el, center] of faceButtons)
-                el.style.setProperty('--face', colors[state[center]]);
+            for (const [el, face] of faceButtons) {
+                const color = n % 2 ? state[face * n * n + (n * n - 1) / 2] % 6 : face;
+                el.style.setProperty('--face', colors[color]);
+            }
         }
         function status() {
             const c = text(), done = won(), busy = !!queue.length;
             const showing = solving || solution.length > 0;
             syncClock();
+            order.value = String(n);
+            button('cubeArrows').setAttribute('aria-pressed', String(arrows));
             get('#cubeCount').textContent = String(history.length);
             get('#cubeHistory').textContent = format(history.slice(-10));
             get('#cubeMessage h2').textContent = done ? c.wonTitle : playing() ? c.playingTitle : c.idleTitle;
             get('#cubeMessage p').hidden = showing && !done;
             get('#cubeMessage p').textContent = done ?
                 (assisted ? c.wonAssisted : c.wonDesc).replace('{n}', String(history.length)).replace('{time}', clock(elapsedMs())) :
-                playing() ? c.playingDesc : c.idleDesc;
+                arrows ? c.directionHelp : playing() ? c.playingDesc : c.idleDesc;
             get('#cubeMessage small').textContent = algorithm ? c.scrambleDesc.replace('{alg}', algorithm) :
                 !isSolved(initial) ? c.customDesc : '';
             get('#cubeScramble span').textContent = done ? c.again : c.scramble;
@@ -1158,17 +1518,24 @@ var Rubik;
             if (!showing)
                 return;
             get('#cubeSolution b').textContent = solving ? c.solving : step === solution.length ? c.solutionDone :
-                c.solutionTitle.replace('{n}', String(solution.length));
+                c.solutionTitle.replace('{n}', String(solution.length)) + ' · ' + (step + 1) + '/' + solution.length;
             const steps = get('#cubeSteps');
             steps.replaceChildren();
             if (solving && !worker)
                 steps.textContent = c.initSolver;
-            solution.forEach((move, i) => {
+            const first = Math.min(Math.max(0, solution.length - 36), Math.max(0, step - 8));
+            if (first > 0)
+                steps.append('…');
+            solution.slice(first, first + 36).forEach((move, offset) => {
+                const i = first + offset;
                 const token = document.createElement('span');
                 token.textContent = format([move]);
                 token.className = i < step ? 'past' : i === step ? 'next' : '';
                 steps.append(token);
             });
+            if (solution.length > first + 36)
+                steps.append('…');
+            button('cubeFinish').disabled = step >= solution.length;
             button('cubeStep').disabled = busy || step >= solution.length;
             button('cubePlay').disabled = step >= solution.length;
             button('cubePlay').textContent = autoplay ? c.pause : c.play;
@@ -1200,8 +1567,8 @@ var Rubik;
             persist();
         }
         function scramble() {
-            const moves = randomScramble();
-            start(applyMoves(solved(), moves), format(moves));
+            const moves = scrambleFor(n);
+            start(applyMoves(solved(n, arrows), moves), format(moves));
         }
         // Commit one move only when its animation completes. Reset, exit and
         // cancelling a solution can always snap back to the last committed state.
@@ -1271,19 +1638,38 @@ var Rubik;
             error.textContent = text().solveFailed.replace('{error}', () => reason);
             status();
         }
+        function offer(moves) {
+            solving = false;
+            assisted = true;
+            solution = moves;
+            persist();
+            status();
+        }
         async function solve() {
             if (!playing() || solving || queue.length)
                 return;
             clearSolution();
+            // A verified reverse path is often much shorter than thousands of
+            // piece cycles. Imported positions still work without a move history.
+            if (n !== 3 || arrows) {
+                const startMoves = parse(algorithm, n);
+                if (startMoves.ok && (algorithm || isSolved(initial))) {
+                    const back = Rubik.simplify(invert([...startMoves.moves, ...history]));
+                    if (back.length && back.length <= Math.max(12, n * n * 8) && isSolved(applyMoves(state, back))) {
+                        offer(back);
+                        return;
+                    }
+                }
+            }
             const id = request;
             solving = true;
             status();
             try {
                 if (!worker) {
-                    await loadScript('dist/vendor/cube-solver.js');
+                    await Promise.all([loadScript('dist/vendor/cube-solver.js'), loadScript('dist/games/cube-worker.js')]);
                     if (id !== request)
                         return;
-                    const url = URL.createObjectURL(new Blob(['(', cubeSolverWorker.toString(), ').call(self);'], { type: 'text/javascript' }));
+                    const url = URL.createObjectURL(new Blob(['(', cubeSolverWorker.toString(), ').call(self);(', cubeWorkerMain.toString(), ')();'], { type: 'text/javascript' }));
                     try {
                         worker = new Worker(url);
                     }
@@ -1294,19 +1680,15 @@ var Rubik;
                     worker.onmessage = ({ data }) => {
                         if (data.id !== request)
                             return;
-                        const result = data.ok && typeof data.solution === 'string' ? parse(data.solution) : null;
+                        const result = data.ok && typeof data.solution === 'string' ? parse(data.solution, n, 100000) : null;
                         if (!result?.ok || !isSolved(applyMoves(state, result.moves))) {
                             failure(data.error || text().solve);
                             return;
                         }
-                        solving = false;
-                        assisted = true;
-                        solution = result.moves;
-                        persist();
-                        status();
+                        offer(result.moves);
                     };
                 }
-                worker.postMessage({ cmd: 'solve', id, facelets: toFaceletString(state) });
+                worker.postMessage({ id, state });
             }
             catch (err) {
                 if (id === request)
@@ -1318,7 +1700,7 @@ var Rubik;
                 const el = document.createElement('button');
                 const move = { base, turns };
                 if (turns === 1)
-                    faceButtons.set(el, FACES.indexOf(base) * 9 + 4);
+                    faceButtons.set(el, FACES.indexOf(base));
                 el.textContent = format([move]);
                 el.onclick = () => execute([move]);
                 get('#cubeTurns').append(el);
@@ -1328,7 +1710,7 @@ var Rubik;
             e.preventDefault();
             if (queue.length || solving)
                 return;
-            const parsed = parse(input.value);
+            const parsed = parse(input.value, n);
             if (!parsed.ok) {
                 error.textContent = parseError(parsed);
                 input.focus();
@@ -1349,6 +1731,19 @@ var Rubik;
         button('cubeSolve').onclick = () => { void solve(); };
         button('cubeClose').onclick = () => { stop(); status(); };
         button('cubeStep').onclick = nextStep;
+        button('cubeFinish').onclick = () => {
+            cancelAnimationFrame(frame);
+            queue = [];
+            autoplay = false;
+            const rest = solution.slice(step);
+            state = applyMoves(state, rest);
+            history.push(...rest);
+            step = solution.length;
+            draw();
+            status();
+            persist();
+            tone(880);
+        };
         button('cubePlay').onclick = () => {
             autoplay = !autoplay;
             if (autoplay && !queue.length)
@@ -1367,6 +1762,9 @@ var Rubik;
         function render() {
             active = true;
             const c = text();
+            label('cubeOrder', c.order);
+            get('#cubeArrows span').textContent = c.arrows;
+            get('#cubeFinish').textContent = c.finish;
             label('cubeUndo', c.undo);
             label('cubeReset', c.reset);
             label('cubeSettings', c.speed);
@@ -1389,7 +1787,7 @@ var Rubik;
                     console.warn(err);
                     canvas.hidden = button('cubeView').hidden = true;
                     get('#cubeFallback').hidden = false;
-                    fallback = makeNet(get('#cubeFallback .cube-net'));
+                    fallback = makeNet(get('#cubeFallback .cube-net'), n);
                 }
             }
             get('#cubeFallback p').textContent = c.webglFailed;
@@ -1407,27 +1805,40 @@ var Rubik;
                 persist();
             },
             launch(options) {
+                const size = options.size ?? n;
+                if (!Rubik.validOrder(size)) {
+                    error.textContent = text().badOrder;
+                    return;
+                }
+                const marked = options.mode === undefined ? arrows : options.mode === 'arrows';
                 if (options.state) {
-                    const base = parseColorString(options.state);
-                    if (base && !validate(base))
-                        start(base, '');
-                    else
+                    const base = parseColorString(options.state, size, marked);
+                    if (!base || validate(base)) {
                         error.textContent = text().invalidString;
+                        return;
+                    }
+                    changeMode(size, marked);
+                    start(base, '');
                 }
                 else if (options.start) {
-                    const parsed = parse(options.start);
-                    if (parsed.ok)
-                        start(applyMoves(solved(), parsed.moves), format(parsed.moves));
-                    else
+                    const parsed = parse(options.start, size);
+                    if (!parsed.ok) {
                         error.textContent = parseError(parsed);
+                        return;
+                    }
+                    changeMode(size, marked);
+                    start(applyMoves(solved(n, arrows), parsed.moves), format(parsed.moves));
                 }
-                else if (options.fresh)
-                    scramble();
+                else {
+                    changeMode(size, marked);
+                    if (options.fresh)
+                        scramble();
+                }
             },
             help() {
                 const c = text();
                 modal(c.title);
-                [c.helpRules, c.helpControls, c.helpNotation, c.helpSolver].forEach(paragraph);
+                [c.helpRules, c.helpControls, c.helpNotation, c.layersHelp, c.directionHelp, c.helpSolver].forEach(paragraph);
             },
         };
     }

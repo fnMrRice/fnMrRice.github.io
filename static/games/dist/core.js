@@ -1517,7 +1517,7 @@ function createCatalog() {
             id: 'cube', view: 'cube', category: 'spatial', bundle: 'cube',
             scripts: ['dist/vendor/three.min.js', 'dist/games/cube.js'],
             styles: ['static/styles/cube.css'],
-            titles: { 'zh-CN': '三阶魔方', 'zh-TW': '三階魔術方塊', en: "Rubik's Cube", ja: 'ルービックキューブ' },
+            titles: { 'zh-CN': 'N 阶魔方', 'zh-TW': 'N 階魔術方塊', en: 'N×N Cube', ja: 'N×N キューブ' },
             resumable: () => hasSavedProgress('cube.v1', raw => raw.playing === true),
             preview: cubePreview,
         },

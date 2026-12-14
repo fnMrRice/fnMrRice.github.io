@@ -10,6 +10,14 @@
 #cubeCanvas { position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab }
 #cubeCanvas:active { cursor:grabbing }
 #cubeView { position:absolute;left:16px;top:16px;background:var(--surface);box-shadow:var(--shadow-sm);border:1px solid var(--border) }
+.cube-modes { position:absolute;right:16px;top:16px;display:flex;gap:8px }
+.cube-modes>* {
+  height:36px;min-width:0;border-radius:18px;padding:0 12px;gap:5px;background:var(--surface);
+  border:1px solid var(--border);color:var(--ink);box-shadow:var(--shadow-sm);cursor:pointer;
+  font-family:inherit;font-size:14px;font-weight:600
+}
+.cube-modes svg { width:17px;height:17px;stroke-width:2.4 }
+#cube #cubeArrows[aria-pressed=true] { color:white;background:var(--deep) }
 #cubeHistory {
   position:absolute;bottom:13px;left:8px;right:8px;text-align:center;pointer-events:none;
   color:var(--muted);font:600 14px/1.4 Consolas,monospace;word-spacing:5px
@@ -78,13 +86,20 @@ dialog:has(.cube-editor) { width:min(94vw,486px);padding:clamp(14px,4vw,22px);ma
   gap:5px;width:min(100%,355px);aspect-ratio:4/3;margin:auto;touch-action:none;user-select:none
 }
 .cube-net>div {
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));
+  display:grid;grid-template-columns:repeat(var(--order),minmax(0,1fr));grid-template-rows:repeat(var(--order),minmax(0,1fr));
   gap:2px;padding:2px;background:#1a2230;border-radius:6px
 }
 .cube-net span,#content #cubePaint button {
   display:grid;place-items:center;min-width:0;min-height:0;border-radius:4px;height:auto;padding:0;font:700 13px/1 sans-serif
 }
-#cubeFallback { width:100%;padding:30px 12px;text-align:center;margin:auto }
+.cube-net.single { display:block;width:min(100%,320px);aspect-ratio:1 }
+.cube-net.single>div { height:100% }
+.cube-net.dense>div { gap:1px;padding:1px }
+.cube-net.dense span,#content #cubePaint.dense button { font-size:calc(58px / var(--order));border-radius:1px;overflow:hidden }
+#content #cubePaint.single button { font-size:min(21px,calc(172px / var(--order)));border-radius:2px }
+#content #cubeAngles button,#content #cubeFaces button { height:32px }
+#content #cubeAngles button { font-size:18px }
+#cubeFallback { width:100%;padding:64px 12px 35px;text-align:center;margin:auto }
 #cubeFallback p { margin-top:12px }
 .cube-stage:has(#cubeCanvas[hidden]) { display:flex }
 @media(hover:hover) {
@@ -95,6 +110,8 @@ dialog:has(.cube-editor) { width:min(94vw,486px);padding:clamp(14px,4vw,22px);ma
   #cube { width:min(94vw,530px);grid-template-columns:minmax(0,1fr);gap:10px }
   .cube-stage { min-height:0;height:clamp(265px,min(92vw,43svh),450px);border-radius:16px }
   #cubeView { top:9px;left:9px }
+  .cube-modes { top:9px;right:9px;gap:5px }
+  .cube-modes>* { height:32px;font-size:12px;padding:0 8px }
   #cubeHistory { bottom:5px;font-size:12px;word-spacing:2px }
   .cube-side { display:contents }
   .cube-status { padding:9px 13px;grid-row:1;border-radius:14px }
