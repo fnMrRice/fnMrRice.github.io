@@ -19,4 +19,8 @@ DefaultContentLanguage = "zh"
     url = "/tags"
     name = "Tags"
     weight = 2
-    
+
+[[menu.main]]
+    url = "/games/"
+    name = "Games"
+    weight = 4
