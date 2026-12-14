@@ -9,9 +9,6 @@
   --hex-blue-stroke:#0d7bb8;
   --hex-black:#34434b;
   --hex-black-stroke:#243036;
-  --hex-text-light:#ffffff;
-  --hex-clue-ink:var(--ink);
-  --hex-line-hl:color-mix(in srgb,var(--hex-blue) 28%,transparent);
 }
 body[data-mode=dark] #hexcells {
   --hex-orange:#d98c18;
@@ -23,138 +20,45 @@ body[data-mode=dark] #hexcells {
   --hex-black-stroke:#3b4d56;
 }
 body.cover #hexBoard { visibility:hidden }
+#hexcells .paper { position:relative }
 #hexWindow {
-  height:100%; overflow:auto; overscroll-behavior:contain;
-  border-radius:10px; touch-action:pan-x pan-y;
-  display:flex;
+  position:relative; height:100%; overflow:auto; overscroll-behavior:contain;
+  border-radius:10px; touch-action:pan-x pan-y; display:flex;
 }
 #hexWindow.dragging, #hexWindow.dragging * { cursor:grabbing !important }
-#hexBoard {
-  width:100%; height:100%; flex:none; margin:auto;
-  display:flex; align-items:center; justify-content:center;
-}
-#hexBoard.zoomed {
-  width:calc(100% * var(--zoom, 1));
-  height:calc(100% * var(--zoom, 1));
-}
-#hexSvg {
+#hexBoard { flex:none; margin:auto; position:relative }
+#hexCanvas {
   width:100%; height:100%; display:block;
-  overflow:visible; user-select:none;
+  user-select:none; touch-action:pan-x pan-y;
+  transition:filter .2s, opacity .2s;
 }
+#hexcells.no-anim #hexCanvas { transition:none }
+#hexcells.paused #hexCanvas { filter:blur(8px); opacity:.72 }
+#hexcells.paused #hexWindow { cursor:pointer }
+#hexcells.paused #hexPause { background:var(--wash); color:var(--accent) }
+#hexcells.paused #hexPause .clock-icon { display:none }
+#hexcells.paused #hexPause .pause-icon { display:block }
 
-/* Hex cells */
-.hex-cell { cursor:pointer; outline:none }
-.hex-cell .hex-poly {
-  stroke-width:2.6; stroke-linejoin:round;
-  transition:fill .13s, stroke .13s, opacity .15s, transform .15s;
-  transform-box:fill-box; transform-origin:center;
+/* Bottom floating overlay — mirrors #mineOverlay */
+#hexOverlay {
+  position:absolute; left:50%; bottom:20px; transform:translateX(-50%); z-index:6;
+  display:flex; align-items:center; gap:12px; padding:8px 10px 8px 16px;
+  border-radius:16px; background:color-mix(in srgb,var(--surface) 92%,transparent);
+  border:1px solid color-mix(in srgb,var(--line) 65%,transparent);
+  box-shadow:0 10px 30px rgb(0 0 0 / .22); backdrop-filter:blur(8px);
+  max-width:min(92%, 520px);
 }
-.hex-cell.state-hidden .hex-poly {
-  fill:var(--hex-orange); stroke:var(--hex-orange-stroke);
+#hexOverlay.hint-only { padding-right:16px }
+#hexOverlay.hint-only #hexFloatNew { display:none }
+#hexOutcome { font-weight:700; font-size:14px; color:var(--accent); line-height:1.4 }
+#hexFloatNew { height:36px; padding:0 14px; font-size:14px; border-radius:10px; gap:6px; white-space:nowrap; flex:none }
+#hexFloatNew svg { width:17px }
+@keyframes hexOverlayIn {
+  0% { opacity:0; transform:translate(-50%,14px) scale(.96) }
+  100% { opacity:1; transform:translate(-50%,0) scale(1) }
 }
-.hex-cell.state-blue .hex-poly {
-  fill:var(--hex-blue); stroke:var(--hex-blue-stroke);
-}
-.hex-cell.state-black .hex-poly {
-  fill:var(--hex-black); stroke:var(--hex-black-stroke);
-}
-.hex-cell .hex-label {
-  font:700 20px/1 "Segoe UI",system-ui,sans-serif;
-  fill:var(--hex-text-light); text-anchor:middle; dominant-baseline:central;
-  pointer-events:none; font-variant-numeric:tabular-nums;
-  transition:opacity .16s;
-}
-.hex-cell .hex-label.kind-special { font-size:17px; letter-spacing:-.02em }
-.hex-cell.state-black .hex-label.is-blank { fill:rgb(255 255 255 / .3); font-size:17px }
-.hex-cell.dimmed .hex-label { opacity:.32 }
-.hex-cell .hex-flower-ring {
-  fill:none; stroke:rgb(255 255 255 / .48); stroke-width:1.8;
-  stroke-dasharray:4 3; pointer-events:none;
-}
-.hex-cell.dimmed .hex-flower-ring { opacity:.25 }
-.hex-cell.hl-region .hex-poly {
-  stroke:#ffffff; stroke-width:4;
-  filter:drop-shadow(0 0 4px rgb(24 158 230 / .65));
-}
-.hex-cell.hl-active .hex-poly {
-  stroke:#ffffff; stroke-width:4.4;
-}
-.hex-cell.hl-source .hex-poly {
-  stroke:var(--accent); stroke-width:4.6;
-}
-.hex-cell.hl-target-blue .hex-poly {
-  stroke:var(--hex-blue); stroke-width:5;
-  filter:drop-shadow(0 0 6px rgb(24 158 230 / .85));
-}
-.hex-cell.hl-target-black .hex-poly {
-  stroke:var(--ink); stroke-width:5;
-  filter:drop-shadow(0 0 6px rgb(0 0 0 / .45));
-}
-.hex-cell:focus-visible .hex-poly {
-  stroke:var(--accent); stroke-width:4.6;
-}
-.hex-cell.wrong-flash .hex-poly {
-  fill:#e45a45 !important; stroke:#b93122 !important;
-}
-
-/* Line clues */
-.hex-line-clue { cursor:pointer; outline:none }
-.hex-line-clue .hex-line-bg {
-  fill:transparent; transition:fill .14s;
-}
-.hex-line-clue .hex-line-text {
-  font:700 18px/1 "Segoe UI",system-ui,sans-serif;
-  fill:var(--hex-clue-ink); text-anchor:middle; dominant-baseline:central;
-  font-variant-numeric:tabular-nums; transition:opacity .15s, fill .15s;
-}
-.hex-line-clue .hex-line-arrow {
-  fill:var(--muted); transition:opacity .15s, fill .15s;
-}
-.hex-line-clue.dimmed .hex-line-text,
-.hex-line-clue.dimmed .hex-line-arrow { opacity:.28 }
-.hex-line-clue.hl-active .hex-line-text,
-.hex-line-clue.hl-source .hex-line-text { fill:var(--hex-blue) }
-.hex-line-clue.hl-active .hex-line-arrow,
-.hex-line-clue.hl-source .hex-line-arrow { fill:var(--hex-blue) }
-.hex-line-guide {
-  stroke:var(--hex-line-hl); stroke-width:16; stroke-linecap:round;
-  pointer-events:none;
-}
-
-@media(hover:hover) {
-  .hex-cell.state-hidden:hover .hex-poly { fill:var(--hex-orange-hover) }
-  .hex-line-clue:hover .hex-line-text { fill:var(--accent) }
-  .hex-line-clue:hover .hex-line-arrow { fill:var(--accent) }
-}
-
-/* Animations */
-@keyframes hexPop {
-  0% { transform:scale(.76); opacity:.45 }
-  65% { transform:scale(1.06); opacity:1 }
-  100% { transform:scale(1) }
-}
-@keyframes hexShake {
-  0%,100% { transform:translateX(0) }
-  22% { transform:translateX(-5px) }
-  45% { transform:translateX(5px) }
-  70% { transform:translateX(-3px) }
-}
-@keyframes hexWinPulse {
-  0%,100% { transform:scale(1) }
-  50% { transform:scale(1.08) }
-}
-#hexcells:not(.no-anim) .hex-cell.anim-reveal .hex-poly {
-  animation:hexPop .22s cubic-bezier(.2,.9,.3,1) both;
-}
-#hexcells:not(.no-anim) .hex-cell.anim-wrong .hex-poly {
-  animation:hexShake .28s ease-out both;
-}
-#hexcells:not(.no-anim) .hex-cell.anim-win .hex-poly {
-  animation:hexWinPulse .38s ease-in-out var(--delay,0ms) both;
-}
-#hexcells.no-anim .hex-cell .hex-poly { transition:none }
-@media(prefers-reduced-motion:reduce) {
-  #hexcells .hex-cell .hex-poly, #hexcells .hex-cell .hex-label { animation:none !important; transition:none !important }
+#hexcells:not(.no-anim) #hexOverlay:not([hidden]) {
+  animation:hexOverlayIn .22s cubic-bezier(.2,.8,.2,1) both;
 }
 
 /* Side / top panels — mirrors mines.css */
@@ -171,19 +75,23 @@ body.cover #hexBoard { visibility:hidden }
   color:var(--accent); background:var(--wash); box-shadow:inset 0 0 0 2px var(--accent);
 }
 .hex-config { display:flex; justify-content:space-between; align-items:center; gap:6px }
-.hex-config button {
-  height:34px; border-radius:10px; gap:5px; font-size:14px; color:var(--muted);
+.hex-tools { display:flex; align-items:center; gap:10px }
+#hexSetup {
+  display:flex; align-items:center; height:34px; padding:0 11px; border-radius:10px;
+  font-size:14px; font-weight:600; color:var(--accent); background:var(--wash);
+  white-space:nowrap;
 }
-.hex-tools { display:flex; align-items:center; gap:6px }
-#hexSetup { color:var(--accent); font-weight:600; background:var(--wash); padding:0 10px }
-#hexHint { background:var(--key); color:var(--accent); padding:0 10px; font-weight:600 }
-#hexZoom, #hexOptions { width:34px; background:var(--key); color:var(--accent) }
-#hexOptions { width:auto; padding:0 10px; font-weight:600 }
-#hexZoom svg, #hexOptions svg, #hexHint svg { width:18px; height:18px }
-#hexZoom[aria-pressed=true] .zoom-plus { display:none }
+#hexHint, #hexRestart, #hexOptions {
+  height:42px; min-width:42px; width:42px; border-radius:32px; color:var(--ink);
+  background:color-mix(in srgb,var(--surface) 72%,transparent);
+  border:1px solid color-mix(in srgb,var(--surface) 70%,transparent);
+  box-shadow:0 2px 10px #19383a07;
+}
+#hexHint svg, #hexRestart svg, #hexOptions svg { width:21px; height:21px }
 .hex-count { display:flex; gap:10px; align-items:center; font-size:15px; color:var(--muted) }
-.hex-stat { display:flex; align-items:center; gap:5px }
-.hex-stat b { color:var(--ink); font-size:20px; font-variant-numeric:tabular-nums }
+.hex-stat { display:flex; align-items:center; gap:6px }
+.hex-stat b { color:var(--ink); font-size:21px; font-variant-numeric:tabular-nums }
+.hex-stat.hex-mistakes svg { width:17px; height:17px; color:var(--red) }
 .hex-stat.hex-mistakes b.has-err { color:var(--red) }
 .hex-badge-blue {
   width:18px; height:18px; display:inline-block; flex:none;
@@ -193,8 +101,10 @@ body.cover #hexBoard { visibility:hidden }
   width:18px; height:18px; display:inline-block; flex:none;
   background:var(--hex-black); clip-path:polygon(25% 5%,75% 5%,100% 50%,75% 95%,25% 95%,0 50%);
 }
-#hexPause { background:var(--wash); color:var(--accent); width:33px; height:33px; border-radius:50% }
-#hexPause svg { width:16px }
+#hexPause { gap:8px; padding:5px 10px; border-radius:10px; color:var(--ink) }
+#hexPause:disabled { opacity:1 }
+#hexPause .clock-icon { width:19px; color:var(--muted) }
+#hexPause .pause-icon { display:none; width:19px; color:var(--accent) }
 .hex-message { align-self:center }
 .hex-message h2 { color:var(--accent); margin-bottom:10px; font-size:clamp(19px,2.4vw,23px) }
 .hex-message.err h2 { color:var(--red) }
@@ -225,15 +135,20 @@ body.cover #hexBoard { visibility:hidden }
   display:flex; align-items:center; justify-content:center;
   padding:8px; background:transparent; border:none;
 }
-.hex-preview svg { width:100%; height:100%; stroke:none }
+.hex-preview canvas { width:100%; height:100%; object-fit:contain }
 .art:has(.hex-preview)::after { display:none }
 
 @media(hover:hover) {
-  .hex-actions button:hover:not(:disabled),
-  #hexPause:hover, #hexZoom:hover, #hexOptions:hover, #hexHint:hover { background:var(--match) }
+  .hex-actions button:hover:not(:disabled), #hexSetup:hover { background:var(--match) }
+  #hexHint:hover:not(:disabled), #hexRestart:hover:not(:disabled), #hexOptions:hover {
+    transform:translateY(-2px); box-shadow:0 3px 12px #133c3220;
+  }
+  #hexPause:not(:disabled):hover { background:var(--wash) }
+  #hexPause:not(:disabled):hover .clock-icon { display:none }
+  #hexPause:not(:disabled):hover .pause-icon { display:block }
 }
 
-/* Desktop full-bleed layout — identical to mines.css */
+/* Desktop full-bleed layout — 1:1 with mines.css */
 @media(min-width:861px) {
   body:has(#hexcells:not([hidden])) {
     height:100svh; padding-bottom:0; align-items:center; overflow:hidden;
@@ -243,59 +158,54 @@ body.cover #hexBoard { visibility:hidden }
   body:has(#hexcells:not([hidden])) header .brand {
     grid-column:1; grid-row:1; padding:10px 0 10px clamp(14px,2vw,28px);
   }
+  body:has(#hexcells:not([hidden])) header .brand h1 { display:none }
   body:has(#hexcells:not([hidden])) header nav {
     grid-column:3; grid-row:1; padding:10px clamp(14px,2vw,28px) 10px 0;
   }
   #hexcells { display:contents }
   .hex-bar {
     grid-column:2; grid-row:1; min-width:0;
-    display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
-    gap:8px 14px; padding:8px 14px;
+    display:flex; align-items:center; flex-wrap:wrap;
+    gap:8px 12px; padding:8px 12px;
   }
-  .hex-settings, .hex-controls { display:contents }
-  #hexNew { order:1; height:36px; padding:0 14px; font-size:14px; border-radius:10px; gap:5px; flex:none }
-  #hexNew svg { width:17px }
-  .hex-config { order:2; gap:8px }
-  .hex-settings > .row { order:3; gap:12px }
+  .hex-settings, .hex-controls, .hex-config { display:contents }
+  .hex-message, .hex-progress, .hex-actions { display:none }
+  #hexSetup { order:1; margin-right:auto }
+  .hex-settings > .row { order:2; gap:14px }
   .hex-count { gap:10px; font-size:14px }
   .hex-stat b { font-size:18px }
   .hex-stat .hex-stat-label { display:none }
-  .hex-message { order:4 }
-  .hex-message h2 { margin-bottom:0; font-size:15px; white-space:nowrap }
-  .hex-message p, .hex-progress, .hex-actions { display:none }
+  #hexNew { order:3; margin-left:auto; height:38px; padding:0 14px; font-size:14px; border-radius:12px; gap:5px; flex:none }
+  #hexNew svg { width:17px }
+  .hex-tools { order:4; gap:12px }
   #hexcells .paper {
     grid-column:1/-1; grid-row:2; width:100%; height:100%; min-height:0;
     padding:0; border:none; border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent);
     border-radius:0; background:none; box-shadow:none;
   }
-  #hexWindow { width:100%; height:100%; border-radius:0 }
-  #hexBoard {
-    width:min(94%, 920px); height:min(94%, 720px);
-    flex:none; margin:auto;
-  }
-  #hexBoard.zoomed {
-    width:calc(min(94%, 920px) * var(--zoom, 1));
-    height:calc(min(94%, 720px) * var(--zoom, 1));
-  }
+  #hexWindow { display:flex; width:100%; height:100%; border-radius:0 }
 }
 
-/* Mobile layout — identical to mines.css */
+/* Mobile layout — 1:1 with mines.css */
 @media(max-width:860px) {
   .hex-bar { display:contents }
   #hexOptions { display:none }
   #hexcells { grid-template-columns:var(--size); grid-template-rows:auto auto auto; gap:10px }
   .hex-settings, .hex-controls { padding:10px; border-radius:15px; gap:10px }
-  .hex-settings { display:grid; grid-template-columns:1fr; align-items:center; gap:8px }
-  .hex-settings .row { gap:12px }
+  .hex-settings { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:6px }
+  .hex-config { grid-column:1/-1; grid-row:2 }
+  .hex-settings > .row { grid-column:1/-1; justify-content:space-between; gap:14px }
   .hex-stat b { font-size:16px }
   .hex-stat .hex-stat-label, .hex-progress { display:none }
-  #hexPause { width:27px; height:27px }
+  #hexHint, #hexRestart { height:34px; min-width:34px; width:34px }
+  #hexHint svg, #hexRestart svg { width:18px; height:18px }
+  #hexPause { padding:3px 6px; gap:4px }
   .hex-controls { grid-template:auto auto / 1.6fr 1fr }
   .hex-message { grid-column:1/-1; padding:2px 4px }
   .hex-message h2 { font-size:16px; margin-bottom:3px }
   .hex-message p { font-size:14px; line-height:1.5 }
-  .hex-actions button, #hexNew { height:44px; font-size:14px; gap:5px }
-  #hexNew svg { width:18px }
+  .hex-actions button, #hexNew { height:44px; font-size:14px; gap:4px }
+  .hex-actions svg, #hexNew svg { width:18px }
 }
 @media(max-width:390px) {
   #hexcells .hex-settings, #hexcells .hex-controls { gap:6px; padding:7px }

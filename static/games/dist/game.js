@@ -1747,6 +1747,24 @@ var Mines;
         isMine(i) { return this.layout.has(i); }
     }
     Mines.Game = Game;
+    function packBits(src) {
+        const out = new Uint8Array((src.length + 7) >> 3);
+        for (let i = 0; i < src.length; i++) {
+            if (src[i])
+                out[i >> 3] = out[i >> 3] | (1 << (i & 7));
+        }
+        return out;
+    }
+    function unpackBits(src, len, dst) {
+        let count = 0;
+        for (let i = 0; i < len; i++) {
+            if ((src[i >> 3] >> (i & 7)) & 1) {
+                dst[i] = 1;
+                count++;
+            }
+        }
+        return count;
+    }
     class LargeGame {
         mode;
         board;
@@ -1899,6 +1917,69 @@ var Mines;
                     }
                 }
             }
+        }
+        snapshot() {
+            return {
+                mode: this.mode,
+                side: this.board.side,
+                level: this.board.level,
+                generated: this.generated,
+                mines: packBits(this.mines),
+                opened: packBits(this.opened),
+                flagged: packBits(this.flagged)
+            };
+        }
+        static restoreSnapshot(data) {
+            if (!isObject(data) || (data.mode !== 'normal' && data.mode !== 'expert'))
+                return;
+            if (!Mines.isValidSide(data.side) || data.side <= Mines.maxNoGuessSide)
+                return;
+            const level = Mines.levels.find(l => l === data.level);
+            if (!level || typeof data.generated !== 'boolean')
+                return;
+            if (!(data.mines instanceof Uint8Array) || !(data.opened instanceof Uint8Array) || !(data.flagged instanceof Uint8Array))
+                return;
+            const expectedBytes = (data.side * data.side + 7) >> 3;
+            if (data.mines.length !== expectedBytes || data.opened.length !== expectedBytes || data.flagged.length !== expectedBytes)
+                return;
+            const game = new LargeGame(data.mode, data.side, level);
+            const mineCountLoaded = unpackBits(data.mines, game.cellCount, game.mines);
+            const openCount = unpackBits(data.opened, game.cellCount, game.opened);
+            const flagCount = unpackBits(data.flagged, game.cellCount, game.flagged);
+            if (data.generated && mineCountLoaded !== game.board.total)
+                return;
+            if (!data.generated && (mineCountLoaded !== 0 || openCount !== 0))
+                return;
+            if (flagCount > game.board.total)
+                return;
+            for (let i = 0; i < game.cellCount; i++) {
+                if (game.opened[i] && (game.mines[i] || game.flagged[i]))
+                    return;
+            }
+            if (openCount >= game.cellCount - game.board.total)
+                return;
+            game.generated = data.generated;
+            game.openCount = openCount;
+            game.flagCount = flagCount;
+            if (data.generated) {
+                const { side } = game.board;
+                for (let idx = 0; idx < game.cellCount; idx++) {
+                    if (!game.mines[idx])
+                        continue;
+                    const x = idx % side, y = Math.floor(idx / side);
+                    const r0 = Math.max(0, y - 1), r1 = Math.min(side - 1, y + 1);
+                    const c0 = Math.max(0, x - 1), c1 = Math.min(side - 1, x + 1);
+                    for (let r = r0; r <= r1; r++) {
+                        const row = r * side;
+                        for (let c = c0; c <= c1; c++) {
+                            const j = row + c;
+                            if (j !== idx)
+                                game.clues[j] = game.clues[j] + 1;
+                        }
+                    }
+                }
+            }
+            return game;
         }
     }
     Mines.LargeGame = LargeGame;
@@ -5260,16 +5341,15 @@ const mineText = {
         sizes: ['小', '中', '大', '特大', '巨无霸'], size: '棋盘大小', setup: '棋盘与难度', zoom: '放大棋盘', fit: '显示全盘',
         restart: '快速重开', customSize: '自定义大小（5–1000）',
         largeNote: '超过 32×32 的超大棋盘采用极速随机布雷与画布渲染，最高支持 1000×1000。',
-        settings: '扫雷设置', modeTitle: '游戏模式', swapButtons: '交换左右键',
-        swapHelp: '默认左键翻开、右键插旗；开启后改为左键插旗、右键翻开。',
-        tapAction: '点击行为', tapHelp: '设置点击格子时的默认操作，可选择翻开或标记。',
+        settings: '扫雷设置', modeTitle: '游戏模式',
+        tapAction: '点击行为', tapHelp: '当前模式：左键{l}，右键{r}',
         animations: '动画效果', animHelp: '翻开、插旗、踩雷与通关时播放过渡动画。',
         rating: '棋盘指标', density: '雷密度', mines: '{n} 颗雷',
         benchmark: '3BV 是不用插旗和连开时，理论上翻开所有安全格的最少点击数。每片相连的空白区计 1 次，无法随空白区展开的数字格各计 1 次。首点后显示原始棋盘的数值。',
         scale: '简单、中等、困难的雷密度约为 12%、16%、20%。3BV 反映操作量，推理难度还取决于数字间的关系。',
         gameplayTitle: '玩法', controlsTitle: '按键操作',
         rules: '首点安全。数字表示相邻八格中的雷数，每局都能靠推理翻开全部安全格，无需猜测。数字旁的旗数与数字相等时，点击数字可连开其余邻格。',
-        controls: '鼠标左键翻开、右键插旗（可在设置中修改点击行为或交换左右键）；按下后移出格子松开可取消操作。滚轮缩放棋盘，同时按住左右键可拖动棋盘；移动端支持双指捏合缩放。',
+        controls: '鼠标左键翻开、右键插旗（可在设置中修改点击行为或交换左右键）；按住左键或右键拖动可平移棋盘并自动取消点击。点击已翻开的数字可连开邻格或高亮周围未展开格。滚轮缩放棋盘，移动端支持双指捏合缩放。',
         keyControls: 'WASD 或方向键移动棋盘视图/格子，E 放大、Q 缩小，回车操作，F 插旗，M 静音。',
         modes: '普通模式按原雷区判定。专家模式首点后，只要存在符合已知数字和总雷数的排法能让目标格有雷，翻开它就会触雷。插旗只是标记，连开也遵守同一规则。'
     },
@@ -5285,16 +5365,15 @@ const mineText = {
         sizes: ['小', '中', '大', '特大', '巨無霸'], size: '棋盤大小', setup: '棋盤與難度', zoom: '放大棋盤', fit: '顯示全盤',
         restart: '快速重開', customSize: '自訂大小（5–1000）',
         largeNote: '超過 32×32 的超大棋盤採用極速隨機布雷與畫布渲染，最高支援 1000×1000。',
-        settings: '踩地雷設定', modeTitle: '遊戲模式', swapButtons: '交換左右鍵',
-        swapHelp: '預設左鍵翻開、右鍵插旗；開啟後改為左鍵插旗、右鍵翻開。',
-        tapAction: '點擊行為', tapHelp: '設定點擊格子時的預設操作，可選擇翻開或標記。',
+        settings: '踩地雷設定', modeTitle: '遊戲模式',
+        tapAction: '點擊行為', tapHelp: '目前模式：左鍵{l}，右鍵{r}',
         animations: '動畫效果', animHelp: '翻開、插旗、踩雷與通關時播放過渡動畫。',
         rating: '棋盤指標', density: '地雷密度', mines: '{n} 顆地雷',
         benchmark: '3BV 是不用插旗和連開時，理論上翻開所有安全格的最少點擊數。每片相連的空白區計 1 次，無法隨空白區展開的數字格各計 1 次。首格翻開後顯示原始棋盤的數值。',
         scale: '簡單、中等、困難的地雷密度約為 12%、16%、20%。3BV 反映操作量，推理難度還取決於數字間的關係。',
         gameplayTitle: '玩法', controlsTitle: '按鍵操作',
         rules: '首格安全。數字代表相鄰八格中的地雷數，每局都能靠推理翻開全部安全格，無需猜測。數字旁的旗數與數字相等時，點擊數字可連開其餘鄰格。',
-        controls: '滑鼠左鍵翻開、右鍵插旗（可在設定中修改點擊行為或交換左右鍵）；按下後移出格子放開可取消操作。滾輪縮放棋盤，同時按住左右鍵可拖動棋盤；行動裝置支援雙指捏合縮放。',
+        controls: '滑鼠左鍵翻開、右鍵插旗（可在設定中修改點擊行為或交換左右鍵）；按住左鍵或右鍵拖動可平移棋盤並自動取消點擊。點擊已翻開的數字可連開鄰格或高亮周圍未展開格。滾輪縮放棋盤，行動裝置支援雙指捏合縮放。',
         keyControls: 'WASD 或方向鍵移動棋盤視圖/格子，E 放大、Q 縮小，Enter 操作，F 插旗，M 靜音。',
         modes: '普通模式按原雷區判定。專家模式首格後，只要存在符合已知數字與地雷總數的排法能讓目標格有雷，翻開它就會觸雷。插旗只是標記，連開也遵守同一規則。'
     },
@@ -5310,16 +5389,15 @@ const mineText = {
         sizes: ['Small', 'Medium', 'Large', 'XL', 'Giant'], size: 'Board size', setup: 'Board & difficulty', zoom: 'Zoom in', fit: 'Fit board',
         restart: 'Quick restart', customSize: 'Custom size (5–1000)',
         largeNote: 'Boards above 32×32 use fast random mine placement and canvas rendering, up to 1000×1000.',
-        settings: 'Minesweeper settings', modeTitle: 'Game mode', swapButtons: 'Swap mouse buttons',
-        swapHelp: 'Default: left-click reveals, right-click flags. When enabled, left-click flags and right-click reveals.',
-        tapAction: 'Click / tap action', tapHelp: 'Choose what clicking or tapping a tile does by default: reveal or flag.',
+        settings: 'Minesweeper settings', modeTitle: 'Game mode',
+        tapAction: 'Click / tap action', tapHelp: 'Current mode: left-click {l}, right-click {r}',
         animations: 'Animations', animHelp: 'Play animations when revealing tiles, flagging, hitting a mine, or winning.',
         rating: 'Board stats', density: 'Mine density', mines: '{n} mines',
         benchmark: '3BV is the minimum number of clicks to clear a board without flags or chords. Count each connected opening once, then add each number no opening reveals. The value refers to the original layout and appears after the first move.',
         scale: 'Easy, Medium and Hard have about 12%, 16% and 20% mines. 3BV measures the work of clearing tiles. The reasoning needed depends on how clues interact.',
         gameplayTitle: 'Gameplay', controlsTitle: 'Controls',
         rules: 'Your first move is safe. Each number counts mines in the eight surrounding tiles, and every board can be solved without guessing. Click a number with enough flags around it to reveal its remaining neighbors.',
-        controls: 'Left-click to reveal, right-click to flag (customizable in Settings). Moving off a tile before releasing cancels the click. Scroll wheel zooms, hold left + right buttons to drag the board; pinch to zoom on touch screens.',
+        controls: 'Left-click to reveal, right-click to flag (customizable in Settings). Drag with either mouse button to pan the board and cancel the click. Clicking a revealed number chords or highlights covered neighbors. Scroll wheel zooms; pinch to zoom on touch screens.',
         keyControls: 'WASD or arrow keys pan the board / move focus, E zooms in, Q zooms out, Enter acts, F flags, M mutes.',
         modes: 'Normal keeps the original layout. In Expert, after the first move, any tile that could contain a mine given the visible numbers and mine total will become one when you reveal it. Flags are only notes. The same rule applies to groups of tiles.'
     },
@@ -5335,16 +5413,15 @@ const mineText = {
         sizes: ['小', '中', '大', '特大', '超特大'], size: '盤面サイズ', setup: '盤面と難易度', zoom: '拡大する', fit: '全体を表示',
         restart: 'すぐやり直す', customSize: 'カスタムサイズ（5–1000）',
         largeNote: '32×32 を超える超大型盤面は高速ランダム配置とキャンバス描画を使用します（最大 1000×1000）。',
-        settings: 'マインスイーパー設定', modeTitle: 'ゲームモード', swapButtons: '左右ボタンを入れ替える',
-        swapHelp: '初期設定は左クリックで開き、右クリックで旗を立てます。オンにすると左で旗、右で開きます。',
-        tapAction: 'クリック・タップ操作', tapHelp: 'マスをクリックまたはタップしたときの初期動作を「開く」または「旗」から選びます。',
+        settings: 'マインスイーパー設定', modeTitle: 'ゲームモード',
+        tapAction: 'クリック・タップ操作', tapHelp: '現在のモード：左クリックで{l}、右クリックで{r}',
         animations: 'アニメーション', animHelp: 'マスを開く・旗を立てる・地雷を踏む・クリア時にアニメーションを再生します。',
         rating: '盤面の指標', density: '地雷の密度', mines: '地雷 {n} 個',
         benchmark: '3BV は旗や一括開きを使わずに全ての安全なマスを開くための理論上の最少クリック数です。つながった空白の領域を 1 回ずつ数え、自動で開かない数字のマスを加算します。最初の一手の後に元の盤面の値を表示します。',
         scale: '初級・中級・上級の地雷密度は約 12%、16%、20% です。3BV は操作量の目安で、推理の難しさは数字の組み合わせによって変わります。',
         gameplayTitle: '遊び方', controlsTitle: '操作方法',
         rules: '最初のマスは安全です。数字は周囲 8 マスの地雷の数で、どの盤面も推理だけでクリアできます。周囲の旗の数が数字と一致したら、数字をクリックして残りの隣接マスを開けます。',
-        controls: '左クリックで開き、右クリックで旗を立てます（設定で変更可能）。押したまま別のマスへ動かして離すとキャンセルされます。ホイールで拡大・縮小、左右同時押しドラッグで盤面を移動、モバイルはピンチで拡大・縮小できます。',
+        controls: '左クリックで開き、右クリックで旗を立てます（設定で変更可能）。左または右ボタンでドラッグすると盤面を移動しクリックをキャンセルします。開いた数字をクリックすると周囲の未開封マスを強調表示・連開します。ホイールで拡大・縮小、モバイルはピンチで拡大・縮小できます。',
         keyControls: 'WASD または矢印キーで移動、E で拡大、Q で縮小、Enter で操作、F で旗、M で消音します。',
         modes: '通常モードでは地雷の位置は固定です。上級では最初の一手の後、数字と地雷の総数から地雷の可能性が残るマスを開くと地雷になります。旗はメモです。まとめて開く場合も同じルールです。'
     }
@@ -6566,20 +6643,112 @@ function minesGame() {
     const text = () => mineText[document.documentElement.lang];
     const saved = read(key);
     const savedPrefs = read(prefsKey);
-    let swapButtons = isObject(savedPrefs) && savedPrefs.swapButtons === true;
-    let tapFlag = isObject(savedPrefs) && typeof savedPrefs.tapFlag === 'boolean'
-        ? savedPrefs.tapFlag : swapButtons;
+    let tapFlag = isObject(savedPrefs)
+        ? (typeof savedPrefs.tapFlag === 'boolean' ? savedPrefs.tapFlag : savedPrefs.swapButtons === true)
+        : false;
     let animations = !isObject(savedPrefs) || savedPrefs.animations !== false;
-    const savePrefs = () => save(prefsKey, { swapButtons, tapFlag, animations });
-    const isMobileUI = () => window.matchMedia('(pointer: coarse), (max-width: 860px)').matches;
+    const savePrefs = () => save(prefsKey, { tapFlag, animations });
     const isDesktopLayout = () => window.matchMedia('(min-width: 861px)').matches;
     const defaultTile = 38;
     const defaultMarking = () => tapFlag;
     const restored = isObject(saved) && Mines.Game.restore(saved.game);
-    let game = restored || Mines.create('normal');
+    const restoredConfig = !restored && isObject(saved) && isObject(saved.config)
+        && (saved.config.mode === 'normal' || saved.config.mode === 'expert')
+        && Mines.isValidSide(saved.config.side)
+        && Mines.levels.includes(saved.config.level)
+        ? saved.config
+        : undefined;
+    let game = restored
+        || (restoredConfig ? Mines.create(restoredConfig.mode, restoredConfig.side, restoredConfig.level) : Mines.create('normal'));
     let elapsed = restored && typeof saved.elapsed === 'number' && Number.isFinite(saved.elapsed)
         ? Math.max(0, saved.elapsed) : 0;
     let last = performance.now();
+    let paused = false;
+    let gameEpoch = 0;
+    let largeSaveTimer = 0;
+    let largeDbPromise;
+    function openLargeDB() {
+        if (largeDbPromise)
+            return largeDbPromise;
+        if (typeof indexedDB === 'undefined')
+            return Promise.resolve(null);
+        largeDbPromise = new Promise(resolve => {
+            try {
+                const req = indexedDB.open('mountain.games', 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains('saves'))
+                        db.createObjectStore('saves');
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            }
+            catch {
+                resolve(null);
+            }
+        });
+        return largeDbPromise;
+    }
+    function writeLargeDB(record) {
+        void openLargeDB().then(db => {
+            if (!db)
+                return;
+            try {
+                const tx = db.transaction('saves', 'readwrite');
+                const store = tx.objectStore('saves');
+                if (record)
+                    store.put(record, 'mines.large.v1');
+                else
+                    store.delete('mines.large.v1');
+            }
+            catch { /* ignore quota or private mode errors */ }
+        });
+    }
+    function scheduleLargeSave(immediate = false) {
+        if (largeSaveTimer) {
+            clearTimeout(largeSaveTimer);
+            largeSaveTimer = 0;
+        }
+        const flush = () => {
+            if (game instanceof Mines.LargeGame && !game.over && (game.openCount || game.flagCount)) {
+                writeLargeDB({ snapshot: game.snapshot(), elapsed });
+            }
+            else {
+                writeLargeDB(null);
+            }
+        };
+        if (immediate)
+            flush();
+        else
+            largeSaveTimer = window.setTimeout(() => { largeSaveTimer = 0; flush(); }, 250);
+    }
+    if (restoredConfig && restoredConfig.side > Mines.maxNoGuessSide) {
+        const startEpoch = gameEpoch;
+        void openLargeDB().then(db => {
+            if (!db)
+                return;
+            try {
+                const tx = db.transaction('saves', 'readonly');
+                const req = tx.objectStore('saves').get('mines.large.v1');
+                req.onsuccess = () => {
+                    if (gameEpoch !== startEpoch || game.openCount || game.flagCount)
+                        return;
+                    const rec = req.result;
+                    if (!isObject(rec))
+                        return;
+                    const loaded = Mines.LargeGame.restoreSnapshot(rec.snapshot);
+                    if (!loaded || loaded.board.side !== restoredConfig.side ||
+                        loaded.board.level !== restoredConfig.level || loaded.mode !== restoredConfig.mode)
+                        return;
+                    game = loaded;
+                    elapsed = typeof rec.elapsed === 'number' && Number.isFinite(rec.elapsed) ? Math.max(0, rec.elapsed) : 0;
+                    last = performance.now();
+                    render();
+                };
+            }
+            catch { /* ignore */ }
+        });
+    }
     let marking = defaultMarking();
     let zoom = 1;
     let targetZoom = 1;
@@ -6597,29 +6766,53 @@ function minesGame() {
     let suppressMouseUntil = 0;
     let downTile = -1;
     let downButton = -1;
-    let leftDown = false;
-    let rightDown = false;
-    let bothDragging = false;
+    let downX = 0;
+    let downY = 0;
     let dragX = 0;
     let dragY = 0;
+    let dragging = false;
+    const dragThreshold = 12;
     const animItems = new Map();
     let shakeStart = 0;
     let winStart = 0;
+    let highlightCells = [];
+    let highlightStart = 0;
+    let detailVis = 1;
+    let lastCanvasTime = performance.now();
     let focus = restored && typeof saved.focus === 'number' && saved.focus >= 0 && saved.focus < game.cellCount
         ? saved.focus : restored ? restored.open.values().next().value ?? 0 : 0;
     const resumable = () => !game.over && !!(game.openCount || game.flagCount);
-    function persist() {
-        if (!(game instanceof Mines.Game))
-            return;
-        save(key, game.over ? { game: game.fresh(), elapsed: 0 } : { game, elapsed, focus });
+    function persist(immediate = false) {
+        if (game instanceof Mines.Game) {
+            save(key, game.over ? { game: game.fresh(), elapsed: 0 } : { game, elapsed, focus });
+            scheduleLargeSave(true);
+        }
+        else {
+            save(key, { config: { mode: game.mode, side: game.board.side, level: game.board.level } });
+            scheduleLargeSave(immediate);
+        }
     }
     function showTime() {
         const seconds = Math.floor(elapsed / 1000);
         timer.textContent = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
     }
+    function setPaused(next) {
+        if (paused === next)
+            return;
+        tick();
+        paused = next;
+        last = performance.now();
+        root.classList.toggle('paused', paused);
+        button('minePause').setAttribute('aria-pressed', String(paused));
+        label('minePause', paused ? t.resume : t.pause);
+        if (paused) {
+            stopPan();
+            resetMouseState();
+        }
+    }
     function tick() {
         const now = performance.now();
-        if (game.openCount && !game.over && !root.hidden && !document.hidden && !dialog.open) {
+        if (game.openCount && !game.over && !paused && !root.hidden && !document.hidden && !dialog.open) {
             elapsed += now - last;
             showTime();
         }
@@ -6629,29 +6822,46 @@ function minesGame() {
     document.addEventListener('visibilitychange', () => {
         last = performance.now();
         if (!root.hidden)
-            persist();
+            persist(true);
     });
     window.addEventListener('pagehide', () => { if (!root.hidden)
-        persist(); });
+        persist(true); });
     function canAnimate() {
         return animations && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     }
     function move(i, flag) {
-        if (game.over || dialog.open || i < 0 || i >= game.cellCount)
+        if (game.over || paused || dialog.open || i < 0 || i >= game.cellCount)
             return;
         tick();
         focus = i;
         const animate = canAnimate();
+        const wasOpen = game.isOpen(i);
         const domGame = game instanceof Mines.Game ? game : undefined;
         const prevOpen = animate && domGame ? new Set(domGame.open) : undefined;
         const prevFlagged = game.isFlag(i);
         const prevWon = game.won;
         const prevHit = game.hit;
         const before = game.openCount, flags = game.flagCount;
-        if (flag)
+        if (flag && !wasOpen && game.openCount > 0)
             game.flag(i);
         else
             game.reveal(i);
+        if (wasOpen && game.openCount === before && !game.over) {
+            const { side } = game.board;
+            const x = i % side, y = Math.floor(i / side);
+            const around = [];
+            for (let r = Math.max(0, y - 1); r <= Math.min(side - 1, y + 1); r++) {
+                for (let c = Math.max(0, x - 1); c <= Math.min(side - 1, x + 1); c++) {
+                    const j = r * side + c;
+                    if (j !== i && !game.isOpen(j) && !game.isFlag(j))
+                        around.push(j);
+                }
+            }
+            if (around.length) {
+                highlightCells = around;
+                highlightStart = performance.now();
+            }
+        }
         if (animate) {
             const now = performance.now();
             const { side } = game.board;
@@ -6709,7 +6919,7 @@ function minesGame() {
         return tileAtPoint(event.clientX, event.clientY);
     }
     function resetMouseState() {
-        leftDown = rightDown = bothDragging = false;
+        dragging = false;
         downTile = downButton = -1;
         viewport.classList.remove('dragging');
     }
@@ -6721,31 +6931,32 @@ function minesGame() {
     viewport.addEventListener('mousedown', event => {
         if (performance.now() < suppressMouseUntil)
             return;
-        if (event.button === 0)
-            leftDown = true;
-        else if (event.button === 2)
-            rightDown = true;
-        else
+        if (event.button !== 0 && event.button !== 2)
             return;
-        if (leftDown && rightDown) {
-            bothDragging = true;
-            downTile = downButton = -1;
-            dragX = event.clientX;
-            dragY = event.clientY;
-            viewport.classList.add('dragging');
-            event.preventDefault();
+        if (paused) {
+            setPaused(false);
+            suppressClickUntil = performance.now() + 150;
             return;
         }
-        if (!bothDragging) {
-            downTile = tileIndex(event);
-            downButton = event.button;
-        }
+        downButton = event.button;
+        downTile = tileIndex(event);
+        downX = dragX = event.clientX;
+        downY = dragY = event.clientY;
+        dragging = false;
     });
     window.addEventListener('mousemove', event => {
-        if (bothDragging) {
-            if ((event.buttons & 3) !== 3) {
-                viewport.classList.remove('dragging');
+        if (downButton >= 0) {
+            const mask = downButton === 0 ? 1 : 2;
+            if (!(event.buttons & mask)) {
+                resetMouseState();
                 return;
+            }
+            if (!dragging) {
+                if (Math.hypot(event.clientX - downX, event.clientY - downY) < dragThreshold)
+                    return;
+                dragging = true;
+                downTile = -1;
+                viewport.classList.add('dragging');
             }
             viewport.scrollLeft -= event.clientX - dragX;
             viewport.scrollTop -= event.clientY - dragY;
@@ -6770,28 +6981,21 @@ function minesGame() {
     window.addEventListener('mouseup', event => {
         if (performance.now() < suppressMouseUntil)
             return;
-        if (event.button !== 0 && event.button !== 2)
+        if (event.button !== downButton)
             return;
-        const wasDragging = bothDragging;
+        const wasDragging = dragging;
         const pressedTile = downTile;
         const pressedButton = downButton;
-        if (event.button === 0)
-            leftDown = false;
-        else
-            rightDown = false;
-        downTile = downButton = -1;
-        viewport.classList.remove('dragging');
+        resetMouseState();
         if (wasDragging) {
             suppressClickUntil = performance.now() + 120;
-            if (!leftDown && !rightDown)
-                bothDragging = false;
             return;
         }
-        if (pressedTile >= 0 && pressedButton === event.button) {
+        if (pressedTile >= 0) {
             suppressClickUntil = performance.now() + 120;
             if (tileIndex(event) === pressedTile) {
                 showFocus = false;
-                move(pressedTile, pressedButton === 2 ? !swapButtons : marking);
+                move(pressedTile, pressedButton === 2 ? !tapFlag : marking);
             }
         }
     });
@@ -6838,6 +7042,13 @@ function minesGame() {
             (event.target.isContentEditable || event.target.matches('input, textarea, select')))
             return;
         const key = event.key.toLowerCase();
+        if (paused) {
+            if (key === ' ' || key === 'enter' || key === 'escape') {
+                event.preventDefault();
+                setPaused(false);
+            }
+            return;
+        }
         if (key === 'q') {
             event.preventDefault();
             applyZoom(targetZoom / 1.2);
@@ -6881,22 +7092,31 @@ function minesGame() {
             heldDirs.delete(dir);
     });
     window.addEventListener('blur', () => { resetMouseState(); stopPan(); });
+    function centerViewport() {
+        viewport.scrollLeft = Math.max(0, (board.offsetWidth - viewport.clientWidth) / 2);
+        viewport.scrollTop = Math.max(0, (board.offsetHeight - viewport.clientHeight) / 2);
+    }
     function reset(mode, side = game.board.side, level = game.board.level) {
         closeModal();
+        setPaused(false);
+        gameEpoch++;
         game = Mines.create(mode, side, level);
         elapsed = focus = 0;
         hoverTile = -1;
         showFocus = false;
         animItems.clear();
+        highlightCells = [];
+        highlightStart = 0;
         shakeStart = winStart = 0;
         marking = defaultMarking();
         stopZoom();
         zoom = targetZoom = 1;
         board.classList.remove('zoomed');
         board.style.removeProperty('--zoom');
-        viewport.scrollTo(0, 0);
-        persist();
+        persist(true);
         render();
+        centerViewport();
+        scheduleCanvas();
     }
     function start(mode) {
         if (!resumable())
@@ -7080,6 +7300,11 @@ function minesGame() {
     const touchDist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     viewport.addEventListener('touchstart', event => {
         suppressMouseUntil = performance.now() + 600;
+        if (paused) {
+            setPaused(false);
+            suppressClickUntil = performance.now() + 200;
+            return;
+        }
         if (event.touches.length === 2) {
             stopZoom();
             tapTile = -1;
@@ -7103,7 +7328,7 @@ function minesGame() {
         }
         else if (tapTile >= 0 && event.touches.length === 1) {
             const t0 = event.touches[0];
-            if (Math.hypot(t0.clientX - tapX, t0.clientY - tapY) > 10)
+            if (Math.hypot(t0.clientX - tapX, t0.clientY - tapY) > 14)
                 tapTile = -1;
         }
     }, { passive: false });
@@ -7167,6 +7392,8 @@ function minesGame() {
         if (!bRect.width)
             return;
         const animate = canAnimate();
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastCanvasTime) / 1000));
+        lastCanvasTime = now;
         let shakeOffset = 0;
         let needsMore = false;
         if (animate && shakeStart > 0) {
@@ -7185,7 +7412,32 @@ function minesGame() {
             needsMore = true;
         else
             winStart = 0;
+        let highlightAlpha = 0;
+        if (highlightStart > 0 && highlightCells.length) {
+            const dur = animate ? 160 : 100;
+            const p = (now - highlightStart) / dur;
+            if (p < 1) {
+                highlightAlpha = animate ? Math.sin(p * Math.PI) : 0.7;
+                needsMore = true;
+            }
+            else {
+                highlightStart = 0;
+                highlightCells = [];
+            }
+        }
         const pitch = bRect.width / side;
+        const rawDetail = pitch <= 9 ? 0 : pitch >= 15 ? 1 : (pitch - 9) / 6;
+        const targetDetail = rawDetail * rawDetail * (3 - 2 * rawDetail);
+        if (!animate) {
+            detailVis = targetDetail;
+        }
+        else if (Math.abs(targetDetail - detailVis) > 0.004) {
+            detailVis += (targetDetail - detailVis) * (1 - Math.exp(-16 * dt));
+            needsMore = true;
+        }
+        else {
+            detailVis = targetDetail;
+        }
         const ox = bRect.left - vRect.left + shakeOffset;
         const oy = bRect.top - vRect.top;
         const c0 = Math.max(0, Math.floor(-ox / pitch));
@@ -7283,12 +7535,34 @@ function minesGame() {
                 else
                     ctx.fillStyle = i === hoverTile && !game.over ? cSelected : cMatch;
                 fillRounded(ctx, x, y, size, size, isCovered ? radius : 0);
-                if (pitch >= 7) {
-                    if (iconScale !== 1) {
+                if (flag && !wrong && detailVis < 0.999) {
+                    ctx.save();
+                    ctx.globalAlpha = tileAlpha * (1 - detailVis) * 0.42;
+                    ctx.fillStyle = '#f76145';
+                    fillRounded(ctx, x, y, size, size, radius);
+                    ctx.restore();
+                }
+                else if (open && !mine && detailVis < 0.999) {
+                    const n = game.clue(i);
+                    if (n > 0) {
                         ctx.save();
-                        ctx.translate(cx, cy);
-                        ctx.scale(iconScale, iconScale);
-                        ctx.translate(-cx, -cy);
+                        ctx.globalAlpha = tileAlpha * (1 - detailVis) * 0.45;
+                        ctx.fillStyle = numColors[n] || cInk;
+                        ctx.fillRect(x, y, size, size);
+                        ctx.restore();
+                    }
+                }
+                if (detailVis > 0.01) {
+                    const dScale = iconScale * (0.68 + 0.32 * detailVis);
+                    const needTransform = dScale !== 1 || detailVis < 0.999;
+                    if (needTransform) {
+                        ctx.save();
+                        ctx.globalAlpha = tileAlpha * detailVis;
+                        if (dScale !== 1) {
+                            ctx.translate(cx, cy);
+                            ctx.scale(dScale, dScale);
+                            ctx.translate(-cx, -cy);
+                        }
                     }
                     if (wrong) {
                         const s = size * 0.24;
@@ -7357,11 +7631,29 @@ function minesGame() {
                             ctx.fillText(String(n), cx, cy + size * 0.03);
                         }
                     }
-                    if (iconScale !== 1)
+                    if (needTransform)
                         ctx.restore();
                 }
                 if (tileScale !== 1 || tileAlpha !== 1)
                     ctx.restore();
+                if (highlightAlpha > 0 && highlightCells.includes(i) && isCovered) {
+                    ctx.save();
+                    ctx.globalAlpha = 0.28 * highlightAlpha;
+                    ctx.fillStyle = cAccent;
+                    fillRounded(ctx, x, y, size, size, radius);
+                    ctx.globalAlpha = 0.85 * highlightAlpha;
+                    ctx.strokeStyle = cAccent;
+                    ctx.lineWidth = Math.max(1.5, Math.min(2.5, size * 0.07));
+                    if (radius > 0.5) {
+                        ctx.beginPath();
+                        ctx.roundRect(x + 1, y + 1, Math.max(1, size - 2), Math.max(1, size - 2), Math.max(0, radius - 0.5));
+                        ctx.stroke();
+                    }
+                    else {
+                        ctx.strokeRect(x + 1, y + 1, Math.max(1, size - 2), Math.max(1, size - 2));
+                    }
+                    ctx.restore();
+                }
                 if (showFocus && i === focus) {
                     ctx.strokeStyle = cAccent;
                     ctx.lineWidth = 2;
@@ -7407,37 +7699,19 @@ function minesGame() {
         const flagBtn = document.createElement('button');
         digBtn.textContent = m.dig;
         flagBtn.textContent = m.flag;
+        const tapHelp = document.createElement('small');
         function sync() {
             digBtn.setAttribute('aria-pressed', String(!tapFlag));
             flagBtn.setAttribute('aria-pressed', String(tapFlag));
+            tapHelp.textContent = m.tapHelp
+                .replace('{l}', tapFlag ? m.flag : m.dig)
+                .replace('{r}', tapFlag ? m.dig : m.flag);
         }
         digBtn.onclick = () => { tapFlag = false; marking = false; savePrefs(); sync(); render(); };
         flagBtn.onclick = () => { tapFlag = true; marking = true; savePrefs(); sync(); render(); };
         sync();
         group.append(digBtn, flagBtn);
-        const tapHelp = document.createElement('small');
-        tapHelp.textContent = m.tapHelp;
         box.append(heading, group, tapHelp);
-        if (!isMobileUI()) {
-            const divider = document.createElement('hr');
-            divider.className = 'settings-divider';
-            const toggle = document.createElement('label');
-            const input = document.createElement('input');
-            input.type = 'checkbox';
-            input.checked = swapButtons;
-            input.onchange = () => {
-                swapButtons = input.checked;
-                tapFlag = swapButtons;
-                marking = swapButtons;
-                savePrefs();
-                sync();
-                render();
-            };
-            toggle.append(m.swapButtons, input);
-            const help = document.createElement('small');
-            help.textContent = m.swapHelp;
-            box.append(divider, toggle, help);
-        }
         const animDivider = document.createElement('hr');
         animDivider.className = 'settings-divider';
         const animToggle = document.createElement('label');
@@ -7466,10 +7740,9 @@ function minesGame() {
     button('mineDig').onclick = () => { marking = false; render(); };
     button('mineFlag').onclick = () => { marking = true; render(); };
     button('minePause').onclick = () => {
-        tick();
-        modal(t.paused, true);
-        paragraph(t.time + '  ' + timer.textContent);
-        action(t.resume, closeModal);
+        if (!game.openCount || game.over)
+            return;
+        setPaused(!paused);
     };
     function drawTile(tile, n, icon) {
         tile.className = 'mine-tile' + (n === undefined ? ' covered' : '');
@@ -7496,7 +7769,8 @@ function minesGame() {
         const remaining = game.board.total - game.flagCount;
         showTime();
         label('mineBoard', m.title);
-        label('minePause', t.pause);
+        label('minePause', paused ? t.resume : t.pause);
+        button('minePause').setAttribute('aria-pressed', String(paused));
         button('minePause').disabled = !game.openCount || game.over;
         button('mineNormal').textContent = m.normal;
         button('mineExpert').textContent = m.expert;
@@ -7543,8 +7817,14 @@ function minesGame() {
     return {
         id: 'mines', title: () => text().title, category: () => t.category, description: () => text().intro,
         preview, resumable,
-        render: () => { last = performance.now(); render(); },
-        leave: () => { stopPan(); stopZoom(); resetMouseState(); tick(); persist(); if (game.over)
+        render: () => {
+            last = performance.now();
+            render();
+            if (!viewport.scrollLeft && !viewport.scrollTop) {
+                requestAnimationFrame(() => { centerViewport(); scheduleCanvas(); });
+            }
+        },
+        leave: () => { setPaused(false); stopPan(); stopZoom(); resetMouseState(); tick(); persist(true); if (game.over)
             start(game.mode); },
         help: () => {
             modal(t.help);
@@ -7571,12 +7851,15 @@ function minesGame() {
 function hexcellsGame() {
     const key = 'hexcells.v1';
     const prefsKey = 'hexcells.prefs.v1';
-    const SVG_NS = 'http://www.w3.org/2000/svg';
-    const HEX_R = 34;
-    const HEX_DRAW_R = 31.2;
+    const BASE_R = 24;
+    const DRAW_R = 22.0;
+    const MARGIN = 14;
+    const SQRT3 = Math.sqrt(3);
     const root = get('#hexcells');
     const board = get('#hexBoard');
     const viewport = get('#hexWindow');
+    const canvas = get('#hexCanvas');
+    const ctx = canvas.getContext('2d');
     const timer = get('#hexcells time');
     const progress = get('#hexcells progress');
     const text = () => hexcellsText[document.documentElement.lang];
@@ -7598,15 +7881,22 @@ function hexcellsGame() {
     let last = performance.now();
     let modeBlack = tapBlack;
     let zoom = 1;
-    // Interactive highlight & hint state
+    let paused = false;
+    const overlay = get('#hexOverlay');
+    const outcomeEl = get('#hexOutcome');
+    // Interactive highlight, hover & animation state
     let activeFlowerCell = -1;
     let activeLineId = -1;
     let activeHint = null;
-    let wrongFlashCell = -1;
-    let wrongFlashTimer = 0;
-    let animRevealCell = -1;
-    let animWin = false;
+    let hoverKind = '';
+    let hoverId = -1;
     let focusCell = 0;
+    let wrongFlashCell = -1;
+    let wrongFlashStart = 0;
+    let revealAnimCell = -1;
+    let revealAnimStart = 0;
+    let winAnimStart = 0;
+    let rafId = 0;
     // Mouse & touch gesture state (mirrors mines-ui.ts)
     let suppressClickUntil = 0;
     let suppressMouseUntil = 0;
@@ -7618,12 +7908,11 @@ function hexcellsGame() {
     let bothDragging = false;
     let dragX = 0;
     let dragY = 0;
-    let svgEl = null;
-    let cellEls = [];
-    let lineEls = [];
-    let guideLayer = null;
-    let renderedPuzzleKey = '';
+    let geomKey = '';
     let cellCenters = [];
+    let lineGeoms = [];
+    let bounds = { minX: 0, minY: 0, width: 320, height: 320 };
+    let currentScale = 1;
     const resumable = () => !game.won && game.started;
     function persist() {
         save(key, { game: game.toJSON(), elapsed });
@@ -7635,7 +7924,7 @@ function hexcellsGame() {
     }
     function tick() {
         const now = performance.now();
-        if (game.started && !game.won && !root.hidden && !document.hidden && !dialog.open) {
+        if (game.started && !game.won && !paused && !root.hidden && !document.hidden && !dialog.open) {
             elapsed += now - last;
             showTime();
         }
@@ -7649,26 +7938,375 @@ function hexcellsGame() {
     });
     window.addEventListener('pagehide', () => { if (!root.hidden)
         persist(); });
-    function svgCreate(tag) {
-        return document.createElementNS(SVG_NS, tag);
+    // ---- Geometry & Coordinate Mapping ----
+    function ensureGeometry() {
+        const puzzle = game.puzzle;
+        const pKey = puzzle.difficulty + ':' + puzzle.seed;
+        if (geomKey === pKey)
+            return;
+        geomKey = pKey;
+        cellCenters = [];
+        lineGeoms = [];
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const c of puzzle.cells) {
+            const p = Hexcells.axialToPixel(c.q, c.r, BASE_R);
+            cellCenters.push(p);
+            if (p.x - BASE_R < minX)
+                minX = p.x - BASE_R;
+            if (p.x + BASE_R > maxX)
+                maxX = p.x + BASE_R;
+            if (p.y - BASE_R < minY)
+                minY = p.y - BASE_R;
+            if (p.y + BASE_R > maxY)
+                maxY = p.y + BASE_R;
+        }
+        for (const line of puzzle.lines) {
+            const p = Hexcells.axialToPixel(line.q, line.r, BASE_R);
+            const first = cellCenters[line.cells[0]];
+            const lx = first.x + (p.x - first.x) * 0.84;
+            const ly = first.y + (p.y - first.y) * 0.84;
+            const angle = Math.atan2(first.y - ly, first.x - lx);
+            lineGeoms.push({ id: line.id, x: lx, y: ly, angle });
+            const pad = 20;
+            if (lx - pad < minX)
+                minX = lx - pad;
+            if (lx + pad > maxX)
+                maxX = lx + pad;
+            if (ly - pad < minY)
+                minY = ly - pad;
+            if (ly + pad > maxY)
+                maxY = ly + pad;
+        }
+        bounds = {
+            minX: minX - MARGIN,
+            minY: minY - MARGIN,
+            width: Math.max(120, maxX - minX + MARGIN * 2),
+            height: Math.max(120, maxY - minY + MARGIN * 2),
+        };
     }
-    function hexPoints(cx, cy, r) {
-        const pts = [];
+    function computeScale() {
+        ensureGeometry();
+        if (isDesktopLayout()) {
+            return zoom;
+        }
+        const vw = viewport.clientWidth || 320;
+        const vh = viewport.clientHeight || 320;
+        const fit = Math.min(1, vw / bounds.width, vh / bounds.height);
+        return fit * zoom;
+    }
+    function syncCanvasSize() {
+        ensureGeometry();
+        currentScale = computeScale();
+        const cssW = Math.max(1, Math.round(bounds.width * currentScale));
+        const cssH = Math.max(1, Math.round(bounds.height * currentScale));
+        board.style.width = cssW + 'px';
+        board.style.height = cssH + 'px';
+        const dpr = Math.min(3, window.devicePixelRatio || 1);
+        const pxW = Math.max(1, Math.round(cssW * dpr));
+        const pxH = Math.max(1, Math.round(cssH * dpr));
+        if (canvas.width !== pxW || canvas.height !== pxH) {
+            canvas.width = pxW;
+            canvas.height = pxH;
+        }
+    }
+    function hitTestClient(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0)
+            return { kind: '', id: -1 };
+        const wx = ((clientX - rect.left) / rect.width) * bounds.width + bounds.minX;
+        const wy = ((clientY - rect.top) / rect.height) * bounds.height + bounds.minY;
+        // 1. Check line clues first (small circular hit targets outside cells)
+        for (const lg of lineGeoms) {
+            const dx = wx - lg.x;
+            const dy = wy - lg.y;
+            if (dx * dx + dy * dy <= 18 * 18) {
+                return { kind: 'line', id: lg.id };
+            }
+        }
+        // 2. Exact flat-top hexagon hit test
+        const halfH = (SQRT3 / 2) * DRAW_R;
+        for (let i = 0; i < cellCenters.length; i++) {
+            const c = cellCenters[i];
+            const dx = Math.abs(wx - c.x);
+            const dy = Math.abs(wy - c.y);
+            if (dy <= halfH && dx <= DRAW_R && dx + dy / SQRT3 <= DRAW_R) {
+                return { kind: 'cell', id: i };
+            }
+        }
+        return { kind: '', id: -1 };
+    }
+    // ---- High-DPI Canvas Renderer ----
+    function hexPath(cx, cy, r) {
+        ctx.beginPath();
         for (let i = 0; i < 6; i++) {
             const a = (Math.PI / 3) * i;
-            pts.push((cx + r * Math.cos(a)).toFixed(2) + ',' + (cy + r * Math.sin(a)).toFixed(2));
+            const x = cx + r * Math.cos(a);
+            const y = cy + r * Math.sin(a);
+            if (i === 0)
+                ctx.moveTo(x, y);
+            else
+                ctx.lineTo(x, y);
         }
-        return pts.join(' ');
+        ctx.closePath();
     }
+    function scheduleDraw() {
+        if (rafId)
+            return;
+        rafId = requestAnimationFrame(now => {
+            rafId = 0;
+            draw(now);
+        });
+    }
+    function draw(now = performance.now()) {
+        if (root.hidden)
+            return;
+        syncCanvasSize();
+        const dpr = canvas.width / Math.max(1, board.offsetWidth || bounds.width * currentScale);
+        const s = dpr * currentScale;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(s, 0, 0, s, -bounds.minX * s, -bounds.minY * s);
+        const cs = getComputedStyle(root);
+        const bodyCs = getComputedStyle(document.body);
+        const colOrange = cs.getPropertyValue('--hex-orange').trim() || '#f0a524';
+        const colOrangeHover = cs.getPropertyValue('--hex-orange-hover').trim() || '#f7b944';
+        const colOrangeStroke = cs.getPropertyValue('--hex-orange-stroke').trim() || '#c78110';
+        const colBlue = cs.getPropertyValue('--hex-blue').trim() || '#189ee6';
+        const colBlueStroke = cs.getPropertyValue('--hex-blue-stroke').trim() || '#0d7bb8';
+        const colBlack = cs.getPropertyValue('--hex-black').trim() || '#34434b';
+        const colBlackStroke = cs.getPropertyValue('--hex-black-stroke').trim() || '#243036';
+        const colInk = bodyCs.getPropertyValue('--ink').trim() || '#1b2c28';
+        const colMuted = bodyCs.getPropertyValue('--muted').trim() || '#5c706a';
+        const colAccent = bodyCs.getPropertyValue('--accent').trim() || '#18765f';
+        const colRed = bodyCs.getPropertyValue('--red').trim() || '#d14343';
+        const puzzle = game.puzzle;
+        let needsMoreFrames = false;
+        // Expire wrong flash after 600ms
+        const wrongAge = wrongFlashCell >= 0 ? now - wrongFlashStart : Infinity;
+        if (wrongFlashCell >= 0 && wrongAge >= 600) {
+            wrongFlashCell = -1;
+            updateMessage();
+        }
+        else if (wrongFlashCell >= 0) {
+            needsMoreFrames = true;
+        }
+        // Highlight sets
+        const regionSet = new Set();
+        if (activeFlowerCell >= 0) {
+            for (const id of game.topo.flowers[activeFlowerCell])
+                regionSet.add(id);
+        }
+        if (activeLineId >= 0) {
+            const line = puzzle.lines[activeLineId];
+            if (line)
+                for (const id of line.cells)
+                    regionSet.add(id);
+        }
+        const hintSourceCells = new Set(activeHint?.sourceCells ?? []);
+        const hintSourceLines = new Set(activeHint?.sourceLines ?? []);
+        // 1. Line guide rays behind cells
+        const guideLines = [];
+        if (activeLineId >= 0)
+            guideLines.push(activeLineId);
+        for (const lid of hintSourceLines) {
+            if (!guideLines.includes(lid))
+                guideLines.push(lid);
+        }
+        if (guideLines.length > 0) {
+            ctx.save();
+            ctx.strokeStyle = colBlue;
+            ctx.globalAlpha = 0.24;
+            ctx.lineWidth = 12;
+            ctx.lineCap = 'round';
+            for (const lid of guideLines) {
+                const line = puzzle.lines[lid];
+                if (!line || line.cells.length === 0)
+                    continue;
+                const p0 = cellCenters[line.cells[0]];
+                const p1 = cellCenters[line.cells[line.cells.length - 1]];
+                ctx.beginPath();
+                ctx.moveTo(p0.x, p0.y);
+                ctx.lineTo(p1.x, p1.y);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+        // 2. Draw hex cells
+        ctx.lineJoin = 'round';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const c of puzzle.cells) {
+            const p = cellCenters[c.id];
+            const state = game.stateOf(c.id);
+            const isDimmed = game.dimmedCells.has(c.id) || (autoDim && game.isCellClueComplete(c.id));
+            const isHovered = hoverKind === 'cell' && hoverId === c.id;
+            const isWrong = wrongFlashCell === c.id;
+            let scaleCell = 1;
+            let offsetX = 0;
+            if (animations && revealAnimCell === c.id) {
+                const dt = now - revealAnimStart;
+                if (dt < 210) {
+                    const k = dt / 210;
+                    scaleCell = k < 0.65 ? 0.78 + (k / 0.65) * 0.27 : 1.05 - ((k - 0.65) / 0.35) * 0.05;
+                    needsMoreFrames = true;
+                }
+                else {
+                    revealAnimCell = -1;
+                }
+            }
+            if (animations && isWrong && wrongAge < 280) {
+                offsetX = Math.sin((wrongAge / 280) * Math.PI * 4) * 3.5;
+            }
+            if (animations && winAnimStart > 0) {
+                const delay = (c.id % 12) * 26;
+                const dt = now - winAnimStart - delay;
+                if (dt >= 0 && dt < 360) {
+                    scaleCell = 1 + Math.sin((dt / 360) * Math.PI) * 0.09;
+                    needsMoreFrames = true;
+                }
+                else if (dt < 0) {
+                    needsMoreFrames = true;
+                }
+            }
+            let fill = colOrange;
+            let stroke = colOrangeStroke;
+            let lineW = 1.9;
+            if (isWrong) {
+                fill = colRed;
+                stroke = '#a7281e';
+            }
+            else if (state === 'hidden') {
+                fill = isHovered ? colOrangeHover : colOrange;
+                stroke = colOrangeStroke;
+            }
+            else if (state === 'blue') {
+                fill = colBlue;
+                stroke = colBlueStroke;
+            }
+            else {
+                fill = colBlack;
+                stroke = colBlackStroke;
+            }
+            ctx.save();
+            ctx.translate(p.x + offsetX, p.y);
+            if (scaleCell !== 1)
+                ctx.scale(scaleCell, scaleCell);
+            hexPath(0, 0, DRAW_R);
+            ctx.fillStyle = fill;
+            ctx.fill();
+            ctx.lineWidth = lineW;
+            ctx.strokeStyle = stroke;
+            ctx.stroke();
+            // Highlight overlays
+            if (regionSet.has(c.id)) {
+                hexPath(0, 0, DRAW_R - 1.2);
+                ctx.lineWidth = 2.6;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+            }
+            if (activeFlowerCell === c.id) {
+                hexPath(0, 0, DRAW_R - 1);
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+            }
+            if (hintSourceCells.has(c.id)) {
+                hexPath(0, 0, DRAW_R - 1);
+                ctx.lineWidth = 3.2;
+                ctx.strokeStyle = colAccent;
+                ctx.stroke();
+            }
+            if (activeHint && activeHint.cellId === c.id) {
+                hexPath(0, 0, DRAW_R - 0.8);
+                ctx.lineWidth = 3.6;
+                ctx.strokeStyle = activeHint.action === 'blue' ? colBlue : colInk;
+                ctx.stroke();
+            }
+            // Flower ring & cell clue text
+            if (state === 'blue' && c.flowerClue !== null) {
+                ctx.save();
+                ctx.globalAlpha = isDimmed ? 0.28 : 0.55;
+                ctx.setLineDash([3, 2.5]);
+                hexPath(0, 0, DRAW_R - 4.4);
+                ctx.lineWidth = 1.4;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+                ctx.restore();
+                ctx.save();
+                ctx.globalAlpha = isDimmed ? 0.34 : 1;
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '700 14.5px "Segoe UI", system-ui, sans-serif';
+                ctx.fillText(String(c.flowerClue), 0, 0.5);
+                ctx.restore();
+            }
+            else if (state === 'black') {
+                ctx.save();
+                if (c.neighborClue) {
+                    const labelTxt = Hexcells.formatClue(c.neighborClue.count, c.neighborClue.kind);
+                    ctx.globalAlpha = isDimmed ? 0.32 : 1;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = (c.neighborClue.kind !== 'plain' ? '700 12.5px' : '700 14.5px') + ' "Segoe UI", system-ui, sans-serif';
+                    ctx.fillText(labelTxt, 0, 0.5);
+                }
+                else {
+                    ctx.globalAlpha = 0.28;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+                    ctx.fillText('?', 0, 0.5);
+                }
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+        // 3. Draw edge line clues
+        for (let i = 0; i < puzzle.lines.length; i++) {
+            const line = puzzle.lines[i];
+            const lg = lineGeoms[i];
+            const isDimmed = game.dimmedLines.has(line.id) || (autoDim && game.isLineComplete(line.id));
+            const isActive = activeLineId === line.id || hintSourceLines.has(line.id);
+            const isHovered = hoverKind === 'line' && hoverId === line.id;
+            ctx.save();
+            ctx.globalAlpha = isDimmed ? 0.28 : 1;
+            const clueColor = isActive ? colBlue : isHovered ? colAccent : colInk;
+            const arrowColor = isActive ? colBlue : isHovered ? colAccent : colMuted;
+            // Direction arrow
+            const ax = lg.x + Math.cos(lg.angle) * 13.5;
+            const ay = lg.y + Math.sin(lg.angle) * 13.5;
+            const tipX = ax + Math.cos(lg.angle) * 4.2;
+            const tipY = ay + Math.sin(lg.angle) * 4.2;
+            const baseX = ax - Math.cos(lg.angle) * 2.4;
+            const baseY = ay - Math.sin(lg.angle) * 2.4;
+            const px = -Math.sin(lg.angle) * 3.6;
+            const py = Math.cos(lg.angle) * 3.6;
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(baseX + px, baseY + py);
+            ctx.lineTo(baseX - px, baseY - py);
+            ctx.closePath();
+            ctx.fillStyle = arrowColor;
+            ctx.fill();
+            // Line clue text
+            ctx.fillStyle = clueColor;
+            ctx.font = '700 13.5px "Segoe UI", system-ui, sans-serif';
+            ctx.fillText(Hexcells.formatClue(line.count, line.kind), lg.x, lg.y + 0.5);
+            ctx.restore();
+        }
+        if (winAnimStart > 0 && now - winAnimStart > 900) {
+            winAnimStart = 0;
+        }
+        if (needsMoreFrames)
+            scheduleDraw();
+    }
+    // ---- Player Actions ----
     function clearFeedback() {
         activeHint = null;
-        if (wrongFlashTimer) {
-            window.clearTimeout(wrongFlashTimer);
-            wrongFlashTimer = 0;
-        }
         wrongFlashCell = -1;
     }
     function actOnCell(id, asBlack) {
+        if (paused) {
+            setPaused(false);
+            return;
+        }
         if (game.won || dialog.open)
             return;
         tick();
@@ -7676,14 +8314,12 @@ function hexcellsGame() {
         const cell = game.puzzle.cells[id];
         if (!cell)
             return;
-        // Clicking an already-revealed cell: handle flower highlight / dim toggle
         if (game.revealed.has(id)) {
             if (asBlack) {
-                // Secondary action on a revealed clue cell toggles manual dim
                 if ((!cell.isBlue && cell.neighborClue) || (cell.isBlue && cell.flowerClue !== null)) {
                     game.toggleDimCell(id);
                     tone(320);
-                    renderBoardState();
+                    scheduleDraw();
                     persist();
                 }
             }
@@ -7691,7 +8327,7 @@ function hexcellsGame() {
                 activeLineId = -1;
                 activeFlowerCell = activeFlowerCell === id ? -1 : id;
                 tone(440);
-                renderBoardState();
+                scheduleDraw();
             }
             return;
         }
@@ -7699,8 +8335,12 @@ function hexcellsGame() {
         const prevWon = game.won;
         const res = game.act(id, asBlack ? 'black' : 'blue');
         if (res === 'ok') {
-            animRevealCell = animations ? id : -1;
-            animWin = animations && !prevWon && game.won;
+            if (animations) {
+                revealAnimCell = id;
+                revealAnimStart = performance.now();
+                if (!prevWon && game.won)
+                    winAnimStart = performance.now();
+            }
             if (game.won) {
                 activeFlowerCell = -1;
                 activeLineId = -1;
@@ -7713,19 +8353,17 @@ function hexcellsGame() {
         }
         else if (res === 'wrong') {
             wrongFlashCell = id;
+            wrongFlashStart = performance.now();
             tone(160);
-            if (wrongFlashTimer)
-                window.clearTimeout(wrongFlashTimer);
-            wrongFlashTimer = window.setTimeout(() => {
-                wrongFlashCell = -1;
-                wrongFlashTimer = 0;
-                renderBoardState();
-            }, 650);
         }
         render();
         persist();
     }
     function actOnLine(lineId, secondary) {
+        if (paused) {
+            setPaused(false);
+            return;
+        }
         if (dialog.open)
             return;
         const line = game.puzzle.lines[lineId];
@@ -7734,38 +8372,31 @@ function hexcellsGame() {
         if (secondary) {
             game.toggleDimLine(lineId);
             tone(320);
-            renderBoardState();
+            scheduleDraw();
             persist();
         }
         else {
             activeFlowerCell = -1;
             activeLineId = activeLineId === lineId ? -1 : lineId;
             tone(440);
-            renderBoardState();
+            scheduleDraw();
         }
     }
     // ---- Mouse & Touch Controls (mirrors mines-ui.ts) ----
-    function hitTarget(target) {
-        if (!(target instanceof Element))
-            return { kind: '', id: -1 };
-        const cellEl = target.closest('.hex-cell');
-        if (cellEl && cellEl.dataset.id !== undefined) {
-            return { kind: 'cell', id: Number(cellEl.dataset.id) };
-        }
-        const lineEl = target.closest('.hex-line-clue');
-        if (lineEl && lineEl.dataset.line !== undefined) {
-            return { kind: 'line', id: Number(lineEl.dataset.line) };
-        }
-        return { kind: '', id: -1 };
-    }
     function resetMouseState() {
         leftDown = rightDown = bothDragging = false;
         downKind = '';
         downId = downButton = -1;
         viewport.classList.remove('dragging');
     }
-    viewport.oncontextmenu = event => event.preventDefault();
+    root.oncontextmenu = event => event.preventDefault();
     viewport.addEventListener('mousedown', event => {
+        if (paused) {
+            event.preventDefault();
+            setPaused(false);
+            suppressClickUntil = performance.now() + 200;
+            return;
+        }
         if (performance.now() < suppressMouseUntil)
             return;
         if (event.button === 0)
@@ -7785,23 +8416,41 @@ function hexcellsGame() {
             return;
         }
         if (!bothDragging) {
-            const hit = hitTarget(event.target);
+            const hit = hitTestClient(event.clientX, event.clientY);
             downKind = hit.kind;
             downId = hit.id;
             downButton = event.button;
         }
     });
     window.addEventListener('mousemove', event => {
-        if (!bothDragging)
-            return;
-        if ((event.buttons & 3) !== 3) {
-            viewport.classList.remove('dragging');
+        if (bothDragging) {
+            if ((event.buttons & 3) !== 3) {
+                viewport.classList.remove('dragging');
+                return;
+            }
+            viewport.scrollLeft -= event.clientX - dragX;
+            viewport.scrollTop -= event.clientY - dragY;
+            dragX = event.clientX;
+            dragY = event.clientY;
             return;
         }
-        viewport.scrollLeft -= event.clientX - dragX;
-        viewport.scrollTop -= event.clientY - dragY;
-        dragX = event.clientX;
-        dragY = event.clientY;
+        if (root.hidden || dialog.open)
+            return;
+        const hit = event.target === canvas ? hitTestClient(event.clientX, event.clientY) : { kind: '', id: -1 };
+        if (hit.kind !== hoverKind || hit.id !== hoverId) {
+            hoverKind = hit.kind;
+            hoverId = hit.id;
+            canvas.style.cursor = hit.id >= 0 ? 'pointer' : 'default';
+            scheduleDraw();
+        }
+    });
+    canvas.addEventListener('mouseleave', () => {
+        if (hoverId >= 0) {
+            hoverKind = '';
+            hoverId = -1;
+            canvas.style.cursor = 'default';
+            scheduleDraw();
+        }
     });
     window.addEventListener('mouseup', event => {
         if (performance.now() < suppressMouseUntil)
@@ -7827,7 +8476,7 @@ function hexcellsGame() {
         }
         if (pressedId >= 0 && pressedButton === event.button) {
             suppressClickUntil = performance.now() + 120;
-            const nowHit = hitTarget(event.target);
+            const nowHit = hitTestClient(event.clientX, event.clientY);
             if (nowHit.kind === pressedKind && nowHit.id === pressedId) {
                 if (pressedKind === 'cell') {
                     const isRight = pressedButton === 2;
@@ -7847,10 +8496,10 @@ function hexcellsGame() {
         }
     });
     // Tap/click fallback for touch screens
-    viewport.addEventListener('click', event => {
+    canvas.addEventListener('click', event => {
         if (performance.now() < suppressClickUntil)
             return;
-        const hit = hitTarget(event.target);
+        const hit = hitTestClient(event.clientX, event.clientY);
         if (hit.kind === 'cell') {
             const cell = game.puzzle.cells[hit.id];
             if (cell && game.revealed.has(hit.id))
@@ -7864,10 +8513,10 @@ function hexcellsGame() {
         else if (activeFlowerCell >= 0 || activeLineId >= 0) {
             activeFlowerCell = -1;
             activeLineId = -1;
-            renderBoardState();
+            scheduleDraw();
         }
     });
-    // ---- Keyboard Pan & Focus (mirrors mines-ui.ts) ----
+    // ---- Keyboard Pan & Controls (mirrors mines-ui.ts) ----
     const heldDirs = new Set();
     let panFrame = 0;
     let panLast = 0;
@@ -7909,7 +8558,7 @@ function hexcellsGame() {
             const dx = p.x - cur.x;
             const dy = p.y - cur.y;
             const proj = dx * vx + dy * vy;
-            if (proj <= 5)
+            if (proj <= 4)
                 continue;
             const perp = Math.abs(dx * vy - dy * vx);
             const score = proj + perp * 2.2;
@@ -7919,13 +8568,10 @@ function hexcellsGame() {
             }
         }
         if (best >= 0) {
-            if (cellEls[focusCell])
-                cellEls[focusCell].tabIndex = -1;
             focusCell = best;
-            if (cellEls[best]) {
-                cellEls[best].tabIndex = 0;
-                cellEls[best].focus();
-            }
+            hoverKind = 'cell';
+            hoverId = best;
+            scheduleDraw();
         }
     }
     const keyToDir = {
@@ -7987,15 +8633,18 @@ function hexcellsGame() {
             heldDirs.delete(dir);
     });
     window.addEventListener('blur', () => { resetMouseState(); stopPan(); });
+    window.addEventListener('resize', () => { if (!root.hidden)
+        scheduleDraw(); });
     // ---- Zoom & Pinch (mirrors mines-ui.ts) ----
     function minZoom() {
-        return isDesktopLayout() ? 0.6 : 1;
+        if (!isDesktopLayout())
+            return 1;
+        ensureGeometry();
+        const fit = Math.min((viewport.clientWidth || 320) / bounds.width, (viewport.clientHeight || 320) / bounds.height);
+        return Math.min(1, Math.max(0.45, fit));
     }
     function maxZoom() {
-        return isDesktopLayout() ? 2.8 : 3.2;
-    }
-    function defaultZoom() {
-        return isDesktopLayout() ? 1.55 : 1.75;
+        return isDesktopLayout() ? 3 : 3.5;
     }
     function applyZoom(next, clientX, clientY) {
         const clamped = Math.min(maxZoom(), Math.max(minZoom(), next));
@@ -8011,12 +8660,7 @@ function hexcellsGame() {
         const rx = bRect.width > 0 ? (px - bRect.left) / bRect.width : 0.5;
         const ry = bRect.height > 0 ? (py - bRect.top) / bRect.height : 0.5;
         zoom = target;
-        const zoomed = isDesktopLayout() ? Math.abs(zoom - 1) > 0.001 : zoom > 1;
-        board.classList.toggle('zoomed', zoomed);
-        if (zoom === 1)
-            board.style.removeProperty('--zoom');
-        else
-            board.style.setProperty('--zoom', zoom.toFixed(4));
+        syncCanvasSize();
         if (!isDesktopLayout() && zoom === 1) {
             viewport.scrollTo(0, 0);
         }
@@ -8024,14 +8668,8 @@ function hexcellsGame() {
             viewport.scrollLeft = rx * board.offsetWidth - ox;
             viewport.scrollTop = ry * board.offsetHeight - oy;
         }
-        renderZoom();
+        scheduleDraw();
     }
-    button('hexZoom').onclick = () => {
-        if (Math.abs(zoom - 1) > 0.01)
-            applyZoom(1);
-        else
-            applyZoom(defaultZoom());
-    };
     viewport.addEventListener('wheel', event => {
         if (dialog.open)
             return;
@@ -8069,13 +8707,19 @@ function hexcellsGame() {
         }
     }, { passive: true });
     viewport.addEventListener('touchcancel', () => { pinchDist = 0; }, { passive: true });
-    function renderZoom() {
-        const zoomed = zoom > 1;
-        label('hexZoom', zoomed ? text().fit : text().zoom);
-        button('hexZoom').setAttribute('aria-pressed', String(zoomed));
+    function setPaused(next) {
+        if (next && (!game.started || game.won))
+            return;
+        tick();
+        paused = next;
+        root.classList.toggle('paused', paused);
+        label('hexPause', paused ? t.resume : t.pause);
+        button('hexPause').setAttribute('aria-pressed', String(paused));
     }
     // ---- Hint, Setup, Settings & Help Dialogs ----
     function triggerHint() {
+        if (paused)
+            setPaused(false);
         if (game.won || dialog.open)
             return;
         tick();
@@ -8092,18 +8736,19 @@ function hexcellsGame() {
     }
     function startNew(difficulty, seed) {
         closeModal();
+        setPaused(false);
         clearFeedback();
         activeFlowerCell = -1;
         activeLineId = -1;
-        animRevealCell = -1;
-        animWin = false;
+        revealAnimCell = -1;
+        winAnimStart = 0;
+        hoverKind = '';
+        hoverId = -1;
         game = new Hexcells.Game(difficulty, seed);
         elapsed = 0;
         focusCell = 0;
         modeBlack = tapBlack;
         zoom = 1;
-        board.classList.remove('zoomed');
-        board.style.removeProperty('--zoom');
         viewport.scrollTo(0, 0);
         persist();
         render();
@@ -8228,7 +8873,7 @@ function hexcellsGame() {
         dimInput.onchange = () => {
             autoDim = dimInput.checked;
             savePrefs();
-            renderBoardState();
+            scheduleDraw();
         };
         dimToggle.append(h.autoDim, dimInput);
         const dimHelp = document.createElement('small');
@@ -8251,274 +8896,29 @@ function hexcellsGame() {
         box.append(animDivider, animToggle, animHelp);
         container.append(box);
     }
-    button('hexSetup').onclick = button('hexNew').onclick = configure;
+    function resetCurrent() {
+        if (!game.started)
+            return;
+        closeModal();
+        setPaused(false);
+        clearFeedback();
+        activeFlowerCell = -1;
+        activeLineId = -1;
+        game.reset();
+        elapsed = 0;
+        persist();
+        render();
+    }
+    button('hexSetup').onclick = button('hexNew').onclick = button('hexFloatNew').onclick = configure;
     button('hexHint').onclick = triggerHint;
+    button('hexRestart').onclick = resetCurrent;
     button('hexOptions').onclick = () => {
         modal(text().settings);
         renderSettings(content);
     };
     button('hexBlue').onclick = () => { modeBlack = false; render(); };
     button('hexBlack').onclick = () => { modeBlack = true; render(); };
-    button('hexPause').onclick = () => {
-        tick();
-        modal(t.paused, true);
-        paragraph(t.time + '  ' + timer.textContent);
-        action(t.resume, closeModal);
-    };
-    // ---- SVG Board Construction & Update ----
-    function rebuildSvg() {
-        const puzzle = game.puzzle;
-        const pKey = puzzle.difficulty + ':' + puzzle.seed;
-        if (renderedPuzzleKey === pKey && svgEl)
-            return;
-        renderedPuzzleKey = pKey;
-        board.replaceChildren();
-        cellEls = [];
-        lineEls = [];
-        cellCenters = [];
-        const svg = svgCreate('svg');
-        svg.id = 'hexSvg';
-        svg.setAttribute('role', 'group');
-        svgEl = svg;
-        // Compute pixel bounds across all cells and line clue anchors
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (const c of puzzle.cells) {
-            const p = Hexcells.axialToPixel(c.q, c.r, HEX_R);
-            cellCenters.push(p);
-            if (p.x - HEX_R < minX)
-                minX = p.x - HEX_R;
-            if (p.x + HEX_R > maxX)
-                maxX = p.x + HEX_R;
-            if (p.y - HEX_R < minY)
-                minY = p.y - HEX_R;
-            if (p.y + HEX_R > maxY)
-                maxY = p.y + HEX_R;
-        }
-        const linePositions = puzzle.lines.map(line => {
-            const p = Hexcells.axialToPixel(line.q, line.r, HEX_R);
-            const first = cellCenters[line.cells[0]];
-            // Pull anchor slightly closer to the first cell so it reads crisply
-            const lx = first.x + (p.x - first.x) * 0.84;
-            const ly = first.y + (p.y - first.y) * 0.84;
-            const pad = 26;
-            if (lx - pad < minX)
-                minX = lx - pad;
-            if (lx + pad > maxX)
-                maxX = lx + pad;
-            if (ly - pad < minY)
-                minY = ly - pad;
-            if (ly + pad > maxY)
-                maxY = ly + pad;
-            return { x: lx, y: ly, first };
-        });
-        const margin = 18;
-        const vbX = minX - margin;
-        const vbY = minY - margin;
-        const vbW = maxX - minX + margin * 2;
-        const vbH = maxY - minY + margin * 2;
-        svg.setAttribute('viewBox', `${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`);
-        // Guide layer (behind cells) for active line highlight
-        guideLayer = svgCreate('g');
-        svg.append(guideLayer);
-        // Cells layer
-        const cellsLayer = svgCreate('g');
-        for (const c of puzzle.cells) {
-            const p = cellCenters[c.id];
-            const g = svgCreate('g');
-            g.classList.add('hex-cell');
-            g.dataset.id = String(c.id);
-            g.tabIndex = c.id === focusCell ? 0 : -1;
-            g.setAttribute('role', 'button');
-            const poly = svgCreate('polygon');
-            poly.classList.add('hex-poly');
-            poly.setAttribute('points', hexPoints(p.x, p.y, HEX_DRAW_R));
-            g.append(poly);
-            const ring = svgCreate('polygon');
-            ring.classList.add('hex-flower-ring');
-            ring.setAttribute('points', hexPoints(p.x, p.y, HEX_DRAW_R - 6));
-            ring.style.display = 'none';
-            g.append(ring);
-            const lbl = svgCreate('text');
-            lbl.classList.add('hex-label');
-            lbl.setAttribute('x', p.x.toFixed(1));
-            lbl.setAttribute('y', p.y.toFixed(1));
-            g.append(lbl);
-            cellsLayer.append(g);
-            cellEls.push(g);
-        }
-        svg.append(cellsLayer);
-        // Line clues layer
-        const linesLayer = svgCreate('g');
-        for (let i = 0; i < puzzle.lines.length; i++) {
-            const line = puzzle.lines[i];
-            const pos = linePositions[i];
-            const g = svgCreate('g');
-            g.classList.add('hex-line-clue');
-            g.dataset.line = String(line.id);
-            g.setAttribute('role', 'button');
-            // Invisible hit target
-            const hit = svgCreate('circle');
-            hit.classList.add('hex-line-bg');
-            hit.setAttribute('cx', pos.x.toFixed(1));
-            hit.setAttribute('cy', pos.y.toFixed(1));
-            hit.setAttribute('r', '22');
-            g.append(hit);
-            // Direction arrow pointing toward first cell
-            const dx = pos.first.x - pos.x;
-            const dy = pos.first.y - pos.y;
-            const angle = Math.atan2(dy, dx);
-            const ax = pos.x + Math.cos(angle) * 18;
-            const ay = pos.y + Math.sin(angle) * 18;
-            const arrow = svgCreate('polygon');
-            arrow.classList.add('hex-line-arrow');
-            const tipX = ax + Math.cos(angle) * 5;
-            const tipY = ay + Math.sin(angle) * 5;
-            const baseX = ax - Math.cos(angle) * 3;
-            const baseY = ay - Math.sin(angle) * 3;
-            const px = -Math.sin(angle) * 4.5;
-            const py = Math.cos(angle) * 4.5;
-            arrow.setAttribute('points', `${tipX.toFixed(1)},${tipY.toFixed(1)} ${(baseX + px).toFixed(1)},${(baseY + py).toFixed(1)} ${(baseX - px).toFixed(1)},${(baseY - py).toFixed(1)}`);
-            g.append(arrow);
-            const txt = svgCreate('text');
-            txt.classList.add('hex-line-text');
-            txt.setAttribute('x', pos.x.toFixed(1));
-            txt.setAttribute('y', pos.y.toFixed(1));
-            txt.textContent = Hexcells.formatClue(line.count, line.kind);
-            g.append(txt);
-            linesLayer.append(g);
-            lineEls.push(g);
-        }
-        svg.append(linesLayer);
-        board.append(svg);
-    }
-    function renderBoardState() {
-        rebuildSvg();
-        const h = text();
-        const puzzle = game.puzzle;
-        if (svgEl)
-            svgEl.setAttribute('aria-label', h.board);
-        // Compute highlighted region set
-        const regionSet = new Set();
-        if (activeFlowerCell >= 0) {
-            for (const id of game.topo.flowers[activeFlowerCell])
-                regionSet.add(id);
-        }
-        if (activeLineId >= 0) {
-            const line = puzzle.lines[activeLineId];
-            if (line)
-                for (const id of line.cells)
-                    regionSet.add(id);
-        }
-        const hintSourceCells = new Set(activeHint?.sourceCells ?? []);
-        const hintSourceLines = new Set(activeHint?.sourceLines ?? []);
-        // Render active line guide ray
-        if (guideLayer) {
-            guideLayer.replaceChildren();
-            const guideLineIds = [];
-            if (activeLineId >= 0)
-                guideLineIds.push(activeLineId);
-            for (const lid of hintSourceLines) {
-                if (!guideLineIds.includes(lid))
-                    guideLineIds.push(lid);
-            }
-            for (const lid of guideLineIds) {
-                const line = puzzle.lines[lid];
-                if (!line || line.cells.length === 0)
-                    continue;
-                const p0 = cellCenters[line.cells[0]];
-                const p1 = cellCenters[line.cells[line.cells.length - 1]];
-                const seg = svgCreate('line');
-                seg.classList.add('hex-line-guide');
-                seg.setAttribute('x1', p0.x.toFixed(1));
-                seg.setAttribute('y1', p0.y.toFixed(1));
-                seg.setAttribute('x2', p1.x.toFixed(1));
-                seg.setAttribute('y2', p1.y.toFixed(1));
-                guideLayer.append(seg);
-            }
-        }
-        for (const c of puzzle.cells) {
-            const g = cellEls[c.id];
-            const state = game.stateOf(c.id);
-            const ring = g.children[1];
-            const lbl = g.children[2];
-            const isDimmed = game.dimmedCells.has(c.id) || (autoDim && game.isCellClueComplete(c.id));
-            const classes = ['hex-cell', 'state-' + state];
-            if (isDimmed)
-                classes.push('dimmed');
-            if (regionSet.has(c.id))
-                classes.push('hl-region');
-            if (activeFlowerCell === c.id)
-                classes.push('hl-active');
-            if (hintSourceCells.has(c.id))
-                classes.push('hl-source');
-            if (activeHint && activeHint.cellId === c.id) {
-                classes.push(activeHint.action === 'blue' ? 'hl-target-blue' : 'hl-target-black');
-            }
-            if (wrongFlashCell === c.id) {
-                classes.push('wrong-flash');
-                if (animations)
-                    classes.push('anim-wrong');
-            }
-            if (animRevealCell === c.id)
-                classes.push('anim-reveal');
-            if (animWin) {
-                classes.push('anim-win');
-                g.style.setProperty('--delay', `${(c.id % 12) * 28}ms`);
-            }
-            else {
-                g.style.removeProperty('--delay');
-            }
-            g.setAttribute('class', classes.join(' '));
-            g.tabIndex = c.id === focusCell ? 0 : -1;
-            if (state === 'hidden') {
-                lbl.textContent = '';
-                ring.style.display = 'none';
-                g.setAttribute('aria-label', h.hiddenCell);
-            }
-            else if (state === 'blue') {
-                if (c.flowerClue !== null) {
-                    lbl.textContent = String(c.flowerClue);
-                    lbl.setAttribute('class', 'hex-label');
-                    ring.style.display = '';
-                    g.setAttribute('aria-label', h.blueCell + ' · ' + h.flowerClue.replace('{n}', String(c.flowerClue)));
-                }
-                else {
-                    lbl.textContent = '';
-                    ring.style.display = 'none';
-                    g.setAttribute('aria-label', h.blueCell);
-                }
-            }
-            else {
-                ring.style.display = 'none';
-                if (c.neighborClue) {
-                    const txt = Hexcells.formatClue(c.neighborClue.count, c.neighborClue.kind);
-                    lbl.textContent = txt;
-                    lbl.setAttribute('class', 'hex-label' + (c.neighborClue.kind !== 'plain' ? ' kind-special' : ''));
-                    g.setAttribute('aria-label', h.blackCell + ' ' + txt);
-                }
-                else {
-                    lbl.textContent = '?';
-                    lbl.setAttribute('class', 'hex-label is-blank');
-                    g.setAttribute('aria-label', h.blackCell);
-                }
-            }
-        }
-        for (const line of puzzle.lines) {
-            const g = lineEls[line.id];
-            const isDimmed = game.dimmedLines.has(line.id) || (autoDim && game.isLineComplete(line.id));
-            const classes = ['hex-line-clue'];
-            if (isDimmed)
-                classes.push('dimmed');
-            if (activeLineId === line.id)
-                classes.push('hl-active');
-            if (hintSourceLines.has(line.id))
-                classes.push('hl-source');
-            g.setAttribute('class', classes.join(' '));
-            g.setAttribute('aria-label', h.lineClue.replace('{clue}', Hexcells.formatClue(line.count, line.kind)));
-        }
-        animRevealCell = -1;
-        animWin = false;
-    }
+    button('hexPause').onclick = () => setPaused(!paused);
     function hintMessage(d) {
         const h = text();
         const act = d.action === 'blue' ? h.actionBlue : h.actionBlack;
@@ -8529,15 +8929,63 @@ function hexcellsGame() {
                         : h.hintCoupled;
         return tpl.replace('{action}', act);
     }
+    function updateMessage() {
+        const h = text();
+        const msg = get('.hex-message');
+        const heading = get('.hex-message h2');
+        const note = get('.hex-message p');
+        msg.classList.toggle('err', wrongFlashCell >= 0);
+        if (game.won) {
+            const winText = game.mistakes === 0
+                ? h.win
+                : h.winWithMistakes.replace('{n}', String(game.mistakes));
+            heading.textContent = winText;
+            note.textContent = h.summary
+                .replace('{cells}', String(game.puzzle.cells.length))
+                .replace('{blue}', String(game.puzzle.totalBlue))
+                .replace('{lines}', String(game.puzzle.lines.length));
+            outcomeEl.textContent = winText;
+            overlay.classList.remove('hint-only');
+            overlay.hidden = false;
+        }
+        else if (wrongFlashCell >= 0) {
+            heading.textContent = h.wrongMove;
+            note.textContent = h.rules;
+            overlay.hidden = true;
+        }
+        else if (activeHint) {
+            const msgText = hintMessage(activeHint);
+            heading.textContent = h.hint;
+            note.textContent = msgText;
+            outcomeEl.textContent = msgText;
+            overlay.classList.add('hint-only');
+            overlay.hidden = !isDesktopLayout();
+        }
+        else if (!game.started) {
+            heading.textContent = h.ready;
+            note.textContent = h.rules;
+            overlay.hidden = true;
+        }
+        else {
+            heading.textContent = h.playing;
+            note.textContent = h.summary
+                .replace('{cells}', String(game.puzzle.cells.length))
+                .replace('{blue}', String(game.puzzle.totalBlue))
+                .replace('{lines}', String(game.puzzle.lines.length));
+            overlay.hidden = true;
+        }
+    }
     function render() {
         const h = text();
+        canvas.setAttribute('aria-label', h.board);
         root.classList.toggle('no-anim', !animations);
+        root.classList.toggle('paused', paused);
         get('#hexSetup span').textContent = t[game.puzzle.difficulty] + ' · ' + game.puzzle.seed;
         label('hexSetup', h.setup);
-        get('#hexHint span').textContent = h.hint;
         label('hexHint', h.hint + ' (H)');
         button('hexHint').disabled = game.won;
-        get('#hexOptions span').textContent = t.settings;
+        label('hexRestart', h.reset);
+        button('hexRestart').disabled = !game.started;
         label('hexOptions', h.settings);
         get('#hexRemaining').textContent = String(game.remainingBlue);
         get('#hexRemainingLabel').textContent = h.remaining;
@@ -8550,87 +8998,65 @@ function hexcellsGame() {
         button('hexBlue').setAttribute('aria-pressed', String(!modeBlack));
         button('hexBlack').setAttribute('aria-pressed', String(modeBlack));
         get('#hexNew span').textContent = t.newGame;
-        label('hexPause', t.pause);
+        get('#hexFloatNew span').textContent = t.newGame;
+        label('hexPause', paused ? t.resume : t.pause);
         button('hexPause').disabled = !game.started || game.won;
-        const msg = get('.hex-message');
-        const heading = get('.hex-message h2');
-        const note = get('.hex-message p');
-        msg.classList.toggle('err', wrongFlashCell >= 0);
-        if (game.won) {
-            heading.textContent = game.mistakes === 0
-                ? h.win
-                : h.winWithMistakes.replace('{n}', String(game.mistakes));
-            note.textContent = h.summary
-                .replace('{cells}', String(game.puzzle.cells.length))
-                .replace('{blue}', String(game.puzzle.totalBlue))
-                .replace('{lines}', String(game.puzzle.lines.length));
-        }
-        else if (wrongFlashCell >= 0) {
-            heading.textContent = h.wrongMove;
-            note.textContent = h.rules;
-        }
-        else if (activeHint) {
-            heading.textContent = h.hint;
-            note.textContent = hintMessage(activeHint);
-        }
-        else if (!game.started) {
-            heading.textContent = h.ready;
-            note.textContent = h.rules;
-        }
-        else {
-            heading.textContent = h.playing;
-            note.textContent = h.summary
-                .replace('{cells}', String(game.puzzle.cells.length))
-                .replace('{blue}', String(game.puzzle.totalBlue))
-                .replace('{lines}', String(game.puzzle.lines.length));
-        }
+        updateMessage();
         get('.hex-progress span').textContent = h.progress;
         get('.hex-progress b').textContent = game.progressCount + ' / ' + game.progressTotal;
         progress.max = game.progressTotal;
         progress.value = game.progressCount;
         showTime();
-        renderZoom();
-        renderBoardState();
+        scheduleDraw();
     }
     function preview() {
         const wrap = document.createElement('div');
         wrap.className = 'preview hex-preview';
         wrap.setAttribute('aria-hidden', 'true');
-        const svg = svgCreate('svg');
-        svg.setAttribute('viewBox', '-105 -95 210 190');
-        const cells = [
-            { q: 0, r: 0, fill: '#34434b', stroke: '#243036', text: '{3}' },
-            { q: 1, r: -1, fill: '#189ee6', stroke: '#0d7bb8' },
-            { q: 1, r: 0, fill: '#189ee6', stroke: '#0d7bb8', text: '2' },
-            { q: 0, r: 1, fill: '#189ee6', stroke: '#0d7bb8' },
-            { q: -1, r: 1, fill: '#f0a524', stroke: '#c78110' },
-            { q: -1, r: 0, fill: '#34434b', stroke: '#243036', text: '1' },
-            { q: 0, r: -1, fill: '#f0a524', stroke: '#c78110' },
-        ];
-        for (const c of cells) {
-            const p = Hexcells.axialToPixel(c.q, c.r, 32);
-            const poly = svgCreate('polygon');
-            poly.setAttribute('points', hexPoints(p.x, p.y, 29));
-            poly.setAttribute('fill', c.fill);
-            poly.setAttribute('stroke', c.stroke);
-            poly.setAttribute('stroke-width', '2.5');
-            poly.setAttribute('stroke-linejoin', 'round');
-            svg.append(poly);
-            if (c.text) {
-                const txt = svgCreate('text');
-                txt.setAttribute('x', p.x.toFixed(1));
-                txt.setAttribute('y', p.y.toFixed(1));
-                txt.setAttribute('fill', '#ffffff');
-                txt.setAttribute('font-size', c.text.length > 1 ? '16' : '19');
-                txt.setAttribute('font-weight', '700');
-                txt.setAttribute('font-family', 'Segoe UI, system-ui, sans-serif');
-                txt.setAttribute('text-anchor', 'middle');
-                txt.setAttribute('dominant-baseline', 'central');
-                txt.textContent = c.text;
-                svg.append(txt);
+        const c = document.createElement('canvas');
+        c.width = 240;
+        c.height = 220;
+        const pctx = c.getContext('2d');
+        if (pctx) {
+            pctx.translate(120, 110);
+            pctx.lineJoin = 'round';
+            pctx.textAlign = 'center';
+            pctx.textBaseline = 'middle';
+            const items = [
+                { q: 0, r: 0, fill: '#34434b', stroke: '#243036', text: '{3}' },
+                { q: 1, r: -1, fill: '#189ee6', stroke: '#0d7bb8' },
+                { q: 1, r: 0, fill: '#189ee6', stroke: '#0d7bb8', text: '2' },
+                { q: 0, r: 1, fill: '#189ee6', stroke: '#0d7bb8' },
+                { q: -1, r: 1, fill: '#f0a524', stroke: '#c78110' },
+                { q: -1, r: 0, fill: '#34434b', stroke: '#243036', text: '1' },
+                { q: 0, r: -1, fill: '#f0a524', stroke: '#c78110' },
+            ];
+            for (const item of items) {
+                const pt = Hexcells.axialToPixel(item.q, item.r, 34);
+                pctx.beginPath();
+                for (let i = 0; i < 6; i++) {
+                    const a = (Math.PI / 3) * i;
+                    const x = pt.x + 30.5 * Math.cos(a);
+                    const y = pt.y + 30.5 * Math.sin(a);
+                    if (i === 0)
+                        pctx.moveTo(x, y);
+                    else
+                        pctx.lineTo(x, y);
+                }
+                pctx.closePath();
+                pctx.fillStyle = item.fill;
+                pctx.fill();
+                pctx.lineWidth = 2.6;
+                pctx.strokeStyle = item.stroke;
+                pctx.stroke();
+                if (item.text) {
+                    pctx.fillStyle = '#ffffff';
+                    pctx.font = (item.text.length > 1 ? '700 17px' : '700 20px') + ' "Segoe UI", system-ui, sans-serif';
+                    pctx.fillText(item.text, pt.x, pt.y + 1);
+                }
             }
         }
-        wrap.append(svg);
+        wrap.append(c);
         return wrap;
     }
     return {
@@ -8648,6 +9074,10 @@ function hexcellsGame() {
             tick();
             resetMouseState();
             stopPan();
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
             persist();
         },
         help() {
@@ -8686,11 +9116,9 @@ function nonogramGames() {
     const solvedKey = 'nonogram.solved.v1';
     const root = get('#nonogram');
     const board = get('#nonoBoard');
-    const viewport = get('#nonoWindow');
-    const colCluesEl = get('#nonoColClues');
-    const rowCluesEl = get('#nonoRowClues');
-    const gridEl = get('#nonoGrid');
-    const timer = get('#nonogram time');
+    const canvas = get('#nonoCanvas');
+    const ctx = canvas.getContext('2d');
+    const overlay = get('#nonoOverlay');
     const progress = get('#nonogram progress');
     const paletteWrap = get('#nonoPaletteWrap');
     const paletteEl = get('#nonoPalette');
@@ -8709,11 +9137,8 @@ function nonogramGames() {
         const restored = isObject(raw) ? Nonogram.Game.restore(raw.game, Nonogram.findPuzzle) : null;
         const valid = restored && restored.puzzle.mode === mode ? restored : null;
         const game = valid ?? new Nonogram.Game(puzzlesOf(mode)[0]);
-        const elapsed = valid && isObject(raw) && typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed)
-            ? Math.max(0, raw.elapsed) : 0;
         return {
             game,
-            elapsed,
             randSize: game.puzzle.size,
             randColors: mode === 'color' ? Math.max(2, game.puzzle.palette.length) : 1,
             randDensity: Nonogram.parseRandomId(game.puzzle.id)?.density ?? 'medium',
@@ -8725,18 +9150,25 @@ function nonogramGames() {
     };
     let currentMode = 'mono';
     let game = slots.mono.game;
-    let last = performance.now();
     let tool = 'fill';
     let activeColor = 1;
-    let zoom = 1;
-    let focus = 0;
+    let focusRow = 0;
+    let focusCol = 0;
+    let keyboardFocus = false;
     let hoverRow = -1;
     let hoverCol = -1;
-    // DOM caches rebuilt when puzzle changes
-    let renderedPuzzleId = '';
-    const cellEls = [];
-    const rowClueEls = [];
-    const colClueEls = [];
+    // Hint pulse animation state
+    let hintCell = -1;
+    let hintUntil = 0;
+    // Canvas layout metrics in CSS pixels
+    let layout = {
+        size: 400,
+        clueW: 96,
+        clueH: 96,
+        gridX: 96,
+        gridY: 96,
+        cell: 30,
+    };
     // Drag painting state
     let dragging = false;
     let dragPointerId = -1;
@@ -8756,42 +9188,19 @@ function nonogramGames() {
         return lum > 0.62 ? '#16201d' : '#ffffff';
     }
     function persist(mode = currentMode) {
-        const s = slots[mode];
-        save(modeKeys[mode], { game: s.game.toJSON(), elapsed: s.elapsed });
+        save(modeKeys[mode], { game: slots[mode].game.toJSON() });
     }
-    function showTime() {
-        const seconds = Math.floor(slot().elapsed / 1000);
-        timer.textContent = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
-    }
-    function tick() {
-        const now = performance.now();
-        if (game.hasProgress() && !game.won && !root.hidden && !document.hidden && !dialog.open) {
-            slot().elapsed += now - last;
-            showTime();
-        }
-        last = now;
-    }
-    window.setInterval(tick, 500);
-    document.addEventListener('visibilitychange', () => {
-        last = performance.now();
-        if (!root.hidden)
-            persist();
-    });
     window.addEventListener('pagehide', () => { if (!root.hidden)
         persist(); });
     function selectPuzzle(puzzle) {
         closeModal();
         const s = slot();
         game = s.game = new Nonogram.Game(puzzle);
-        s.elapsed = 0;
         activeColor = 1;
         tool = 'fill';
-        focus = 0;
+        focusRow = focusCol = 0;
         hoverRow = hoverCol = -1;
-        zoom = 1;
-        board.classList.remove('zoomed');
-        board.style.removeProperty('--zoom');
-        viewport.scrollTo(0, 0);
+        hintCell = -1;
         persist();
         render();
     }
@@ -8805,25 +9214,337 @@ function nonogramGames() {
         }
         return list[(curIdx + 1) % list.length];
     }
-    function setHighlight(r, c) {
-        if (hoverRow === r && hoverCol === c)
-            return;
-        hoverRow = r;
-        hoverCol = c;
-        updateHighlights();
-    }
-    function updateHighlights() {
-        const w = game.width;
-        const h = game.height;
-        for (let r = 0; r < h; r++)
-            rowClueEls[r]?.classList.toggle('active', r === hoverRow && !game.won);
-        for (let c = 0; c < w; c++)
-            colClueEls[c]?.classList.toggle('active', c === hoverCol && !game.won);
-        for (let i = 0; i < cellEls.length; i++) {
-            const r = Math.floor(i / w);
-            const c = i % w;
-            cellEls[i].classList.toggle('active', !game.won && (r === hoverRow || c === hoverCol));
+    function onWin() {
+        if (!Nonogram.isRandomPuzzle(game.puzzle.id)) {
+            solvedIds.add(game.puzzle.id);
+            saveSolved();
         }
+        tone(523.25, 0);
+        tone(659.25, 0.1);
+        tone(783.99, 0.2);
+        tone(1046.5, 0.32);
+    }
+    // ---------------------------------------------------------------------------
+    // Canvas rendering
+    // ---------------------------------------------------------------------------
+    function roundRectPath(x, y, w, h, r) {
+        const rr = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+    }
+    function readThemeTokens() {
+        const cs = getComputedStyle(document.body);
+        const v = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+        const dark = document.body.dataset.mode === 'dark';
+        return {
+            dark,
+            surface: v('--surface', dark ? '#1b2024' : '#ffffff'),
+            key: v('--key', dark ? '#242b30' : '#eff5f2'),
+            wash: v('--wash', dark ? '#223632' : '#e8f3ee'),
+            accent: v('--accent', '#18765f'),
+            deep: v('--deep', '#125e4c'),
+            ink: v('--ink', dark ? '#eef3f1' : '#1b2c28'),
+            muted: v('--muted', dark ? '#98aaa4' : '#5c706a'),
+            grid: v('--grid', dark ? '#7e938c' : '#374c46'),
+            line: v('--line', dark ? '#3a4642' : '#bdc9c4'),
+        };
+    }
+    function computeLayout(cssSize) {
+        const n = game.width;
+        const maxRowClues = Math.max(1, ...game.rowClues.map(c => c.length));
+        const maxColClues = Math.max(1, ...game.colClues.map(c => c.length));
+        const rowRatio = n === 5 ? 0.24 : Math.min(0.36, Math.max(0.22, maxRowClues * (n === 15 ? 0.05 : 0.062) + 0.05));
+        const colRatio = n === 5 ? 0.24 : Math.min(0.36, Math.max(0.22, maxColClues * (n === 15 ? 0.05 : 0.062) + 0.05));
+        const pad = 2;
+        const usable = Math.max(120, cssSize - pad * 2);
+        const clueW = Math.floor(usable * rowRatio);
+        const clueH = Math.floor(usable * colRatio);
+        const cell = Math.floor(Math.min((usable - clueW) / n, (usable - clueH) / n));
+        const gridW = cell * n;
+        const gridH = cell * n;
+        const totalW = clueW + gridW;
+        const totalH = clueH + gridH;
+        const offsetX = Math.floor((cssSize - totalW) / 2);
+        const offsetY = Math.floor((cssSize - totalH) / 2);
+        layout = {
+            size: cssSize,
+            clueW,
+            clueH,
+            gridX: offsetX + clueW,
+            gridY: offsetY + clueH,
+            cell,
+        };
+    }
+    function drawCanvas() {
+        if (root.hidden)
+            return;
+        const rect = board.getBoundingClientRect();
+        const cssSize = Math.floor(Math.min(rect.width, rect.height));
+        if (cssSize < 40)
+            return;
+        const dpr = window.devicePixelRatio || 1;
+        const px = Math.round(cssSize * dpr);
+        if (canvas.width !== px || canvas.height !== px) {
+            canvas.width = px;
+            canvas.height = px;
+        }
+        computeLayout(cssSize);
+        const { clueW, clueH, gridX, gridY, cell } = layout;
+        const n = game.width;
+        const gridW = cell * n;
+        const gridH = cell * n;
+        const leftX = gridX - clueW;
+        const topY = gridY - clueH;
+        const tk = readThemeTokens();
+        const m = text();
+        const isColor = currentMode === 'color';
+        const activeR = !game.won ? (hoverRow >= 0 ? hoverRow : (keyboardFocus ? focusRow : -1)) : -1;
+        const activeC = !game.won ? (hoverCol >= 0 ? hoverCol : (keyboardFocus ? focusCol : -1)) : -1;
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, cssSize, cssSize);
+        // Outer rounded board backdrop
+        ctx.save();
+        roundRectPath(leftX, topY, clueW + gridW, clueH + gridH, 10);
+        ctx.clip();
+        // Base backgrounds
+        ctx.fillStyle = tk.key;
+        ctx.fillRect(leftX, topY, clueW + gridW, clueH + gridH);
+        ctx.fillStyle = tk.surface;
+        ctx.fillRect(gridX, gridY, gridW, gridH);
+        // Active row / col highlight bands
+        if (activeR >= 0) {
+            ctx.fillStyle = tk.wash;
+            ctx.fillRect(leftX, gridY + activeR * cell, clueW + gridW, cell);
+        }
+        if (activeC >= 0) {
+            ctx.fillStyle = tk.wash;
+            ctx.fillRect(gridX + activeC * cell, topY, cell, clueH + gridH);
+        }
+        // Corner info (size + mode)
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const cornerCx = leftX + clueW / 2;
+        const cornerCy = topY + clueH / 2;
+        ctx.fillStyle = tk.accent;
+        ctx.font = `700 ${Math.max(11, Math.min(18, Math.floor(clueW * 0.19)))}px "Segoe UI", system-ui, sans-serif`;
+        ctx.fillText(`${n}×${n}`, cornerCx, cornerCy - Math.min(10, clueH * 0.1));
+        ctx.fillStyle = tk.muted;
+        ctx.font = `600 ${Math.max(10, Math.min(13, Math.floor(clueW * 0.13)))}px "Segoe UI", system-ui, sans-serif`;
+        ctx.fillText(isColor ? m.color : m.mono, cornerCx, cornerCy + Math.min(11, clueH * 0.12));
+        // Row & column clue numbers
+        const monoFill = tk.dark ? tk.accent : tk.deep;
+        const numFontSize = Math.max(9, Math.min(15, Math.floor(cell * 0.44)));
+        // Column clues
+        for (let c = 0; c < n; c++) {
+            const clues = game.colClues[c];
+            const status = game.colStatus(c);
+            const cx = gridX + c * cell + cell / 2;
+            const count = Math.max(1, clues.length);
+            const slotH = Math.min(cell * 0.72, (clueH - 8) / count);
+            const badgeW = Math.min(cell - 4, Math.max(numFontSize + 5, slotH * 0.92));
+            const badgeH = Math.min(slotH - 2, badgeW);
+            if (clues.length === 0) {
+                ctx.globalAlpha = status.complete ? 0.35 : 0.7;
+                ctx.fillStyle = tk.muted;
+                ctx.font = `600 ${numFontSize}px "Segoe UI", system-ui, sans-serif`;
+                ctx.fillText('0', cx, gridY - slotH / 2 - 2);
+                ctx.globalAlpha = 1;
+            }
+            else {
+                for (let k = 0; k < clues.length; k++) {
+                    const clue = clues[k];
+                    const idxFromBottom = clues.length - 1 - k;
+                    const cy = gridY - 4 - idxFromBottom * slotH - slotH / 2;
+                    const matched = status.complete || status.flags[k];
+                    ctx.globalAlpha = matched ? 0.32 : 1;
+                    if (isColor) {
+                        const hex = game.puzzle.palette[clue.color - 1].hex;
+                        ctx.fillStyle = hex;
+                        roundRectPath(cx - badgeW / 2, cy - badgeH / 2, badgeW, badgeH, 4);
+                        ctx.fill();
+                        ctx.fillStyle = contrastInk(hex);
+                    }
+                    else {
+                        ctx.fillStyle = tk.ink;
+                    }
+                    ctx.font = `700 ${Math.min(numFontSize, Math.floor(badgeH * 0.85))}px "Segoe UI", system-ui, sans-serif`;
+                    ctx.fillText(String(clue.count), cx, cy + 0.5);
+                    ctx.globalAlpha = 1;
+                }
+            }
+        }
+        // Row clues
+        for (let r = 0; r < n; r++) {
+            const clues = game.rowClues[r];
+            const status = game.rowStatus(r);
+            const cy = gridY + r * cell + cell / 2;
+            const count = Math.max(1, clues.length);
+            const slotW = Math.min(cell * 0.72, (clueW - 8) / count);
+            const badgeH = Math.min(cell - 4, Math.max(numFontSize + 5, slotW * 0.92));
+            const badgeW = Math.min(slotW - 2, badgeH);
+            if (clues.length === 0) {
+                ctx.globalAlpha = status.complete ? 0.35 : 0.7;
+                ctx.fillStyle = tk.muted;
+                ctx.font = `600 ${numFontSize}px "Segoe UI", system-ui, sans-serif`;
+                ctx.fillText('0', gridX - slotW / 2 - 2, cy + 0.5);
+                ctx.globalAlpha = 1;
+            }
+            else {
+                for (let k = 0; k < clues.length; k++) {
+                    const clue = clues[k];
+                    const idxFromRight = clues.length - 1 - k;
+                    const cx = gridX - 4 - idxFromRight * slotW - slotW / 2;
+                    const matched = status.complete || status.flags[k];
+                    ctx.globalAlpha = matched ? 0.32 : 1;
+                    if (isColor) {
+                        const hex = game.puzzle.palette[clue.color - 1].hex;
+                        ctx.fillStyle = hex;
+                        roundRectPath(cx - badgeW / 2, cy - badgeH / 2, badgeW, badgeH, 4);
+                        ctx.fill();
+                        ctx.fillStyle = contrastInk(hex);
+                    }
+                    else {
+                        ctx.fillStyle = tk.ink;
+                    }
+                    ctx.font = `700 ${Math.min(numFontSize, Math.floor(badgeW * 0.85))}px "Segoe UI", system-ui, sans-serif`;
+                    ctx.fillText(String(clue.count), cx, cy + 0.5);
+                    ctx.globalAlpha = 1;
+                }
+            }
+        }
+        // Cells (filled pixels & crosses)
+        const now = performance.now();
+        for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+                const idx = game.index(r, c);
+                const val = game.cells[idx];
+                const x = gridX + c * cell;
+                const y = gridY + r * cell;
+                if (val > 0) {
+                    ctx.fillStyle = isColor ? (game.puzzle.palette[val - 1]?.hex ?? monoFill) : monoFill;
+                    if (game.won) {
+                        ctx.fillRect(x, y, cell + 0.4, cell + 0.4);
+                    }
+                    else {
+                        const inset = cell >= 20 ? 1.5 : 0.75;
+                        roundRectPath(x + inset, y + inset, cell - inset * 2, cell - inset * 2, Math.min(4, cell * 0.14));
+                        ctx.fill();
+                    }
+                }
+                else if (val === Nonogram.CROSS && !game.won) {
+                    const padX = cell * 0.28;
+                    ctx.strokeStyle = tk.muted;
+                    ctx.globalAlpha = 0.72;
+                    ctx.lineWidth = Math.max(1.5, cell * 0.075);
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(x + padX, y + padX);
+                    ctx.lineTo(x + cell - padX, y + cell - padX);
+                    ctx.moveTo(x + cell - padX, y + padX);
+                    ctx.lineTo(x + padX, y + cell - padX);
+                    ctx.stroke();
+                    ctx.globalAlpha = 1;
+                }
+                // Hint highlight pulse
+                if (idx === hintCell && now < hintUntil) {
+                    const alpha = Math.max(0, (hintUntil - now) / 700);
+                    ctx.strokeStyle = '#f5c418';
+                    ctx.globalAlpha = alpha;
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(x + 2, y + 2, cell - 4, cell - 4);
+                    ctx.globalAlpha = 1;
+                }
+            }
+        }
+        // Grid & clue divider lines (hidden on win inside grid for crisp pixel art reveal)
+        for (let i = 1; i < n; i++) {
+            const major = i % 5 === 0;
+            const x = gridX + i * cell + 0.5;
+            const y = gridY + i * cell + 0.5;
+            // Clue strip dividers
+            ctx.strokeStyle = major ? tk.grid : tk.line;
+            ctx.lineWidth = major ? 1.8 : 0.8;
+            ctx.beginPath();
+            ctx.moveTo(x, topY);
+            ctx.lineTo(x, gridY);
+            ctx.moveTo(leftX, y);
+            ctx.lineTo(gridX, y);
+            ctx.stroke();
+            // Main grid lines
+            if (!game.won) {
+                ctx.strokeStyle = major ? tk.grid : tk.line;
+                ctx.lineWidth = major ? 2 : 0.9;
+                ctx.beginPath();
+                ctx.moveTo(x, gridY);
+                ctx.lineTo(x, gridY + gridH);
+                ctx.moveTo(gridX, y);
+                ctx.lineTo(gridX + gridW, y);
+                ctx.stroke();
+            }
+        }
+        // Bold axes separating clues from grid
+        ctx.strokeStyle = game.won ? tk.accent : tk.grid;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(gridX, topY);
+        ctx.lineTo(gridX, gridY + gridH);
+        ctx.moveTo(leftX, gridY);
+        ctx.lineTo(gridX + gridW, gridY);
+        ctx.stroke();
+        // Keyboard focus ring
+        if (keyboardFocus && !game.won) {
+            const fx = gridX + focusCol * cell;
+            const fy = gridY + focusRow * cell;
+            ctx.strokeStyle = tk.accent;
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(fx + 1.5, fy + 1.5, cell - 3, cell - 3);
+        }
+        ctx.restore(); // end clip
+        // Outer border stroke
+        ctx.strokeStyle = game.won ? tk.accent : tk.grid;
+        ctx.lineWidth = 2;
+        roundRectPath(leftX + 1, topY + 1, clueW + gridW - 2, clueH + gridH - 2, 10);
+        ctx.stroke();
+        ctx.restore();
+        if (hintCell >= 0 && now < hintUntil) {
+            requestAnimationFrame(drawCanvas);
+        }
+    }
+    // ---------------------------------------------------------------------------
+    // Pointer & keyboard interaction on canvas
+    // ---------------------------------------------------------------------------
+    function hitTest(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        const c = Math.floor((x - layout.gridX) / layout.cell);
+        const r = Math.floor((y - layout.gridY) / layout.cell);
+        if (r < 0 || r >= game.height || c < 0 || c >= game.width)
+            return null;
+        return { r, c };
+    }
+    function paintCellDuringDrag(r, c) {
+        if (dragLock && dragAxis === 'none' && (r !== dragStartR || c !== dragStartC)) {
+            dragAxis = Math.abs(r - dragStartR) >= Math.abs(c - dragStartC) ? 'col' : 'row';
+        }
+        const targetR = dragAxis === 'row' ? dragStartR : r;
+        const targetC = dragAxis === 'col' ? dragStartC : c;
+        const idx = game.index(targetR, targetC);
+        hoverRow = targetR;
+        hoverCol = targetC;
+        if (dragEdits.get(idx) === dragValue) {
+            drawCanvas();
+            return;
+        }
+        dragEdits.set(idx, dragValue);
+        game.cells[idx] = dragValue;
+        drawCanvas();
     }
     function commitDrag() {
         if (!dragging)
@@ -8847,37 +9568,22 @@ function nonogramGames() {
         }
         render();
     }
-    function onWin() {
-        if (!Nonogram.isRandomPuzzle(game.puzzle.id)) {
-            solvedIds.add(game.puzzle.id);
-            saveSolved();
-        }
-        tone(523.25, 0);
-        tone(659.25, 0.1);
-        tone(783.99, 0.2);
-        tone(1046.5, 0.32);
-    }
-    function paintCellDuringDrag(r, c) {
-        if (dragLock && dragAxis === 'none' && (r !== dragStartR || c !== dragStartC)) {
-            dragAxis = Math.abs(r - dragStartR) >= Math.abs(c - dragStartC) ? 'col' : 'row';
-        }
-        const targetR = dragAxis === 'row' ? dragStartR : r;
-        const targetC = dragAxis === 'col' ? dragStartC : c;
-        const idx = game.index(targetR, targetC);
-        if (dragEdits.get(idx) === dragValue)
-            return;
-        dragEdits.set(idx, dragValue);
-        game.cells[idx] = dragValue;
-        paintSingleCell(idx);
-        setHighlight(targetR, targetC);
-    }
-    function startDrag(r, c, isCrossAction, pointerId) {
+    canvas.oncontextmenu = e => e.preventDefault();
+    canvas.onpointerdown = e => {
         if (game.won || dialog.open)
             return;
-        tick();
-        const idx = game.index(r, c);
-        focus = idx;
+        if (e.button !== 0 && e.button !== 2)
+            return;
+        const hit = hitTest(e.clientX, e.clientY);
+        if (!hit)
+            return;
+        e.preventDefault();
+        keyboardFocus = false;
+        focusRow = hit.r;
+        focusCol = hit.c;
+        const idx = game.index(hit.r, hit.c);
         const cur = game.cells[idx];
+        const isCrossAction = e.button === 2 || tool === 'cross';
         if (isCrossAction) {
             dragValue = cur === Nonogram.CROSS ? Nonogram.EMPTY : Nonogram.CROSS;
         }
@@ -8886,152 +9592,66 @@ function nonogramGames() {
             dragValue = cur === targetColor ? Nonogram.EMPTY : targetColor;
         }
         dragging = true;
-        dragPointerId = pointerId;
-        dragStartR = r;
-        dragStartC = c;
+        dragPointerId = e.pointerId;
+        dragStartR = hit.r;
+        dragStartC = hit.c;
         dragAxis = 'none';
         dragOriginCells = [...game.cells];
         dragEdits.clear();
-        paintCellDuringDrag(r, c);
-    }
-    function paintSingleCell(idx) {
-        const el = cellEls[idx];
-        if (!el)
+        canvas.setPointerCapture?.(e.pointerId);
+        paintCellDuringDrag(hit.r, hit.c);
+    };
+    canvas.onpointermove = e => {
+        const hit = hitTest(e.clientX, e.clientY);
+        if (dragging && e.pointerId === dragPointerId) {
+            if (hit)
+                paintCellDuringDrag(hit.r, hit.c);
             return;
-        const val = game.cells[idx];
-        el.classList.toggle('filled', val > 0);
-        el.classList.toggle('mono-filled', val > 0 && currentMode === 'mono');
-        el.classList.toggle('crossed', val === Nonogram.CROSS);
-        if (val > 0 && currentMode === 'color') {
-            const hex = game.puzzle.palette[val - 1]?.hex ?? '#2c3e50';
-            el.style.setProperty('--cell-color', hex);
         }
-        else {
-            el.style.removeProperty('--cell-color');
+        const nr = hit ? hit.r : -1;
+        const nc = hit ? hit.c : -1;
+        if (nr !== hoverRow || nc !== hoverCol) {
+            hoverRow = nr;
+            hoverCol = nc;
+            drawCanvas();
         }
-    }
-    function buildBoardDom() {
-        renderedPuzzleId = game.puzzle.id;
-        const size = game.width;
-        board.style.setProperty('--nono-size', String(size));
-        const maxRowClues = Math.max(1, ...game.rowClues.map(c => c.length));
-        const maxColClues = Math.max(1, ...game.colClues.map(c => c.length));
-        const rowW = size === 5 ? 26 : Math.min(36, Math.max(22, maxRowClues * (size === 15 ? 5.2 : 6.4) + 6));
-        const colH = size === 5 ? 26 : Math.min(36, Math.max(22, maxColClues * (size === 15 ? 5.2 : 6.4) + 6));
-        board.style.setProperty('--nono-row-w', rowW + '%');
-        board.style.setProperty('--nono-col-h', colH + '%');
-        // Column clues
-        colClueEls.length = 0;
-        colCluesEl.replaceChildren();
-        for (let c = 0; c < game.width; c++) {
-            const col = document.createElement('div');
-            col.className = 'nono-clue-col' + ((c + 1) % 5 === 0 && c + 1 < game.width ? ' major' : '');
-            const clues = game.colClues[c];
-            if (clues.length === 0) {
-                const span = document.createElement('span');
-                span.className = 'nono-num zero';
-                span.textContent = '0';
-                col.append(span);
-            }
-            else {
-                for (const clue of clues) {
-                    const span = document.createElement('span');
-                    span.className = 'nono-num' + (currentMode === 'color' ? ' colored' : '');
-                    span.textContent = String(clue.count);
-                    if (currentMode === 'color') {
-                        const hex = game.puzzle.palette[clue.color - 1].hex;
-                        span.style.background = hex;
-                        span.style.color = contrastInk(hex);
-                    }
-                    col.append(span);
-                }
-            }
-            colClueEls.push(col);
-            colCluesEl.append(col);
+    };
+    canvas.onpointerup = e => {
+        if (dragging && e.pointerId === dragPointerId)
+            commitDrag();
+    };
+    canvas.onpointercancel = e => {
+        if (dragging && e.pointerId === dragPointerId)
+            commitDrag();
+    };
+    canvas.onpointerleave = () => {
+        if (!dragging && (hoverRow !== -1 || hoverCol !== -1)) {
+            hoverRow = hoverCol = -1;
+            drawCanvas();
         }
-        // Row clues
-        rowClueEls.length = 0;
-        rowCluesEl.replaceChildren();
-        for (let r = 0; r < game.height; r++) {
-            const row = document.createElement('div');
-            row.className = 'nono-clue-row' + ((r + 1) % 5 === 0 && r + 1 < game.height ? ' major' : '');
-            const clues = game.rowClues[r];
-            if (clues.length === 0) {
-                const span = document.createElement('span');
-                span.className = 'nono-num zero';
-                span.textContent = '0';
-                row.append(span);
-            }
-            else {
-                for (const clue of clues) {
-                    const span = document.createElement('span');
-                    span.className = 'nono-num' + (currentMode === 'color' ? ' colored' : '');
-                    span.textContent = String(clue.count);
-                    if (currentMode === 'color') {
-                        const hex = game.puzzle.palette[clue.color - 1].hex;
-                        span.style.background = hex;
-                        span.style.color = contrastInk(hex);
-                    }
-                    row.append(span);
-                }
-            }
-            rowClueEls.push(row);
-            rowCluesEl.append(row);
-        }
-        // Cells
-        cellEls.length = 0;
-        gridEl.replaceChildren();
-        for (let r = 0; r < game.height; r++) {
-            for (let c = 0; c < game.width; c++) {
-                const idx = game.index(r, c);
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'nono-cell'
-                    + ((c + 1) % 5 === 0 && c + 1 < game.width ? ' major-c' : '')
-                    + ((r + 1) % 5 === 0 && r + 1 < game.height ? ' major-r' : '')
-                    + (c + 1 === game.width ? ' last-c' : '')
-                    + (r + 1 === game.height ? ' last-r' : '');
-                btn.dataset.r = String(r);
-                btn.dataset.c = String(c);
-                btn.oncontextmenu = e => e.preventDefault();
-                btn.onpointerdown = e => {
-                    if (e.button === 2) {
-                        e.preventDefault();
-                        startDrag(r, c, true, e.pointerId);
-                    }
-                    else if (e.button === 0) {
-                        e.preventDefault();
-                        startDrag(r, c, tool === 'cross', e.pointerId);
-                    }
-                };
-                btn.onpointerenter = () => setHighlight(r, c);
-                btn.onfocus = () => { focus = idx; setHighlight(r, c); };
-                btn.onkeydown = e => handleCellKeydown(e, r, c);
-                cellEls.push(btn);
-                gridEl.append(btn);
-            }
-        }
-    }
-    function handleCellKeydown(e, r, c) {
-        if (e.altKey || e.metaKey || e.ctrlKey)
+    };
+    canvas.onfocus = () => { keyboardFocus = true; drawCanvas(); };
+    canvas.onblur = () => { keyboardFocus = false; drawCanvas(); };
+    canvas.onkeydown = e => {
+        if (e.altKey || e.metaKey || e.ctrlKey || dialog.open)
             return;
         const key = e.key.toLowerCase();
         const w = game.width;
         const h = game.height;
-        let nr = r, nc = c;
+        keyboardFocus = true;
         if (key === 'arrowleft')
-            nc = (c - 1 + w) % w;
+            focusCol = (focusCol - 1 + w) % w;
         else if (key === 'arrowright')
-            nc = (c + 1) % w;
+            focusCol = (focusCol + 1) % w;
         else if (key === 'arrowup')
-            nr = (r - 1 + h) % h;
+            focusRow = (focusRow - 1 + h) % h;
         else if (key === 'arrowdown')
-            nr = (r + 1) % h;
+            focusRow = (focusRow + 1) % h;
         else if (key === ' ' || key === 'enter') {
             e.preventDefault();
             if (game.won)
                 return;
-            const idx = game.index(r, c);
+            const idx = game.index(focusRow, focusCol);
             const target = tool === 'cross' ? Nonogram.CROSS : (currentMode === 'mono' ? 1 : activeColor);
             const next = game.cells[idx] === target ? Nonogram.EMPTY : target;
             const wasWon = game.won;
@@ -9049,7 +9669,7 @@ function nonogramGames() {
             e.preventDefault();
             if (game.won)
                 return;
-            const idx = game.index(r, c);
+            const idx = game.index(focusRow, focusCol);
             const next = game.cells[idx] === Nonogram.CROSS ? Nonogram.EMPTY : Nonogram.CROSS;
             if (game.setCell(idx, next, autoCross).length > 0) {
                 tone(340);
@@ -9077,35 +9697,23 @@ function nonogramGames() {
             return;
         }
         e.preventDefault();
-        const nextIdx = game.index(nr, nc);
-        cellEls[focus].tabIndex = -1;
-        focus = nextIdx;
-        cellEls[nextIdx].tabIndex = 0;
-        cellEls[nextIdx].focus();
+        drawCanvas();
+    };
+    // Redraw automatically on resize or theme change
+    if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => { if (!root.hidden)
+            drawCanvas(); }).observe(board);
     }
-    window.addEventListener('pointermove', e => {
-        if (!dragging || e.pointerId !== dragPointerId)
-            return;
-        const el = document.elementFromPoint(e.clientX, e.clientY);
-        if (el instanceof HTMLElement && el.classList.contains('nono-cell')) {
-            const r = Number(el.dataset.r);
-            const c = Number(el.dataset.c);
-            if (Number.isInteger(r) && Number.isInteger(c))
-                paintCellDuringDrag(r, c);
-        }
-    });
-    window.addEventListener('pointerup', e => {
-        if (dragging && e.pointerId === dragPointerId)
-            commitDrag();
-    });
-    window.addEventListener('pointercancel', e => {
-        if (dragging && e.pointerId === dragPointerId)
-            commitDrag();
-    });
-    gridEl.addEventListener('pointerleave', () => {
-        if (!dragging)
-            setHighlight(-1, -1);
-    });
+    if (typeof MutationObserver !== 'undefined') {
+        new MutationObserver(() => { if (!root.hidden)
+            drawCanvas(); }).observe(document.body, {
+            attributes: true,
+            attributeFilter: ['style', 'data-mode'],
+        });
+    }
+    // ---------------------------------------------------------------------------
+    // Actions, dialogs, and controls
+    // ---------------------------------------------------------------------------
     function doUndo() {
         if (game.undo()) {
             tone(300);
@@ -9116,23 +9724,18 @@ function nonogramGames() {
     function doHint() {
         if (game.won)
             return;
-        tick();
         const wasWon = game.won;
         const res = game.hint(autoCross);
         if (!res)
             return;
+        hintCell = res.index;
+        hintUntil = performance.now() + 700;
         if (game.won && !wasWon)
             onWin();
         else
             tone(680);
         persist();
         render();
-        const el = cellEls[res.index];
-        if (el) {
-            el.classList.remove('hint-flash');
-            void el.offsetWidth;
-            el.classList.add('hint-flash');
-        }
     }
     function doReset() {
         if (!game.hasProgress())
@@ -9142,7 +9745,7 @@ function nonogramGames() {
         action(text().reset, () => {
             closeModal();
             game.reset();
-            slot().elapsed = 0;
+            hintCell = -1;
             persist();
             render();
         });
@@ -9282,12 +9885,6 @@ function nonogramGames() {
         makeToggle(m.dragLock, m.dragLockHelp, dragLock, v => { dragLock = v; });
         container.append(box);
     }
-    function renderZoom() {
-        const canZoom = game.width >= 15;
-        button('nonoZoom').hidden = !canZoom;
-        button('nonoZoom').setAttribute('aria-pressed', String(zoom > 1));
-        label('nonoZoom', zoom > 1 ? mineText[locale()].fit : mineText[locale()].zoom);
-    }
     function startRandom(size = slot().randSize, colorCount = slot().randColors, density = slot().randDensity) {
         const s = slot();
         s.randSize = size;
@@ -9355,15 +9952,16 @@ function nonogramGames() {
         }
         drawForm();
     }
-    button('nonoPicker').onclick = openGallery;
-    button('nonoGalleryBtn').onclick = openGallery;
-    button('nonoRandomBtn').onclick = openRandomDialog;
-    button('nonoNext').onclick = () => {
+    function goNext() {
         if (Nonogram.isRandomPuzzle(game.puzzle.id))
             startRandom();
         else
             selectPuzzle(nextPuzzleInMode(currentMode));
-    };
+    }
+    button('nonoPicker').onclick = openGallery;
+    button('nonoRandomBtn').onclick = openRandomDialog;
+    button('nonoNext').onclick = goNext;
+    button('nonoFloatNext').onclick = goNext;
     button('nonoFill').onclick = () => { tool = 'fill'; render(); };
     button('nonoCross').onclick = () => { tool = 'cross'; render(); };
     button('nonoUndo').onclick = doUndo;
@@ -9373,26 +9971,9 @@ function nonogramGames() {
         modal(text().settings);
         renderSettings(content);
     };
-    button('nonoZoom').onclick = () => {
-        zoom = zoom > 1 ? 1 : 1.45;
-        board.classList.toggle('zoomed', zoom > 1);
-        if (zoom > 1)
-            board.style.setProperty('--zoom', String(zoom));
-        else
-            board.style.removeProperty('--zoom');
-        renderZoom();
-    };
-    button('nonoPause').onclick = () => {
-        tick();
-        modal(t.paused, true);
-        paragraph(t.time + '  ' + timer.textContent);
-        action(t.resume, closeModal);
-    };
     function render() {
         const m = text();
         const loc = locale();
-        if (renderedPuzzleId !== game.puzzle.id)
-            buildBoardDom();
         const p = game.puzzle;
         const isColor = currentMode === 'color';
         const isRandom = Nonogram.isRandomPuzzle(p.id);
@@ -9400,22 +9981,22 @@ function nonogramGames() {
         const modeSolvedCount = modePuzzles.filter(item => solvedIds.has(item.id)).length;
         const puzzleIndex = modePuzzles.indexOf(p) + 1;
         const isSolved = game.won || solvedIds.has(p.id);
-        board.classList.toggle('won', game.won);
-        get('#nonoCornerSize').textContent = `${p.size}×${p.size}`;
-        get('#nonoCornerMode').textContent = isColor ? m.color : m.mono;
-        get('#nonoPicker span').textContent = `${m.gallery} · ${modeSolvedCount}/${modePuzzles.length}`;
-        get('#nonoPuzzleTitle').textContent = (isRandom || isSolved) ? p.names[loc] : `${m.mystery} #${puzzleIndex}`;
-        label('nonoBoard', isColor ? m.colorTitle : m.title);
-        label('nonoPause', t.pause);
+        const nextLabel = isRandom ? m.randomAnother : m.nextPuzzle;
+        const puzzleName = (isRandom || isSolved) ? p.names[loc] : `${m.mystery} #${puzzleIndex}`;
+        const filled = game.filledCount();
+        get('#nonoPicker span').textContent = `${puzzleName} · ${p.size}×${p.size}`;
+        button('nonoPicker').title = `${m.gallery} (${modeSolvedCount}/${modePuzzles.length})`;
+        get('#nonoCountText').textContent = `${filled} / ${game.totalColored}`;
+        get('#nonoCountLabel').textContent = m.progress;
+        canvas.setAttribute('aria-label', isColor ? m.colorTitle : m.title);
+        label('nonoUndo', m.undo);
+        label('nonoHint', m.hint);
+        label('nonoReset', m.reset);
         label('nonoOptions', m.settings);
-        button('nonoPause').disabled = !game.hasProgress() || game.won;
-        renderZoom();
-        showTime();
         get('.nono-message h2').textContent = game.won ? m.winTitle : (isColor ? m.color : m.mono) + ` · ${p.size}×${p.size}`;
         get('.nono-message p').textContent = game.won
             ? m.winDesc.replace('{name}', p.names[loc])
             : (isColor ? m.colorRule : m.monoRule);
-        const filled = game.filledCount();
         progress.max = Math.max(1, game.totalColored);
         progress.value = Math.min(game.totalColored, filled);
         get('.nono-progress span').textContent = m.progress;
@@ -9425,46 +10006,19 @@ function nonogramGames() {
         button('nonoFill').setAttribute('aria-pressed', String(tool === 'fill'));
         button('nonoCross').setAttribute('aria-pressed', String(tool === 'cross'));
         button('nonoFill').disabled = button('nonoCross').disabled = game.won;
-        get('#nonoUndo span').textContent = m.undo;
-        get('#nonoHint span').textContent = m.hint;
-        get('#nonoReset span').textContent = m.reset;
         button('nonoUndo').disabled = game.history.length === 0;
         button('nonoHint').disabled = game.won;
         button('nonoReset').disabled = !game.hasProgress();
-        get('#nonoGalleryBtn span').textContent = m.gallery;
         get('#nonoRandomBtn span').textContent = m.random;
-        get('#nonoNext span').textContent = isRandom ? m.randomAnother : m.nextPuzzle;
+        get('#nonoNext span').textContent = nextLabel;
+        // Floating win overlay
+        overlay.hidden = !game.won;
+        if (game.won) {
+            get('#nonoOutcome').textContent = m.winDesc.replace('{name}', p.names[loc]);
+            get('#nonoFloatNext span').textContent = nextLabel;
+        }
         renderPalette();
-        for (let r = 0; r < game.height; r++) {
-            const status = game.rowStatus(r);
-            const rowEl = rowClueEls[r];
-            rowEl.classList.toggle('done', status.complete);
-            const spans = rowEl.querySelectorAll('.nono-num');
-            if (game.rowClues[r].length > 0) {
-                status.flags.forEach((ok, idx) => spans[idx]?.classList.toggle('matched', ok));
-            }
-        }
-        for (let c = 0; c < game.width; c++) {
-            const status = game.colStatus(c);
-            const colEl = colClueEls[c];
-            colEl.classList.toggle('done', status.complete);
-            const spans = colEl.querySelectorAll('.nono-num');
-            if (game.colClues[c].length > 0) {
-                status.flags.forEach((ok, idx) => spans[idx]?.classList.toggle('matched', ok));
-            }
-        }
-        for (let i = 0; i < cellEls.length; i++) {
-            paintSingleCell(i);
-            const el = cellEls[i];
-            el.tabIndex = i === focus ? 0 : -1;
-            const r = Math.floor(i / game.width) + 1;
-            const c = (i % game.width) + 1;
-            const at = t.at.replace('{r}', String(r)).replace('{c}', String(c));
-            const v = game.cells[i];
-            const st = v === Nonogram.CROSS ? m.crossed : v > 0 ? m.filled : m.blank;
-            el.setAttribute('aria-label', `${at} · ${st}`);
-        }
-        updateHighlights();
+        drawCanvas();
     }
     function preview(mode) {
         const sample = document.createElement('div');
@@ -9520,16 +10074,13 @@ function nonogramGames() {
             game = slots[mode].game;
             activeColor = 1;
             tool = 'fill';
-            focus = 0;
+            focusRow = focusCol = 0;
             hoverRow = hoverCol = -1;
-            zoom = 1;
-            board.classList.remove('zoomed');
-            board.style.removeProperty('--zoom');
-            viewport.scrollTo(0, 0);
-            last = performance.now();
+            hintCell = -1;
             render();
+            requestAnimationFrame(drawCanvas);
         },
-        leave: () => { tick(); persist(mode); },
+        leave: () => { persist(mode); },
         help: () => {
             modal(t.help);
             const m = text();

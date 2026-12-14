@@ -8,8 +8,14 @@ body.cover #mineBoard,body.cover #mineCanvas { visibility:hidden }
 #mineWindow.dragging,#mineWindow.dragging * { cursor:grabbing !important }
 #mineCanvas {
   position:absolute; top:0; left:0; display:block;
-  pointer-events:none; z-index:2;
+  pointer-events:none; z-index:2; transition:filter .2s,opacity .2s;
 }
+#mines.no-anim #mineCanvas { transition:none }
+#mines.paused #mineCanvas { filter:blur(8px); opacity:.72 }
+#mines.paused #mineWindow { cursor:pointer }
+#mines.paused #minePause { background:var(--wash); color:var(--accent) }
+#mines.paused #minePause .clock-icon { display:none }
+#mines.paused #minePause .pause-icon { display:block }
 #mineBoard {
   width:100%; aspect-ratio:1; background:transparent; touch-action:pan-x pan-y;
   outline:none;
