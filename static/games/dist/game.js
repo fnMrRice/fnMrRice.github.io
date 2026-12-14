@@ -1154,6 +1154,10 @@ function isObject(x) {
 function validMasks(data) {
     return Array.isArray(data) && data.length === 81 && data.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1022 && n % 2 === 0);
 }
+const CELL_COLOR_COUNT = 6;
+function validColors(data) {
+    return Array.isArray(data) && data.length === 81 && data.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= CELL_COLOR_COUNT);
+}
 function validStep(data, clues, solution) {
     return isObject(data) && typeof data.selected === 'number' &&
         Number.isInteger(data.selected) && data.selected >= 0 && data.selected < 81 &&
@@ -1161,7 +1165,8 @@ function validStep(data, clues, solution) {
         data.values.every((n, i) => typeof n === 'number' && Number.isInteger(n) &&
             n >= 0 && n <= 9 && (!clues[i] || clues[i] === n)) &&
         validMasks(data.notes) && (data.excluded === undefined || (validMasks(data.excluded) &&
-        data.excluded.every((mask, i) => !(mask & (1 << solution[i])))));
+        data.excluded.every((mask, i) => !(mask & (1 << solution[i]))))) &&
+        (data.colors === undefined || validColors(data.colors));
 }
 class Session {
     entry;
@@ -1233,9 +1238,42 @@ class Session {
         return new Session(this.entry, this.seed);
     }
     remember() {
-        const { values, notes } = this.step;
-        this.history.push({ ...this.step, values: values.slice(), notes: notes.slice() });
+        const { values, notes, colors } = this.step;
+        this.history.push({
+            ...this.step,
+            values: values.slice(),
+            notes: notes.slice(),
+            ...(colors ? { colors: colors.slice() } : {})
+        });
         this.started = true;
+    }
+    colorAt(i) {
+        return this.step.colors?.[i] ?? 0;
+    }
+    hasColors() {
+        return !!this.step.colors?.some(Boolean);
+    }
+    setColor(color, i = this.step.selected) {
+        if (this.won || !Number.isInteger(color) || color < 0 || color > CELL_COLOR_COUNT)
+            return false;
+        const current = this.colorAt(i);
+        if (current === color)
+            return false;
+        this.remember();
+        const colors = this.step.colors ? this.step.colors.slice() : Array(81).fill(0);
+        colors[i] = color;
+        if (colors.some(Boolean))
+            this.step.colors = colors;
+        else
+            delete this.step.colors;
+        return true;
+    }
+    clearColors() {
+        if (this.won || !this.hasColors())
+            return false;
+        this.remember();
+        delete this.step.colors;
+        return true;
     }
     candidateMask(i) {
         return this.rules.candidateMask(this.step.values, i) & ~(this.step.excluded?.[i] ?? 0);
@@ -1390,10 +1428,14 @@ class SudokuRecords {
 }
 var Mines;
 (function (Mines) {
-    Mines.sizes = [10, 16, 20, 24, 32];
+    Mines.sizes = [10, 25, 50, 200, 500];
+    Mines.minSide = 5;
+    Mines.maxSide = 1000;
+    Mines.maxNoGuessSide = 32;
     Mines.levels = ['easy', 'medium', 'hard'];
     Mines.density = { easy: .12, medium: .16, hard: .20 };
-    Mines.mineCount = (side, level) => Math.round(side * side * Mines.density[level]);
+    Mines.isValidSide = (n) => typeof n === 'number' && Number.isInteger(n) && n >= Mines.minSide && n <= Mines.maxSide;
+    Mines.mineCount = (side, level) => Math.max(1, Math.min(side * side - 9, Math.round(side * side * Mines.density[level])));
     function createBoard(side, level) {
         const total = Mines.mineCount(side, level);
         const cells = Array.from({ length: side * side }, (_, i) => i);
@@ -1627,7 +1669,8 @@ var Mines;
         static restore(data) {
             if (!isObject(data) || (data.mode !== 'normal' && data.mode !== 'expert'))
                 return;
-            const side = Mines.sizes.find(n => n === (data.side === undefined ? 10 : data.side));
+            const rawSide = data.side === undefined ? 10 : data.side;
+            const side = Mines.isValidSide(rawSide) && rawSide <= Mines.maxNoGuessSide ? rawSide : undefined;
             const level = Mines.levels.find(l => l === (data.level === undefined ? 'medium' : data.level));
             if (!side || !level)
                 return;
@@ -1696,14 +1739,3152 @@ var Mines;
                 for (const j of this.layout)
                     this.flags.add(j);
         }
+        get cellCount() { return this.board.cells.length; }
+        get openCount() { return this.open.size; }
+        get flagCount() { return this.flags.size; }
+        isOpen(i) { return this.open.has(i); }
+        isFlag(i) { return this.flags.has(i); }
+        isMine(i) { return this.layout.has(i); }
     }
     Mines.Game = Game;
+    class LargeGame {
+        mode;
+        board;
+        cellCount;
+        mines;
+        clues;
+        opened;
+        flagged;
+        generated = false;
+        benchmark = 0;
+        openCount = 0;
+        flagCount = 0;
+        hit = -1;
+        guessed = false;
+        lastOpened = [];
+        constructor(mode, side, level = 'medium') {
+            this.mode = mode;
+            const total = Mines.mineCount(side, level);
+            this.board = { side, level, total };
+            this.cellCount = side * side;
+            this.mines = new Uint8Array(this.cellCount);
+            this.clues = new Uint8Array(this.cellCount);
+            this.opened = new Uint8Array(this.cellCount);
+            this.flagged = new Uint8Array(this.cellCount);
+        }
+        fresh() { return new LargeGame(this.mode, this.board.side, this.board.level); }
+        get won() { return this.openCount === this.cellCount - this.board.total; }
+        get over() { return this.hit >= 0 || this.won; }
+        isOpen(i) { return this.opened[i] === 1; }
+        isFlag(i) { return this.flagged[i] === 1; }
+        isMine(i) { return this.mines[i] === 1; }
+        clue(i) { return this.clues[i] ?? 0; }
+        generate(first) {
+            const { side, total } = this.board;
+            const fx = first % side, fy = Math.floor(first / side);
+            const n = this.cellCount;
+            let placed = 0;
+            // Fast rejection sampling avoids allocating a 1M-element pool array.
+            while (placed < total) {
+                const idx = Math.floor(Math.random() * n);
+                if (this.mines[idx])
+                    continue;
+                const x = idx % side, y = Math.floor(idx / side);
+                if (Math.abs(x - fx) <= 1 && Math.abs(y - fy) <= 1)
+                    continue;
+                this.mines[idx] = 1;
+                placed++;
+                const r0 = Math.max(0, y - 1), r1 = Math.min(side - 1, y + 1);
+                const c0 = Math.max(0, x - 1), c1 = Math.min(side - 1, x + 1);
+                for (let r = r0; r <= r1; r++) {
+                    const row = r * side;
+                    for (let c = c0; c <= c1; c++) {
+                        const j = row + c;
+                        if (j !== idx)
+                            this.clues[j] = this.clues[j] + 1;
+                    }
+                }
+            }
+            this.generated = true;
+        }
+        flag(i) {
+            if (this.over || i < 0 || i >= this.cellCount || this.opened[i])
+                return;
+            if (this.flagged[i]) {
+                this.flagged[i] = 0;
+                this.flagCount--;
+            }
+            else if (this.flagCount < this.board.total) {
+                this.flagged[i] = 1;
+                this.flagCount++;
+            }
+        }
+        reveal(i) {
+            if (this.over || i < 0 || i >= this.cellCount || this.flagged[i])
+                return;
+            const { side } = this.board;
+            const targets = [];
+            if (this.opened[i]) {
+                const x = i % side, y = Math.floor(i / side);
+                const r0 = Math.max(0, y - 1), r1 = Math.min(side - 1, y + 1);
+                const c0 = Math.max(0, x - 1), c1 = Math.min(side - 1, x + 1);
+                let flagsAround = 0;
+                for (let r = r0; r <= r1; r++) {
+                    const row = r * side;
+                    for (let c = c0; c <= c1; c++) {
+                        const j = row + c;
+                        if (j !== i && this.flagged[j])
+                            flagsAround++;
+                    }
+                }
+                if (flagsAround !== this.clues[i])
+                    return;
+                for (let r = r0; r <= r1; r++) {
+                    const row = r * side;
+                    for (let c = c0; c <= c1; c++) {
+                        const j = row + c;
+                        if (j !== i && !this.opened[j] && !this.flagged[j])
+                            targets.push(j);
+                    }
+                }
+            }
+            else {
+                targets.push(i);
+            }
+            if (!this.generated)
+                this.generate(i);
+            for (const j of targets) {
+                if (this.mines[j]) {
+                    this.hit = j;
+                    return;
+                }
+            }
+            const queue = [];
+            this.lastOpened = [];
+            for (const j of targets) {
+                if (!this.opened[j] && !this.flagged[j]) {
+                    this.opened[j] = 1;
+                    this.openCount++;
+                    if (this.lastOpened.length < 600)
+                        this.lastOpened.push(j);
+                    if (this.clues[j] === 0)
+                        queue.push(j);
+                }
+            }
+            for (let head = 0; head < queue.length; head++) {
+                const cur = queue[head];
+                const x = cur % side, y = Math.floor(cur / side);
+                const r0 = Math.max(0, y - 1), r1 = Math.min(side - 1, y + 1);
+                const c0 = Math.max(0, x - 1), c1 = Math.min(side - 1, x + 1);
+                for (let r = r0; r <= r1; r++) {
+                    const row = r * side;
+                    for (let c = c0; c <= c1; c++) {
+                        const j = row + c;
+                        if (!this.opened[j] && !this.flagged[j] && !this.mines[j]) {
+                            this.opened[j] = 1;
+                            this.openCount++;
+                            if (this.lastOpened.length < 600)
+                                this.lastOpened.push(j);
+                            if (this.clues[j] === 0)
+                                queue.push(j);
+                        }
+                    }
+                }
+            }
+            if (this.won) {
+                for (let j = 0; j < this.cellCount; j++) {
+                    if (this.mines[j] && !this.flagged[j]) {
+                        this.flagged[j] = 1;
+                        this.flagCount++;
+                    }
+                }
+            }
+        }
+    }
+    Mines.LargeGame = LargeGame;
+    function create(mode, side = 10, level = 'medium') {
+        return side > Mines.maxNoGuessSide ? new LargeGame(mode, side, level) : new Game(mode, side, level);
+    }
+    Mines.create = create;
 })(Mines || (Mines = {}));
+var Hexcells;
+(function (Hexcells) {
+    // Flat-top hex clockwise neighbor directions
+    Hexcells.DIRS = [
+        { q: 1, r: 0 },
+        { q: 1, r: -1 },
+        { q: 0, r: -1 },
+        { q: -1, r: 0 },
+        { q: -1, r: 1 },
+        { q: 0, r: 1 },
+    ];
+    // Line clue ray directions
+    Hexcells.LINE_DIRS = [
+        { q: 0, r: 1 }, // 0: vertical down
+        { q: 1, r: 0 }, // 1: diagonal down-right
+        { q: -1, r: 1 }, // 2: diagonal down-left
+    ];
+    Hexcells.DIFFICULTIES = ['easy', 'medium', 'hard'];
+    function coordKey(q, r) {
+        return q + ',' + r;
+    }
+    Hexcells.coordKey = coordKey;
+    function hexDist(a, b) {
+        const dq = a.q - b.q;
+        const dr = a.r - b.r;
+        const ds = (-a.q - a.r) - (-b.q - b.r);
+        return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(ds));
+    }
+    Hexcells.hexDist = hexDist;
+    /** Flat-top axial to pixel center (unit radius R = 1). */
+    function axialToPixel(q, r, radius = 1) {
+        return {
+            x: radius * 1.5 * q,
+            y: radius * Math.sqrt(3) * (r + q / 2),
+        };
+    }
+    Hexcells.axialToPixel = axialToPixel;
+    function formatClue(count, kind) {
+        if (kind === 'contiguous')
+            return '{' + count + '}';
+        if (kind === 'separated')
+            return '-' + count + '-';
+        return String(count);
+    }
+    Hexcells.formatClue = formatClue;
+    /** Check whether a subset of 6-ring neighbor slots (0..5) forms a single contiguous arc. */
+    function isRingContiguous(slots) {
+        const n = slots.length;
+        if (n <= 1 || n === 6)
+            return true;
+        let mask = 0;
+        for (const s of slots)
+            mask |= 1 << s;
+        let adjPairs = 0;
+        for (let i = 0; i < 6; i++) {
+            if ((mask & (1 << i)) && (mask & (1 << ((i + 1) % 6))))
+                adjPairs++;
+        }
+        return adjPairs === n - 1;
+    }
+    Hexcells.isRingContiguous = isRingContiguous;
+    /** Check whether selected step indices along a line are strictly consecutive without any gap/hole. */
+    function isLineContiguous(steps) {
+        if (steps.length <= 1)
+            return true;
+        for (let i = 1; i < steps.length; i++) {
+            if (steps[i] !== steps[i - 1] + 1)
+                return false;
+        }
+        return true;
+    }
+    Hexcells.isLineContiguous = isLineContiguous;
+    // Deterministic PRNG (Mulberry32 + FNV-1a string hash)
+    function hashSeed(seed) {
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < seed.length; i++) {
+            h ^= seed.charCodeAt(i);
+            h = Math.imul(h, 16777619) >>> 0;
+        }
+        return h || 0x9e3779b9;
+    }
+    function makeRng(seed) {
+        let a = hashSeed(seed);
+        return () => {
+            a = (a + 0x6d2b79f5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+    function randomSeed() {
+        const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+        let out = '';
+        for (let i = 0; i < 6; i++) {
+            out += chars[Math.floor(Math.random() * chars.length)];
+        }
+        return out;
+    }
+    Hexcells.randomSeed = randomSeed;
+    function normalizeSeed(raw) {
+        const cleaned = raw.trim().toUpperCase().replace(/[^0-9A-Z_-]/g, '').slice(0, 16);
+        return cleaned || randomSeed();
+    }
+    Hexcells.normalizeSeed = normalizeSeed;
+    function buildTopology(cells) {
+        const byCoord = new Map();
+        for (let i = 0; i < cells.length; i++) {
+            byCoord.set(coordKey(cells[i].q, cells[i].r), i);
+        }
+        const neighbors = cells.map(c => {
+            const list = [];
+            for (let slot = 0; slot < 6; slot++) {
+                const d = Hexcells.DIRS[slot];
+                const id = byCoord.get(coordKey(c.q + d.q, c.r + d.r));
+                if (id !== undefined)
+                    list.push({ id, slot });
+            }
+            return list;
+        });
+        const flowers = cells.map((c, idx) => {
+            const list = [];
+            for (let j = 0; j < cells.length; j++) {
+                if (j === idx)
+                    continue;
+                if (hexDist(c, cells[j]) <= 2)
+                    list.push(j);
+            }
+            return list;
+        });
+        return { neighbors, flowers, byCoord };
+    }
+    Hexcells.buildTopology = buildTopology;
+    function buildActiveConstraints(puzzle, topo, revealed) {
+        const out = [];
+        const { cells, lines } = puzzle;
+        for (const cell of cells) {
+            if (!revealed.has(cell.id))
+                continue;
+            if (!cell.isBlue && cell.neighborClue) {
+                const nbs = topo.neighbors[cell.id];
+                const unknown = [];
+                let knownBlue = 0;
+                const allCells = [];
+                const positions = [];
+                for (const nb of nbs) {
+                    allCells.push(nb.id);
+                    positions.push(nb.slot);
+                    if (revealed.has(nb.id)) {
+                        if (cells[nb.id].isBlue)
+                            knownBlue++;
+                    }
+                    else {
+                        unknown.push(nb.id);
+                    }
+                }
+                if (unknown.length > 0) {
+                    out.push({
+                        source: 'neighbor',
+                        sourceId: cell.id,
+                        kind: cell.neighborClue.kind,
+                        totalNeed: cell.neighborClue.count,
+                        allCells,
+                        positions,
+                        isRing: true,
+                        unknown,
+                        need: cell.neighborClue.count - knownBlue,
+                    });
+                }
+            }
+            else if (cell.isBlue && cell.flowerClue !== null) {
+                const fl = topo.flowers[cell.id];
+                const unknown = [];
+                let knownBlue = 0;
+                for (const id of fl) {
+                    if (revealed.has(id)) {
+                        if (cells[id].isBlue)
+                            knownBlue++;
+                    }
+                    else {
+                        unknown.push(id);
+                    }
+                }
+                if (unknown.length > 0) {
+                    out.push({
+                        source: 'flower',
+                        sourceId: cell.id,
+                        kind: 'plain',
+                        totalNeed: cell.flowerClue,
+                        allCells: fl,
+                        positions: [],
+                        isRing: false,
+                        unknown,
+                        need: cell.flowerClue - knownBlue,
+                    });
+                }
+            }
+        }
+        for (const line of lines) {
+            const unknown = [];
+            let knownBlue = 0;
+            for (const id of line.cells) {
+                if (revealed.has(id)) {
+                    if (cells[id].isBlue)
+                        knownBlue++;
+                }
+                else {
+                    unknown.push(id);
+                }
+            }
+            if (unknown.length > 0) {
+                out.push({
+                    source: 'line',
+                    sourceId: line.id,
+                    kind: line.kind,
+                    totalNeed: line.count,
+                    allCells: line.cells,
+                    positions: line.steps,
+                    isRing: false,
+                    unknown,
+                    need: line.count - knownBlue,
+                });
+            }
+        }
+        return out;
+    }
+    /** Check whether a full assignment of a constraint's cells satisfies its kind (plain / contiguous / separated). */
+    function constraintSatisfied(c, puzzle, revealed, assign) {
+        let blueCount = 0;
+        const bluePos = [];
+        for (let i = 0; i < c.allCells.length; i++) {
+            const id = c.allCells[i];
+            const val = revealed.has(id) ? puzzle.cells[id].isBlue : assign.get(id);
+            if (val) {
+                blueCount++;
+                if (c.kind !== 'plain')
+                    bluePos.push(c.positions[i]);
+            }
+        }
+        if (blueCount !== c.totalNeed)
+            return false;
+        if (c.kind === 'plain')
+            return true;
+        const contig = c.isRing ? isRingContiguous(bluePos) : isLineContiguous(bluePos);
+        return c.kind === 'contiguous' ? contig : !contig;
+    }
+    /** Single-constraint exact deduction. Returns all forced moves from this constraint alone. */
+    function deduceSingle(c, puzzle, revealed) {
+        const k = c.unknown.length;
+        if (k === 0)
+            return [];
+        if (c.need === 0) {
+            return c.unknown.map(id => ({ cellId: id, action: 'black' }));
+        }
+        if (c.need === k) {
+            return c.unknown.map(id => ({ cellId: id, action: 'blue' }));
+        }
+        if (c.kind === 'plain' || k > 12)
+            return [];
+        // Enumerate valid combinations of size c.need from k unknown cells
+        const alwaysBlue = new Uint8Array(k);
+        const alwaysBlack = new Uint8Array(k);
+        alwaysBlue.fill(1);
+        alwaysBlack.fill(1);
+        let solutions = 0;
+        const assign = new Map();
+        function dfs(idx, chosen) {
+            if (chosen > c.need || chosen + (k - idx) < c.need)
+                return;
+            if (idx === k) {
+                if (!constraintSatisfied(c, puzzle, revealed, assign))
+                    return;
+                solutions++;
+                for (let i = 0; i < k; i++) {
+                    if (assign.get(c.unknown[i]))
+                        alwaysBlack[i] = 0;
+                    else
+                        alwaysBlue[i] = 0;
+                }
+                return;
+            }
+            const id = c.unknown[idx];
+            assign.set(id, true);
+            dfs(idx + 1, chosen + 1);
+            assign.set(id, false);
+            dfs(idx + 1, chosen);
+        }
+        dfs(0, 0);
+        if (solutions === 0)
+            return [];
+        const forced = [];
+        for (let i = 0; i < k; i++) {
+            if (alwaysBlue[i])
+                forced.push({ cellId: c.unknown[i], action: 'blue' });
+            else if (alwaysBlack[i])
+                forced.push({ cellId: c.unknown[i], action: 'black' });
+        }
+        return forced;
+    }
+    function makeDeduction(cellId, action, c) {
+        return {
+            cellId,
+            action,
+            source: c.source,
+            sourceCells: c.source === 'line' ? [] : [c.sourceId],
+            sourceLines: c.source === 'line' ? [c.sourceId] : [],
+        };
+    }
+    /**
+     * Find one logically forced move from the current revealed state.
+     * Returns null if no logical deduction is available (or puzzle is already solved).
+     */
+    function findDeduction(puzzle, topo, revealed) {
+        const unknownAll = [];
+        let knownBlueTotal = 0;
+        for (const c of puzzle.cells) {
+            if (revealed.has(c.id)) {
+                if (c.isBlue)
+                    knownBlueTotal++;
+            }
+            else {
+                unknownAll.push(c.id);
+            }
+        }
+        if (unknownAll.length === 0)
+            return null;
+        const remainingBlue = puzzle.totalBlue - knownBlueTotal;
+        // 0. Global remaining blue check
+        if (remainingBlue === 0) {
+            return { cellId: unknownAll[0], action: 'black', source: 'remaining', sourceCells: [], sourceLines: [] };
+        }
+        if (remainingBlue === unknownAll.length) {
+            return { cellId: unknownAll[0], action: 'blue', source: 'remaining', sourceCells: [], sourceLines: [] };
+        }
+        const constraints = buildActiveConstraints(puzzle, topo, revealed);
+        // 1. Single-constraint deductions (prefer neighbor -> line -> flower for clearest player hints)
+        const order = { neighbor: 0, line: 1, flower: 2 };
+        constraints.sort((a, b) => order[a.source] - order[b.source] || a.unknown.length - b.unknown.length);
+        for (const c of constraints) {
+            const forced = deduceSingle(c, puzzle, revealed);
+            if (forced.length > 0) {
+                return makeDeduction(forced[0].cellId, forced[0].action, c);
+            }
+        }
+        // 2. Pairwise subset / overlap difference between any two constraints (fast, handles large flowers)
+        for (let i = 0; i < constraints.length; i++) {
+            const a = constraints[i];
+            const setA = new Set(a.unknown);
+            for (let j = i + 1; j < constraints.length; j++) {
+                const b = constraints[j];
+                let sharedCount = 0;
+                const onlyB = [];
+                for (const id of b.unknown) {
+                    if (setA.has(id))
+                        sharedCount++;
+                    else
+                        onlyB.push(id);
+                }
+                if (sharedCount === 0)
+                    continue;
+                const setB = new Set(b.unknown);
+                const onlyA = a.unknown.filter(id => !setB.has(id));
+                const minShared = Math.max(0, a.need - onlyA.length, b.need - onlyB.length);
+                const maxShared = Math.min(sharedCount, a.need, b.need);
+                const sourceCells = [];
+                const sourceLines = [];
+                for (const x of [a, b]) {
+                    if (x.source === 'line')
+                        sourceLines.push(x.sourceId);
+                    else
+                        sourceCells.push(x.sourceId);
+                }
+                if (onlyA.length > 0) {
+                    if (a.need - maxShared === onlyA.length) {
+                        return { cellId: onlyA[0], action: 'blue', source: 'coupled', sourceCells, sourceLines };
+                    }
+                    if (a.need - minShared === 0) {
+                        return { cellId: onlyA[0], action: 'black', source: 'coupled', sourceCells, sourceLines };
+                    }
+                }
+                if (onlyB.length > 0) {
+                    if (b.need - maxShared === onlyB.length) {
+                        return { cellId: onlyB[0], action: 'blue', source: 'coupled', sourceCells, sourceLines };
+                    }
+                    if (b.need - minShared === 0) {
+                        return { cellId: onlyB[0], action: 'black', source: 'coupled', sourceCells, sourceLines };
+                    }
+                }
+            }
+        }
+        // 3. Coupled component CSP backtracking (includes contiguity + remaining blue bounds)
+        const varToCons = new Map();
+        for (const c of constraints) {
+            for (const id of c.unknown) {
+                let list = varToCons.get(id);
+                if (!list) {
+                    list = [];
+                    varToCons.set(id, list);
+                }
+                list.push(c);
+            }
+        }
+        const visitedVars = new Set();
+        const MAX_NODES = 6000;
+        for (const startVar of varToCons.keys()) {
+            if (visitedVars.has(startVar))
+                continue;
+            // BFS connected component
+            const compVars = [];
+            const compConsSet = new Set();
+            const queue = [startVar];
+            visitedVars.add(startVar);
+            while (queue.length > 0) {
+                const v = queue.shift();
+                compVars.push(v);
+                for (const c of varToCons.get(v)) {
+                    if (!compConsSet.has(c)) {
+                        compConsSet.add(c);
+                        for (const u of c.unknown) {
+                            if (!visitedVars.has(u)) {
+                                visitedVars.add(u);
+                                queue.push(u);
+                            }
+                        }
+                    }
+                }
+            }
+            if (compVars.length > 18)
+                continue;
+            const compCons = [...compConsSet];
+            const outsideUnknown = unknownAll.length - compVars.length;
+            const minCompBlue = Math.max(0, remainingBlue - outsideUnknown);
+            const maxCompBlue = Math.min(compVars.length, remainingBlue);
+            // Order variables by highest constraint degree
+            compVars.sort((a, b) => (varToCons.get(b)?.length ?? 0) - (varToCons.get(a)?.length ?? 0));
+            const varIndex = new Map();
+            compVars.forEach((id, idx) => varIndex.set(id, idx));
+            // Precompute remaining counts per constraint as we assign
+            const conRemUnknown = compCons.map(c => c.unknown.length);
+            const conBlueSoFar = compCons.map(() => 0);
+            const varConsIdx = compVars.map(id => {
+                const list = [];
+                for (let ci = 0; ci < compCons.length; ci++) {
+                    if (compCons[ci].unknown.includes(id))
+                        list.push(ci);
+                }
+                return list;
+            });
+            const alwaysBlue = new Uint8Array(compVars.length);
+            const alwaysBlack = new Uint8Array(compVars.length);
+            alwaysBlue.fill(1);
+            alwaysBlack.fill(1);
+            const assign = new Map();
+            let nodes = 0;
+            let aborted = false;
+            let solutions = 0;
+            function search(idx, compBlues) {
+                if (aborted)
+                    return;
+                if (++nodes > MAX_NODES) {
+                    aborted = true;
+                    return;
+                }
+                if (compBlues > maxCompBlue || compBlues + (compVars.length - idx) < minCompBlue)
+                    return;
+                if (idx === compVars.length) {
+                    solutions++;
+                    for (let i = 0; i < compVars.length; i++) {
+                        if (assign.get(compVars[i]))
+                            alwaysBlack[i] = 0;
+                        else
+                            alwaysBlue[i] = 0;
+                    }
+                    return;
+                }
+                const id = compVars[idx];
+                const cList = varConsIdx[idx];
+                for (const val of [true, false]) {
+                    let ok = true;
+                    assign.set(id, val);
+                    for (const ci of cList) {
+                        conRemUnknown[ci]--;
+                        if (val)
+                            conBlueSoFar[ci]++;
+                        const c = compCons[ci];
+                        if (conBlueSoFar[ci] > c.need || conBlueSoFar[ci] + conRemUnknown[ci] < c.need) {
+                            ok = false;
+                        }
+                        else if (conRemUnknown[ci] === 0 && c.kind !== 'plain') {
+                            if (!constraintSatisfied(c, puzzle, revealed, assign))
+                                ok = false;
+                        }
+                    }
+                    if (ok)
+                        search(idx + 1, compBlues + (val ? 1 : 0));
+                    for (const ci of cList) {
+                        conRemUnknown[ci]++;
+                        if (val)
+                            conBlueSoFar[ci]--;
+                    }
+                    assign.delete(id);
+                    if (aborted)
+                        return;
+                }
+            }
+            search(0, 0);
+            if (!aborted && solutions > 0) {
+                const sourceCells = [];
+                const sourceLines = [];
+                for (const c of compCons) {
+                    if (c.source === 'line')
+                        sourceLines.push(c.sourceId);
+                    else
+                        sourceCells.push(c.sourceId);
+                }
+                for (let i = 0; i < compVars.length; i++) {
+                    if (alwaysBlue[i]) {
+                        return { cellId: compVars[i], action: 'blue', source: 'coupled', sourceCells, sourceLines };
+                    }
+                    if (alwaysBlack[i]) {
+                        return { cellId: compVars[i], action: 'black', source: 'coupled', sourceCells, sourceLines };
+                    }
+                }
+                // Also check if outside-component cells are forced by remainingBlue
+                if (outsideUnknown > 0) {
+                    // If every valid solution uses the exact same blue count in this component?
+                    // Handled implicitly if maxCompBlue === minCompBlue; check exact bounds:
+                    let minUsed = compVars.length;
+                    let maxUsed = 0;
+                    // Quick check: if all solutions had compBlues === remainingBlue, outside must be black.
+                    // We can only tell if we tracked min/max; let's skip unless simple.
+                    void minUsed;
+                    void maxUsed;
+                }
+            }
+        }
+        return null;
+    }
+    Hexcells.findDeduction = findDeduction;
+    /** Run logical solver to completion from initial state. Returns whether 100% solved without guessing. */
+    function solveLogical(puzzle, topo) {
+        const t = topo ?? buildTopology(puzzle.cells);
+        const revealed = new Set();
+        for (const c of puzzle.cells)
+            if (c.initial)
+                revealed.add(c.id);
+        let coupledSteps = 0;
+        while (revealed.size < puzzle.cells.length) {
+            const step = findDeduction(puzzle, t, revealed);
+            if (!step)
+                break;
+            if (step.source === 'coupled')
+                coupledSteps++;
+            revealed.add(step.cellId);
+        }
+        return {
+            solved: revealed.size === puzzle.cells.length,
+            revealedCount: revealed.size,
+            coupledSteps,
+        };
+    }
+    Hexcells.solveLogical = solveLogical;
+    // ---- Shape Templates & Puzzle Generator ----
+    function hexGrid(radius, filter) {
+        const out = [];
+        for (let q = -radius; q <= radius; q++) {
+            for (let r = -radius; r <= radius; r++) {
+                const s = -q - r;
+                if (Math.abs(s) > radius)
+                    continue;
+                if (!filter || filter(q, r, s))
+                    out.push({ q, r });
+            }
+        }
+        return out;
+    }
+    function pickShape(difficulty, rng) {
+        if (difficulty === 'easy') {
+            const variants = [
+                // Classic radius-2 full hexagon (19 cells)
+                () => hexGrid(2),
+                // Radius-2 with center hole + 6 wings (24 cells)
+                () => hexGrid(3, (q, r, s) => {
+                    const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
+                    if (d === 0)
+                        return false;
+                    if (d <= 2)
+                        return true;
+                    return q === 0 || r === 0 || s === 0;
+                }),
+                // Compact diamond (21 cells)
+                () => hexGrid(3, (q, r, s) => Math.abs(q) <= 2 && Math.abs(r) <= 2 && Math.abs(s) <= 3 && !(Math.abs(q) === 2 && Math.abs(r) === 2)),
+            ];
+            return variants[Math.floor(rng() * variants.length)]();
+        }
+        if (difficulty === 'medium') {
+            const variants = [
+                // Radius-3 full hexagon (37 cells)
+                () => hexGrid(3),
+                // Radius-3 ring with hollow center (30 cells)
+                () => hexGrid(3, (q, r, s) => Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) >= 2 || (q === 0 && r === 0)),
+                // Symmetric twin-petal / butterfly (33 cells)
+                () => hexGrid(3, (q, r, s) => !(q === 0 && Math.abs(r) >= 2) && !(Math.abs(s) === 3 && Math.abs(q) === 3)),
+                // 6-pointed star (37 cells)
+                () => hexGrid(4, (q, r, s) => {
+                    const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
+                    if (d <= 2)
+                        return true;
+                    return (Math.abs(q) <= 1 || Math.abs(r) <= 1 || Math.abs(s) <= 1) && d <= 3;
+                }),
+            ];
+            return variants[Math.floor(rng() * variants.length)]();
+        }
+        // Hard: larger intricate shapes (46–61 cells)
+        const variants = [
+            // Radius-4 full hexagon (61 cells) with symmetric cutouts -> ~49 cells
+            () => hexGrid(4, (q, r, s) => {
+                const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
+                if (d === 4 && (Math.abs(q) === 4 || Math.abs(r) === 4 || Math.abs(s) === 4))
+                    return false;
+                if (d === 2 && (q === 0 || r === 0 || s === 0))
+                    return false;
+                return true;
+            }),
+            // Radius-4 grand ring + core (49 cells)
+            () => hexGrid(4, (q, r, s) => {
+                const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
+                return d !== 2 || (q === 0 || r === 0);
+            }),
+            // Wide honeycomb (53 cells)
+            () => hexGrid(4, (q, r, s) => Math.abs(q) <= 3 && Math.abs(r) <= 3 && Math.abs(s) <= 4 && !(q === 0 && r === 0)),
+        ];
+        return variants[Math.floor(rng() * variants.length)]();
+    }
+    function extractCandidateLines(coords, topo) {
+        const out = [];
+        for (let dir = 0; dir <= 2; dir = (dir + 1)) {
+            const dv = Hexcells.LINE_DIRS[dir];
+            // Group cells by their line key
+            const groups = new Map();
+            for (let id = 0; id < coords.length; id++) {
+                const c = coords[id];
+                let lineKey;
+                let t;
+                if (dir === 0) {
+                    lineKey = c.q;
+                    t = c.r;
+                }
+                else if (dir === 1) {
+                    lineKey = c.r;
+                    t = c.q;
+                }
+                else {
+                    lineKey = -c.q - c.r;
+                    t = c.r;
+                }
+                let arr = groups.get(lineKey);
+                if (!arr) {
+                    arr = [];
+                    groups.set(lineKey, arr);
+                }
+                arr.push({ id, t });
+            }
+            for (const arr of groups.values()) {
+                if (arr.length < 3)
+                    continue;
+                arr.sort((a, b) => a.t - b.t);
+                const first = coords[arr[0].id];
+                const minT = arr[0].t;
+                const anchorQ = first.q - dv.q;
+                const anchorR = first.r - dv.r;
+                // Skip if anchor collides with an existing cell (shouldn't happen since minT is smallest)
+                if (topo.byCoord.has(coordKey(anchorQ, anchorR)))
+                    continue;
+                out.push({
+                    dir,
+                    q: anchorQ,
+                    r: anchorR,
+                    cells: arr.map(x => x.id),
+                    steps: arr.map(x => x.t - minT),
+                });
+            }
+        }
+        return out;
+    }
+    function shuffle(arr, rng) {
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1));
+            const tmp = arr[i];
+            arr[i] = arr[j];
+            arr[j] = tmp;
+        }
+        return arr;
+    }
+    /**
+     * Deterministically generate a 100% logically solvable (no-guess) Hexcells puzzle.
+     */
+    function generate(difficulty, rawSeed) {
+        const seed = normalizeSeed(rawSeed ?? randomSeed());
+        const rng = makeRng(difficulty + ':' + seed);
+        const coords = pickShape(difficulty, rng);
+        const topo = buildTopology(coords);
+        const n = coords.length;
+        // Assign blue cells (~44%–49% density)
+        const density = difficulty === 'easy' ? 0.44 : difficulty === 'medium' ? 0.47 : 0.49;
+        const targetBlue = Math.max(4, Math.min(n - 5, Math.round(n * density)));
+        const order = shuffle(Array.from({ length: n }, (_, i) => i), rng);
+        const isBlue = new Array(n).fill(false);
+        for (let i = 0; i < targetBlue; i++)
+            isBlue[order[i]] = true;
+        // Precompute true neighbor counts & contiguity
+        const nbCount = new Array(n).fill(0);
+        const nbSpecial = new Array(n).fill('plain');
+        for (let i = 0; i < n; i++) {
+            const slots = [];
+            for (const nb of topo.neighbors[i]) {
+                if (isBlue[nb.id])
+                    slots.push(nb.slot);
+            }
+            nbCount[i] = slots.length;
+            if (slots.length >= 2 && slots.length <= 5) {
+                nbSpecial[i] = isRingContiguous(slots) ? 'contiguous' : 'separated';
+            }
+        }
+        // Precompute true flower counts
+        const flCount = new Array(n).fill(0);
+        for (let i = 0; i < n; i++) {
+            let cnt = 0;
+            for (const id of topo.flowers[i])
+                if (isBlue[id])
+                    cnt++;
+            flCount[i] = cnt;
+        }
+        // Precompute candidate lines
+        const allCandLines = extractCandidateLines(coords, topo);
+        const candLineInfo = allCandLines.map((cl, idx) => {
+            const blueSteps = [];
+            for (let i = 0; i < cl.cells.length; i++) {
+                if (isBlue[cl.cells[i]])
+                    blueSteps.push(cl.steps[i]);
+            }
+            const count = blueSteps.length;
+            let special = 'plain';
+            if (count >= 2 && count < cl.cells.length) {
+                special = isLineContiguous(blueSteps) ? 'contiguous' : 'separated';
+            }
+            return { ...cl, idx, count, special };
+        });
+        // Mutable clue configuration that we refine until logically solvable
+        const showNbClue = new Array(n).fill(true);
+        const nbKind = new Array(n).fill('plain');
+        const showFlower = new Array(n).fill(false);
+        const initial = new Array(n).fill(false);
+        const activeLines = new Map();
+        // Style by difficulty
+        const useContigChance = difficulty === 'easy' ? 0.15 : difficulty === 'medium' ? 0.48 : 0.65;
+        const hideBlackChance = difficulty === 'easy' ? 0.0 : difficulty === 'medium' ? 0.08 : 0.18;
+        const flowerChance = difficulty === 'easy' ? 0.0 : difficulty === 'medium' ? 0.22 : 0.34;
+        for (let i = 0; i < n; i++) {
+            if (!isBlue[i]) {
+                if (nbSpecial[i] !== 'plain' && rng() < useContigChance) {
+                    nbKind[i] = nbSpecial[i];
+                }
+                if (nbCount[i] > 0 && rng() < hideBlackChance) {
+                    showNbClue[i] = false;
+                }
+            }
+            else {
+                if (rng() < flowerChance)
+                    showFlower[i] = true;
+            }
+        }
+        // Initial revealed black cells (prefer 0-count or low-count black cells spread around)
+        const blackIds = Array.from({ length: n }, (_, i) => i).filter(i => !isBlue[i]);
+        const zeroBlacks = shuffle(blackIds.filter(i => nbCount[i] === 0), rng);
+        const otherBlacks = shuffle(blackIds.filter(i => nbCount[i] > 0), rng);
+        const startCount = difficulty === 'easy' ? 3 : difficulty === 'medium' ? 3 : 4;
+        const pickedStarts = [...zeroBlacks, ...otherBlacks].slice(0, startCount);
+        for (const id of pickedStarts) {
+            initial[id] = true;
+            showNbClue[id] = true;
+        }
+        // Initial line clues (avoid overlapping anchors)
+        const usedAnchors = new Set();
+        const initialLineTarget = difficulty === 'easy' ? 3 : difficulty === 'medium' ? 5 : 7;
+        const shuffledLines = shuffle([...candLineInfo], rng);
+        for (const cl of shuffledLines) {
+            if (activeLines.size >= initialLineTarget)
+                break;
+            if (cl.count === 0)
+                continue;
+            const aKey = coordKey(cl.q, cl.r);
+            if (usedAnchors.has(aKey))
+                continue;
+            usedAnchors.add(aKey);
+            const kind = cl.special !== 'plain' && rng() < useContigChance ? cl.special : 'plain';
+            activeLines.set(cl.idx, kind);
+        }
+        function buildPuzzle() {
+            const cells = coords.map((c, id) => ({
+                id,
+                q: c.q,
+                r: c.r,
+                isBlue: isBlue[id],
+                neighborClue: !isBlue[id] && showNbClue[id]
+                    ? { count: nbCount[id], kind: nbKind[id] }
+                    : null,
+                flowerClue: isBlue[id] && showFlower[id] ? flCount[id] : null,
+                initial: initial[id],
+            }));
+            const lines = [];
+            let lineId = 0;
+            for (const [idx, kind] of activeLines.entries()) {
+                const cl = candLineInfo[idx];
+                lines.push({
+                    id: lineId++,
+                    dir: cl.dir,
+                    q: cl.q,
+                    r: cl.r,
+                    count: cl.count,
+                    kind,
+                    cells: cl.cells,
+                    steps: cl.steps,
+                });
+            }
+            return { difficulty, seed, cells, lines, totalBlue: targetBlue };
+        }
+        // Iteratively solve & patch any logical dead-end until 100% no-guess solvable
+        for (let iter = 0; iter < n + 20; iter++) {
+            const puzzle = buildPuzzle();
+            const revealed = new Set();
+            for (const c of puzzle.cells)
+                if (c.initial)
+                    revealed.add(c.id);
+            while (revealed.size < n) {
+                const step = findDeduction(puzzle, topo, revealed);
+                if (!step)
+                    break;
+                revealed.add(step.cellId);
+            }
+            if (revealed.size === n) {
+                return puzzle;
+            }
+            // Stuck! Patch the frontier with the least intrusive clue upgrade:
+            let patched = false;
+            // (a) Restore a hidden black clue on an already-revealed frontier black cell
+            for (const id of revealed) {
+                if (!isBlue[id] && !showNbClue[id]) {
+                    const hasHiddenNb = topo.neighbors[id].some(nb => !revealed.has(nb.id));
+                    if (hasHiddenNb) {
+                        showNbClue[id] = true;
+                        patched = true;
+                        break;
+                    }
+                }
+            }
+            if (patched)
+                continue;
+            // (b) Upgrade a frontier revealed black cell's clue to contiguous/separated
+            if (difficulty !== 'easy') {
+                for (const id of revealed) {
+                    if (!isBlue[id] && showNbClue[id] && nbKind[id] === 'plain' && nbSpecial[id] !== 'plain') {
+                        const hasHiddenNb = topo.neighbors[id].some(nb => !revealed.has(nb.id));
+                        if (hasHiddenNb) {
+                            nbKind[id] = nbSpecial[id];
+                            patched = true;
+                            break;
+                        }
+                    }
+                }
+                if (patched)
+                    continue;
+            }
+            // (c) Enable a flower clue on a revealed blue cell touching hidden cells
+            if (difficulty !== 'easy') {
+                for (const id of revealed) {
+                    if (isBlue[id] && !showFlower[id]) {
+                        const hasHiddenFl = topo.flowers[id].some(fid => !revealed.has(fid));
+                        if (hasHiddenFl) {
+                            showFlower[id] = true;
+                            patched = true;
+                            break;
+                        }
+                    }
+                }
+                if (patched)
+                    continue;
+            }
+            // (d) Add a new line clue intersecting remaining hidden cells
+            for (const cl of shuffledLines) {
+                if (activeLines.has(cl.idx))
+                    continue;
+                const aKey = coordKey(cl.q, cl.r);
+                if (usedAnchors.has(aKey))
+                    continue;
+                const hiddenOnLine = cl.cells.filter(id => !revealed.has(id)).length;
+                if (hiddenOnLine > 0 && hiddenOnLine <= 5) {
+                    usedAnchors.add(aKey);
+                    activeLines.set(cl.idx, cl.special !== 'plain' && difficulty !== 'easy' ? cl.special : 'plain');
+                    patched = true;
+                    break;
+                }
+            }
+            if (patched)
+                continue;
+            // (e) Reveal one unrevealed black cell (or blue cell if only blues remain) as an initial clue
+            const hiddenBlacks = Array.from({ length: n }, (_, i) => i).filter(i => !revealed.has(i) && !isBlue[i]);
+            if (hiddenBlacks.length > 0) {
+                const pick = hiddenBlacks[Math.floor(rng() * hiddenBlacks.length)];
+                initial[pick] = true;
+                showNbClue[pick] = true;
+            }
+            else {
+                const hiddenBlues = Array.from({ length: n }, (_, i) => i).filter(i => !revealed.has(i));
+                if (hiddenBlues.length > 0) {
+                    const pick = hiddenBlues[0];
+                    initial[pick] = true;
+                }
+            }
+        }
+        return buildPuzzle();
+    }
+    Hexcells.generate = generate;
+    // ---- Interactive Game Session ----
+    class Game {
+        puzzle;
+        topo;
+        revealed;
+        dimmedLines;
+        dimmedCells;
+        mistakes = 0;
+        hintsUsed = 0;
+        lastWrongCell = -1;
+        constructor(difficulty = 'easy', seed) {
+            this.puzzle = generate(difficulty, seed);
+            this.topo = buildTopology(this.puzzle.cells);
+            this.revealed = new Set();
+            this.dimmedLines = new Set();
+            this.dimmedCells = new Set();
+            for (const c of this.puzzle.cells) {
+                if (c.initial)
+                    this.revealed.add(c.id);
+            }
+        }
+        get remainingBlue() {
+            let found = 0;
+            for (const id of this.revealed) {
+                if (this.puzzle.cells[id].isBlue)
+                    found++;
+            }
+            return this.puzzle.totalBlue - found;
+        }
+        get remainingCells() {
+            return this.puzzle.cells.length - this.revealed.size;
+        }
+        get progressCount() {
+            let initialCount = 0;
+            for (const c of this.puzzle.cells)
+                if (c.initial)
+                    initialCount++;
+            return Math.max(0, this.revealed.size - initialCount);
+        }
+        get progressTotal() {
+            let initialCount = 0;
+            for (const c of this.puzzle.cells)
+                if (c.initial)
+                    initialCount++;
+            return Math.max(1, this.puzzle.cells.length - initialCount);
+        }
+        get won() {
+            return this.revealed.size === this.puzzle.cells.length;
+        }
+        get started() {
+            let initialCount = 0;
+            for (const c of this.puzzle.cells)
+                if (c.initial)
+                    initialCount++;
+            return this.revealed.size > initialCount || this.mistakes > 0;
+        }
+        stateOf(id) {
+            if (!this.revealed.has(id))
+                return 'hidden';
+            return this.puzzle.cells[id].isBlue ? 'blue' : 'black';
+        }
+        /**
+         * Player acts on a hidden cell: mark as 'blue' or clear as 'black'.
+         * Returns 'ok' | 'wrong' | 'noop'.
+         */
+        act(id, action) {
+            if (this.won)
+                return 'noop';
+            const cell = this.puzzle.cells[id];
+            if (!cell || this.revealed.has(id))
+                return 'noop';
+            const correct = action === 'blue' ? cell.isBlue : !cell.isBlue;
+            if (correct) {
+                this.revealed.add(id);
+                this.lastWrongCell = -1;
+                return 'ok';
+            }
+            this.mistakes++;
+            this.lastWrongCell = id;
+            return 'wrong';
+        }
+        /** Check whether a revealed black clue cell or blue flower cell has all its target cells revealed. */
+        isCellClueComplete(id) {
+            const cell = this.puzzle.cells[id];
+            if (!cell || !this.revealed.has(id))
+                return false;
+            if (!cell.isBlue && cell.neighborClue) {
+                return this.topo.neighbors[id].every(nb => this.revealed.has(nb.id));
+            }
+            if (cell.isBlue && cell.flowerClue !== null) {
+                return this.topo.flowers[id].every(fid => this.revealed.has(fid));
+            }
+            return false;
+        }
+        isLineComplete(lineId) {
+            const line = this.puzzle.lines[lineId];
+            if (!line)
+                return false;
+            return line.cells.every(id => this.revealed.has(id));
+        }
+        toggleDimLine(lineId) {
+            if (this.dimmedLines.has(lineId))
+                this.dimmedLines.delete(lineId);
+            else
+                this.dimmedLines.add(lineId);
+        }
+        toggleDimCell(cellId) {
+            if (!this.revealed.has(cellId))
+                return;
+            if (this.dimmedCells.has(cellId))
+                this.dimmedCells.delete(cellId);
+            else
+                this.dimmedCells.add(cellId);
+        }
+        hint() {
+            if (this.won)
+                return null;
+            const d = findDeduction(this.puzzle, this.topo, this.revealed);
+            if (d)
+                this.hintsUsed++;
+            return d;
+        }
+        reset() {
+            this.revealed.clear();
+            this.dimmedLines.clear();
+            this.dimmedCells.clear();
+            for (const c of this.puzzle.cells) {
+                if (c.initial)
+                    this.revealed.add(c.id);
+            }
+            this.mistakes = 0;
+            this.hintsUsed = 0;
+            this.lastWrongCell = -1;
+        }
+        toJSON() {
+            return {
+                v: 1,
+                difficulty: this.puzzle.difficulty,
+                seed: this.puzzle.seed,
+                revealed: [...this.revealed],
+                dimmedLines: [...this.dimmedLines],
+                dimmedCells: [...this.dimmedCells],
+                mistakes: this.mistakes,
+                hintsUsed: this.hintsUsed,
+            };
+        }
+        static restore(raw) {
+            if (!raw || typeof raw !== 'object')
+                return null;
+            const d = raw;
+            if (d.v !== 1)
+                return null;
+            if (d.difficulty !== 'easy' && d.difficulty !== 'medium' && d.difficulty !== 'hard')
+                return null;
+            if (typeof d.seed !== 'string' || !d.seed)
+                return null;
+            if (!Array.isArray(d.revealed))
+                return null;
+            const game = new Game(d.difficulty, d.seed);
+            const n = game.puzzle.cells.length;
+            for (const id of d.revealed) {
+                if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || id >= n)
+                    return null;
+                game.revealed.add(id);
+            }
+            if (Array.isArray(d.dimmedLines)) {
+                for (const id of d.dimmedLines) {
+                    if (typeof id === 'number' && Number.isInteger(id) && id >= 0 && id < game.puzzle.lines.length) {
+                        game.dimmedLines.add(id);
+                    }
+                }
+            }
+            if (Array.isArray(d.dimmedCells)) {
+                for (const id of d.dimmedCells) {
+                    if (typeof id === 'number' && Number.isInteger(id) && id >= 0 && id < n && game.revealed.has(id)) {
+                        game.dimmedCells.add(id);
+                    }
+                }
+            }
+            if (typeof d.mistakes === 'number' && Number.isInteger(d.mistakes) && d.mistakes >= 0) {
+                game.mistakes = d.mistakes;
+            }
+            if (typeof d.hintsUsed === 'number' && Number.isInteger(d.hintsUsed) && d.hintsUsed >= 0) {
+                game.hintsUsed = d.hintsUsed;
+            }
+            return game;
+        }
+    }
+    Hexcells.Game = Game;
+})(Hexcells || (Hexcells = {}));
+var Nonogram;
+(function (Nonogram) {
+    // Cell states: -1 = crossed (empty mark), 0 = blank, 1..K = color index
+    Nonogram.CROSS = -1;
+    Nonogram.EMPTY = 0;
+    function decodeGrid(puzzle) {
+        const map = new Map();
+        puzzle.palette.forEach((c, idx) => map.set(c.code, idx + 1));
+        const grid = [];
+        for (const row of puzzle.rows) {
+            for (const ch of row) {
+                if (ch === '.' || ch === ' ')
+                    grid.push(0);
+                else {
+                    const color = map.get(ch);
+                    if (color === undefined)
+                        throw new Error(`Unknown color code "${ch}" in puzzle ${puzzle.id}`);
+                    grid.push(color);
+                }
+            }
+        }
+        return grid;
+    }
+    Nonogram.decodeGrid = decodeGrid;
+    function computeLineClues(line) {
+        const clues = [];
+        let currentColor = 0;
+        let count = 0;
+        for (const cell of line) {
+            const color = cell > 0 ? cell : 0;
+            if (color > 0) {
+                if (color === currentColor) {
+                    count++;
+                }
+                else {
+                    if (count > 0)
+                        clues.push({ count, color: currentColor });
+                    currentColor = color;
+                    count = 1;
+                }
+            }
+            else if (count > 0) {
+                clues.push({ count, color: currentColor });
+                currentColor = 0;
+                count = 0;
+            }
+        }
+        if (count > 0)
+            clues.push({ count, color: currentColor });
+        return clues;
+    }
+    Nonogram.computeLineClues = computeLineClues;
+    function cluesEqual(a, b) {
+        if (a.length !== b.length)
+            return false;
+        for (let i = 0; i < a.length; i++) {
+            if (a[i].count !== b[i].count || a[i].color !== b[i].color)
+                return false;
+        }
+        return true;
+    }
+    Nonogram.cluesEqual = cluesEqual;
+    function computeAllClues(grid, width, height) {
+        const rowClues = [];
+        const colClues = [];
+        for (let r = 0; r < height; r++) {
+            const line = [];
+            for (let c = 0; c < width; c++)
+                line.push(grid[r * width + c]);
+            rowClues.push(computeLineClues(line));
+        }
+        for (let c = 0; c < width; c++) {
+            const line = [];
+            for (let r = 0; r < height; r++)
+                line.push(grid[r * width + c]);
+            colClues.push(computeLineClues(line));
+        }
+        return { rowClues, colClues };
+    }
+    Nonogram.computeAllClues = computeAllClues;
+    /**
+     * Determine which individual clues in a line are satisfied from left/right ends
+     * or when the whole line matches.
+     */
+    function matchLineClueFlags(line, clues) {
+        const current = computeLineClues(line);
+        if (cluesEqual(current, clues)) {
+            return { complete: true, flags: clues.map(() => true) };
+        }
+        const flags = clues.map(() => false);
+        if (clues.length === 0)
+            return { complete: false, flags };
+        // Prefix scan: mark clues confirmed from the start up to the first blank (0) cell
+        const n = line.length;
+        let clueIdx = 0;
+        let i = 0;
+        while (i < n && clueIdx < clues.length) {
+            while (i < n && line[i] === Nonogram.CROSS)
+                i++;
+            if (i >= n || line[i] === Nonogram.EMPTY)
+                break;
+            const color = line[i];
+            let run = 0;
+            while (i < n && line[i] === color) {
+                run++;
+                i++;
+            }
+            // A run is sealed on the right if at edge, followed by CROSS, or followed by a different color
+            const sealed = i >= n || line[i] === Nonogram.CROSS || (line[i] > 0 && line[i] !== color);
+            if (sealed && color === clues[clueIdx].color && run === clues[clueIdx].count) {
+                flags[clueIdx] = true;
+                clueIdx++;
+            }
+            else {
+                break;
+            }
+        }
+        // Suffix scan: mark clues confirmed from the end backwards
+        let rClueIdx = clues.length - 1;
+        let j = n - 1;
+        while (j >= 0 && rClueIdx >= clueIdx) {
+            while (j >= 0 && line[j] === Nonogram.CROSS)
+                j--;
+            if (j < 0 || line[j] === Nonogram.EMPTY)
+                break;
+            const color = line[j];
+            let run = 0;
+            while (j >= 0 && line[j] === color) {
+                run++;
+                j--;
+            }
+            const sealed = j < 0 || line[j] === Nonogram.CROSS || (line[j] > 0 && line[j] !== color);
+            if (sealed && color === clues[rClueIdx].color && run === clues[rClueIdx].count) {
+                flags[rClueIdx] = true;
+                rClueIdx--;
+            }
+            else {
+                break;
+            }
+        }
+        return { complete: false, flags };
+    }
+    Nonogram.matchLineClueFlags = matchLineClueFlags;
+    class Game {
+        puzzle;
+        width;
+        height;
+        solution;
+        rowClues;
+        colClues;
+        totalColored;
+        cells;
+        history;
+        mistakes;
+        won;
+        constructor(puzzle) {
+            this.puzzle = puzzle;
+            this.height = puzzle.rows.length;
+            this.width = puzzle.rows[0]?.length ?? puzzle.size;
+            this.solution = decodeGrid(puzzle);
+            const { rowClues, colClues } = computeAllClues(this.solution, this.width, this.height);
+            this.rowClues = rowClues;
+            this.colClues = colClues;
+            this.totalColored = this.solution.filter(v => v > 0).length;
+            this.cells = new Array(this.width * this.height).fill(Nonogram.EMPTY);
+            this.history = [];
+            this.mistakes = 0;
+            this.won = false;
+        }
+        index(r, c) {
+            return r * this.width + c;
+        }
+        rowValues(r) {
+            const start = r * this.width;
+            return this.cells.slice(start, start + this.width);
+        }
+        colValues(c) {
+            const out = [];
+            for (let r = 0; r < this.height; r++)
+                out.push(this.cells[r * this.width + c]);
+            return out;
+        }
+        rowStatus(r) {
+            return matchLineClueFlags(this.rowValues(r), this.rowClues[r]);
+        }
+        colStatus(c) {
+            return matchLineClueFlags(this.colValues(c), this.colClues[c]);
+        }
+        filledCount() {
+            let count = 0;
+            for (const v of this.cells)
+                if (v > 0)
+                    count++;
+            return count;
+        }
+        hasProgress() {
+            return this.cells.some(v => v !== Nonogram.EMPTY);
+        }
+        checkWin() {
+            for (let r = 0; r < this.height; r++) {
+                if (!cluesEqual(computeLineClues(this.rowValues(r)), this.rowClues[r]))
+                    return false;
+            }
+            for (let c = 0; c < this.width; c++) {
+                if (!cluesEqual(computeLineClues(this.colValues(c)), this.colClues[c]))
+                    return false;
+            }
+            return true;
+        }
+        /**
+         * Apply a batch of cell edits as one undoable step.
+         * Optionally auto-crosses remaining blank cells in newly completed rows/cols.
+         */
+        applyBatch(edits, autoCross) {
+            if (this.won || edits.length === 0)
+                return [];
+            const changes = [];
+            const touchedRows = new Set();
+            const touchedCols = new Set();
+            const maxColor = this.puzzle.palette.length;
+            for (const { index, value } of edits) {
+                if (index < 0 || index >= this.cells.length)
+                    continue;
+                if (value < Nonogram.CROSS || value > maxColor)
+                    continue;
+                const prev = this.cells[index];
+                if (prev === value)
+                    continue;
+                this.cells[index] = value;
+                changes.push({ index, prev, next: value });
+                touchedRows.add(Math.floor(index / this.width));
+                touchedCols.add(index % this.width);
+            }
+            if (changes.length === 0)
+                return [];
+            if (autoCross) {
+                for (const r of touchedRows) {
+                    if (this.rowStatus(r).complete) {
+                        for (let c = 0; c < this.width; c++) {
+                            const idx = this.index(r, c);
+                            if (this.cells[idx] === Nonogram.EMPTY) {
+                                this.cells[idx] = Nonogram.CROSS;
+                                changes.push({ index: idx, prev: Nonogram.EMPTY, next: Nonogram.CROSS });
+                            }
+                        }
+                    }
+                }
+                for (const c of touchedCols) {
+                    if (this.colStatus(c).complete) {
+                        for (let r = 0; r < this.height; r++) {
+                            const idx = this.index(r, c);
+                            if (this.cells[idx] === Nonogram.EMPTY) {
+                                this.cells[idx] = Nonogram.CROSS;
+                                changes.push({ index: idx, prev: Nonogram.EMPTY, next: Nonogram.CROSS });
+                            }
+                        }
+                    }
+                }
+            }
+            this.history.push(changes);
+            if (this.history.length > 300)
+                this.history.shift();
+            this.won = this.checkWin();
+            return changes;
+        }
+        setCell(index, value, autoCross) {
+            return this.applyBatch([{ index, value }], autoCross);
+        }
+        undo() {
+            const step = this.history.pop();
+            if (!step)
+                return false;
+            for (let i = step.length - 1; i >= 0; i--) {
+                const { index, prev } = step[i];
+                this.cells[index] = prev;
+            }
+            this.won = this.checkWin();
+            return true;
+        }
+        reset() {
+            this.cells.fill(Nonogram.EMPTY);
+            this.history = [];
+            this.mistakes = 0;
+            this.won = false;
+        }
+        /**
+         * Reveal a helpful cell: first fix any wrong cell, otherwise reveal an uncolored target cell,
+         * otherwise cross an empty non-target cell.
+         */
+        hint(autoCross) {
+            if (this.won)
+                return null;
+            // 1. Wrongly colored cell or wrongly crossed cell
+            for (let i = 0; i < this.cells.length; i++) {
+                const cur = this.cells[i];
+                const sol = this.solution[i];
+                if (cur > 0 && cur !== sol) {
+                    const next = sol > 0 ? sol : Nonogram.CROSS;
+                    this.applyBatch([{ index: i, value: next }], autoCross);
+                    return { index: i, value: next, fixed: true };
+                }
+                if (cur === Nonogram.CROSS && sol > 0) {
+                    this.applyBatch([{ index: i, value: sol }], autoCross);
+                    return { index: i, value: sol, fixed: true };
+                }
+            }
+            // 2. Unfilled colored cell (pick one from a row/col that is closest to completion)
+            let bestIdx = -1;
+            let bestScore = Infinity;
+            for (let i = 0; i < this.cells.length; i++) {
+                if (this.cells[i] === Nonogram.EMPTY && this.solution[i] > 0) {
+                    const r = Math.floor(i / this.width);
+                    const c = i % this.width;
+                    let remRow = 0;
+                    for (let cc = 0; cc < this.width; cc++) {
+                        const idx = this.index(r, cc);
+                        if (this.cells[idx] !== this.solution[idx] && this.solution[idx] > 0)
+                            remRow++;
+                    }
+                    let remCol = 0;
+                    for (let rr = 0; rr < this.height; rr++) {
+                        const idx = this.index(rr, c);
+                        if (this.cells[idx] !== this.solution[idx] && this.solution[idx] > 0)
+                            remCol++;
+                    }
+                    const score = Math.min(remRow, remCol);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestIdx = i;
+                    }
+                }
+            }
+            if (bestIdx >= 0) {
+                const val = this.solution[bestIdx];
+                this.applyBatch([{ index: bestIdx, value: val }], autoCross);
+                return { index: bestIdx, value: val, fixed: false };
+            }
+            return null;
+        }
+        toJSON() {
+            return {
+                puzzleId: this.puzzle.id,
+                cells: [...this.cells],
+                history: this.history.map(step => step.map(c => ({ ...c }))),
+                mistakes: this.mistakes,
+            };
+        }
+        static restore(raw, lookup) {
+            if (!raw || typeof raw !== 'object')
+                return null;
+            const data = raw;
+            if (typeof data.puzzleId !== 'string')
+                return null;
+            const puzzle = lookup(data.puzzleId);
+            if (!puzzle)
+                return null;
+            const game = new Game(puzzle);
+            const len = game.width * game.height;
+            const maxColor = puzzle.palette.length;
+            if (!Array.isArray(data.cells) || data.cells.length !== len)
+                return null;
+            for (let i = 0; i < len; i++) {
+                const v = data.cells[i];
+                if (typeof v !== 'number' || !Number.isInteger(v) || v < Nonogram.CROSS || v > maxColor)
+                    return null;
+                game.cells[i] = v;
+            }
+            if (Array.isArray(data.history)) {
+                const restoredHistory = [];
+                for (const step of data.history) {
+                    if (!Array.isArray(step))
+                        continue;
+                    const cleanStep = [];
+                    for (const ch of step) {
+                        if (ch && typeof ch === 'object' &&
+                            typeof ch.index === 'number' && Number.isInteger(ch.index) && ch.index >= 0 && ch.index < len &&
+                            typeof ch.prev === 'number' && Number.isInteger(ch.prev) && ch.prev >= Nonogram.CROSS && ch.prev <= maxColor &&
+                            typeof ch.next === 'number' && Number.isInteger(ch.next) && ch.next >= Nonogram.CROSS && ch.next <= maxColor) {
+                            cleanStep.push({ index: ch.index, prev: ch.prev, next: ch.next });
+                        }
+                    }
+                    if (cleanStep.length > 0)
+                        restoredHistory.push(cleanStep);
+                }
+                game.history = restoredHistory.slice(-300);
+            }
+            if (typeof data.mistakes === 'number' && Number.isInteger(data.mistakes) && data.mistakes >= 0) {
+                game.mistakes = data.mistakes;
+            }
+            game.won = game.checkWin();
+            return game;
+        }
+    }
+    Nonogram.Game = Game;
+    const RANDOM_PALETTE = [
+        { code: '1', hex: '#e5484d' }, // Red
+        { code: '2', hex: '#2b7de9' }, // Blue
+        { code: '3', hex: '#f5c418' }, // Yellow
+        { code: '4', hex: '#2da44e' }, // Green
+        { code: '5', hex: '#8e4ec6' }, // Purple
+    ];
+    const MONO_PALETTE = [{ code: '#', hex: '#2c3e50' }];
+    function mulberry32(seed) {
+        let a = seed >>> 0;
+        return () => {
+            a = (a + 0x6d2b79f5) >>> 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+    const DENSITY_TARGET = {
+        light: 0.44,
+        medium: 0.56,
+        dense: 0.68,
+    };
+    /**
+     * Fast single-line DP constraint propagator supporting both monochrome and multicolor clues.
+     * Returns a bitmask of possible states per cell: bit 0 = empty, bit c = color c (1..K).
+     */
+    function deduceLine(known, clues, numColors) {
+        const n = known.length;
+        const m = clues.length;
+        const allMask = (1 << (numColors + 1)) - 1;
+        const allowed = known.map(v => {
+            if (v === Nonogram.CROSS)
+                return 1;
+            if (v > 0)
+                return 1 << v;
+            return allMask;
+        });
+        // canEmpty[i]: cell i can be empty
+        // canColor[c][i]: cell i can be color c
+        // prefixEmpty[i]: number of cells in [0..i) that CANNOT be empty
+        const noEmptyPrefix = new Int32Array(n + 1);
+        for (let i = 0; i < n; i++)
+            noEmptyPrefix[i + 1] = noEmptyPrefix[i] + ((allowed[i] & 1) ? 0 : 1);
+        const canPlaceRun = (c, start, len) => {
+            const bit = 1 << c;
+            for (let i = start; i < start + len; i++) {
+                if ((allowed[i] & bit) === 0)
+                    return false;
+            }
+            return true;
+        };
+        // Forward DP: fwd[k][i] = true if first k clues can be placed within [0..i)
+        const fwd = Array.from({ length: m + 1 }, () => new Uint8Array(n + 1));
+        fwd[0][0] = 1;
+        for (let i = 1; i <= n; i++) {
+            if (noEmptyPrefix[i] === 0)
+                fwd[0][i] = 1;
+        }
+        for (let k = 1; k <= m; k++) {
+            const clue = clues[k - 1];
+            const prevSame = k > 1 && clues[k - 2].color === clue.color;
+            const gap = prevSame ? 1 : 0;
+            for (let end = clue.count; end <= n; end++) {
+                // Option 1: cell end-1 is empty
+                if ((allowed[end - 1] & 1) && fwd[k][end - 1]) {
+                    fwd[k][end] = 1;
+                    continue;
+                }
+                // Option 2: clue k-1 ends exactly at end-1 (occupying [start..end))
+                const start = end - clue.count;
+                if (start < gap)
+                    continue;
+                if (gap === 1 && (allowed[start - 1] & 1) === 0)
+                    continue;
+                if (fwd[k - 1][start - gap] && canPlaceRun(clue.color, start, clue.count)) {
+                    fwd[k][end] = 1;
+                }
+            }
+        }
+        if (!fwd[m][n])
+            return null;
+        // Backward DP: bwd[k][i] = true if clues [k..m) can be placed within [i..n)
+        const bwd = Array.from({ length: m + 1 }, () => new Uint8Array(n + 1));
+        bwd[m][n] = 1;
+        for (let i = n - 1; i >= 0; i--) {
+            if ((allowed[i] & 1) && bwd[m][i + 1])
+                bwd[m][i] = 1;
+        }
+        for (let k = m - 1; k >= 0; k--) {
+            const clue = clues[k];
+            const nextSame = k + 1 < m && clues[k + 1].color === clue.color;
+            const gap = nextSame ? 1 : 0;
+            for (let start = n - clue.count; start >= 0; start--) {
+                if ((allowed[start] & 1) && bwd[k][start + 1]) {
+                    bwd[k][start] = 1;
+                    continue;
+                }
+                const end = start + clue.count;
+                if (end + gap > n)
+                    continue;
+                if (gap === 1 && (allowed[end] & 1) === 0)
+                    continue;
+                if (bwd[k + 1][end + gap] && canPlaceRun(clue.color, start, clue.count)) {
+                    bwd[k][start] = 1;
+                }
+            }
+        }
+        // Collect valid state bitmasks across all valid placements
+        const out = new Array(n).fill(0);
+        // Empty cells: cell i can be empty if some k has fwd[k][i] && bwd[k][i+1]
+        for (let i = 0; i < n; i++) {
+            if ((allowed[i] & 1) === 0)
+                continue;
+            for (let k = 0; k <= m; k++) {
+                if (fwd[k][i] && bwd[k][i + 1]) {
+                    out[i] = out[i] | 1;
+                    break;
+                }
+            }
+        }
+        // Colored runs: clue k placed at [start..end)
+        for (let k = 0; k < m; k++) {
+            const clue = clues[k];
+            const prevSame = k > 0 && clues[k - 1].color === clue.color;
+            const nextSame = k + 1 < m && clues[k + 1].color === clue.color;
+            const preGap = prevSame ? 1 : 0;
+            const postGap = nextSame ? 1 : 0;
+            const bit = 1 << clue.color;
+            for (let start = preGap; start + clue.count + postGap <= n; start++) {
+                const end = start + clue.count;
+                if (preGap === 1 && (allowed[start - 1] & 1) === 0)
+                    continue;
+                if (postGap === 1 && (allowed[end] & 1) === 0)
+                    continue;
+                if (!fwd[k][start - preGap] || !bwd[k + 1][end + postGap])
+                    continue;
+                if (!canPlaceRun(clue.color, start, clue.count))
+                    continue;
+                for (let i = start; i < end; i++)
+                    out[i] = out[i] | bit;
+            }
+        }
+        return out;
+    }
+    /**
+     * Measure how many cells can be deduced purely by iterative row/column line propagation.
+     * Returns a ratio in [0, 1].
+     */
+    function lineSolvability(grid, width, height, numColors) {
+        const { rowClues, colClues } = computeAllClues(grid, width, height);
+        const board = new Array(width * height).fill(Nonogram.EMPTY);
+        let knownCount = 0;
+        let changed = true;
+        let passes = 0;
+        while (changed && passes < 40) {
+            changed = false;
+            passes++;
+            for (let r = 0; r < height; r++) {
+                const line = [];
+                for (let c = 0; c < width; c++)
+                    line.push(board[r * width + c]);
+                const masks = deduceLine(line, rowClues[r], numColors);
+                if (!masks)
+                    return 0;
+                for (let c = 0; c < width; c++) {
+                    const idx = r * width + c;
+                    if (board[idx] !== Nonogram.EMPTY)
+                        continue;
+                    const m = masks[c];
+                    if (m > 0 && (m & (m - 1)) === 0) {
+                        const bitPos = Math.round(Math.log2(m));
+                        board[idx] = bitPos === 0 ? Nonogram.CROSS : bitPos;
+                        knownCount++;
+                        changed = true;
+                    }
+                }
+            }
+            for (let c = 0; c < width; c++) {
+                const line = [];
+                for (let r = 0; r < height; r++)
+                    line.push(board[r * width + c]);
+                const masks = deduceLine(line, colClues[c], numColors);
+                if (!masks)
+                    return 0;
+                for (let r = 0; r < height; r++) {
+                    const idx = r * width + c;
+                    if (board[idx] !== Nonogram.EMPTY)
+                        continue;
+                    const m = masks[r];
+                    if (m > 0 && (m & (m - 1)) === 0) {
+                        const bitPos = Math.round(Math.log2(m));
+                        board[idx] = bitPos === 0 ? Nonogram.CROSS : bitPos;
+                        knownCount++;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return knownCount / (width * height);
+    }
+    Nonogram.lineSolvability = lineSolvability;
+    function generateCandidateGrid(size, colorCount, density, rand) {
+        const target = DENSITY_TARGET[density];
+        const grid = new Array(size * size).fill(0);
+        const symmetric = rand() < 0.35;
+        // 1. Seed initial blobs with slight spatial coherence
+        for (let r = 0; r < size; r++) {
+            const colLimit = symmetric ? Math.ceil(size / 2) : size;
+            for (let c = 0; c < colLimit; c++) {
+                const left = c > 0 ? grid[r * size + c - 1] : 0;
+                const up = r > 0 ? grid[(r - 1) * size + c] : 0;
+                const neighborBoost = (left > 0 ? 0.14 : -0.05) + (up > 0 ? 0.14 : -0.05);
+                const p = Math.min(0.88, Math.max(0.12, target + neighborBoost));
+                let val = 0;
+                if (rand() < p) {
+                    if (colorCount === 1) {
+                        val = 1;
+                    }
+                    else if (left > 0 && rand() < 0.55) {
+                        val = left;
+                    }
+                    else if (up > 0 && rand() < 0.55) {
+                        val = up;
+                    }
+                    else {
+                        val = 1 + Math.floor(rand() * colorCount);
+                    }
+                }
+                grid[r * size + c] = val;
+                if (symmetric)
+                    grid[r * size + (size - 1 - c)] = val;
+            }
+        }
+        // 2. Ensure no completely empty rows or columns
+        for (let r = 0; r < size; r++) {
+            let has = false;
+            for (let c = 0; c < size; c++)
+                if (grid[r * size + c] > 0) {
+                    has = true;
+                    break;
+                }
+            if (!has) {
+                const c = Math.floor(rand() * size);
+                grid[r * size + c] = 1 + Math.floor(rand() * colorCount);
+            }
+        }
+        for (let c = 0; c < size; c++) {
+            let has = false;
+            for (let r = 0; r < size; r++)
+                if (grid[r * size + c] > 0) {
+                    has = true;
+                    break;
+                }
+            if (!has) {
+                const r = Math.floor(rand() * size);
+                grid[r * size + c] = 1 + Math.floor(rand() * colorCount);
+            }
+        }
+        // 3. Ensure every requested color appears at least once
+        if (colorCount > 1) {
+            const counts = new Array(colorCount + 1).fill(0);
+            for (const v of grid)
+                counts[v]++;
+            for (let color = 1; color <= colorCount; color++) {
+                if (counts[color] === 0) {
+                    // Pick a filled cell (preferring most abundant color) to recolor
+                    const idx = Math.floor(rand() * grid.length);
+                    grid[idx] = color;
+                }
+            }
+        }
+        return grid;
+    }
+    function formatRandomId(spec) {
+        const d = spec.density[0]; // l | m | d
+        return `rand:${spec.mode}:${spec.size}:${spec.colorCount}:${d}:${spec.seed >>> 0}`;
+    }
+    Nonogram.formatRandomId = formatRandomId;
+    function parseRandomId(id) {
+        if (!id.startsWith('rand:'))
+            return null;
+        const parts = id.split(':');
+        if (parts.length !== 6)
+            return null;
+        const mode = parts[1];
+        const size = Number(parts[2]);
+        const colorCount = Number(parts[3]);
+        const dChar = parts[4];
+        const seed = Number(parts[5]);
+        if (mode !== 'mono' && mode !== 'color')
+            return null;
+        if (size !== 5 && size !== 10 && size !== 15)
+            return null;
+        if (!Number.isInteger(colorCount) || colorCount < 1 || colorCount > 5)
+            return null;
+        if (mode === 'mono' && colorCount !== 1)
+            return null;
+        if (mode === 'color' && colorCount < 2)
+            return null;
+        const density = dChar === 'l' ? 'light' : dChar === 'm' ? 'medium' : dChar === 'd' ? 'dense' : null;
+        if (!density)
+            return null;
+        if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
+            return null;
+        return { mode, size, colorCount, density, seed };
+    }
+    Nonogram.parseRandomId = parseRandomId;
+    function generateRandomPuzzle(options) {
+        const mode = options.mode;
+        const size = options.size;
+        const colorCount = mode === 'mono' ? 1 : Math.min(5, Math.max(2, options.colorCount ?? 3));
+        const density = options.density ?? 'medium';
+        const seed = (options.seed ?? Math.floor(Math.random() * 0xffffffff)) >>> 0;
+        const spec = { mode, size, colorCount, density, seed };
+        const rand = mulberry32(seed);
+        const attempts = size === 5 ? 24 : size === 10 ? 18 : 8;
+        let bestGrid = null;
+        let bestScore = -1;
+        for (let a = 0; a < attempts; a++) {
+            const candidate = generateCandidateGrid(size, colorCount, density, rand);
+            const score = lineSolvability(candidate, size, size, colorCount);
+            if (score > bestScore) {
+                bestScore = score;
+                bestGrid = candidate;
+            }
+            if (score >= 1)
+                break;
+        }
+        const palette = mode === 'mono' ? MONO_PALETTE : RANDOM_PALETTE.slice(0, colorCount);
+        const grid = bestGrid;
+        const rows = [];
+        for (let r = 0; r < size; r++) {
+            let line = '';
+            for (let c = 0; c < size; c++) {
+                const v = grid[r * size + c];
+                line += v === 0 ? '.' : palette[v - 1].code;
+            }
+            rows.push(line);
+        }
+        const tag = String(seed % 10000).padStart(4, '0');
+        return {
+            id: formatRandomId(spec),
+            mode,
+            size,
+            category: 'random',
+            names: {
+                'zh-CN': `随机图案 #${tag}`,
+                'zh-TW': `隨機圖案 #${tag}`,
+                en: `Random #${tag}`,
+                ja: `ランダム #${tag}`,
+            },
+            palette,
+            rows,
+        };
+    }
+    Nonogram.generateRandomPuzzle = generateRandomPuzzle;
+    function isRandomPuzzle(id) {
+        return id.startsWith('rand:');
+    }
+    Nonogram.isRandomPuzzle = isRandomPuzzle;
+})(Nonogram || (Nonogram = {}));
+var Nonogram;
+(function (Nonogram) {
+    const MONO = [{ code: '#', hex: '#2c3e50' }];
+    const C = {
+        R: { code: 'R', hex: '#e5484d' }, // Red
+        O: { code: 'O', hex: '#f76b15' }, // Orange
+        Y: { code: 'Y', hex: '#f5c418' }, // Yellow
+        G: { code: 'G', hex: '#2da44e' }, // Green
+        T: { code: 'T', hex: '#12a594' }, // Teal
+        B: { code: 'B', hex: '#2b7de9' }, // Blue
+        P: { code: 'P', hex: '#8e4ec6' }, // Purple
+        M: { code: 'M', hex: '#e93d82' }, // Magenta / Pink
+        N: { code: 'N', hex: '#8c5a3c' }, // Brown
+        K: { code: 'K', hex: '#272b33' }, // Charcoal / Black
+        S: { code: 'S', hex: '#7e8896' }, // Silver / Gray
+        W: { code: 'W', hex: '#d7e3ee' }, // Ice / Light Blue-White
+        C: { code: 'C', hex: '#f2b880' }, // Cream / Tan
+    };
+    Nonogram.PUZZLES = [
+        // =========================================================================
+        // MONOCHROME 5x5 (10 puzzles)
+        // =========================================================================
+        {
+            id: 'mono-5-heart',
+            mode: 'mono',
+            size: 5,
+            category: 'symbol',
+            names: { 'zh-CN': '爱心', 'zh-TW': '愛心', en: 'Heart', ja: 'ハート' },
+            palette: MONO,
+            rows: [
+                '.#.#.',
+                '#####',
+                '#####',
+                '.###.',
+                '..#..',
+            ],
+        },
+        {
+            id: 'mono-5-smile',
+            mode: 'mono',
+            size: 5,
+            category: 'symbol',
+            names: { 'zh-CN': '笑脸', 'zh-TW': '笑臉', en: 'Smile', ja: 'スマイル' },
+            palette: MONO,
+            rows: [
+                '.#.#.',
+                '.#.#.',
+                '.....',
+                '#...#',
+                '.###.',
+            ],
+        },
+        {
+            id: 'mono-5-note',
+            mode: 'mono',
+            size: 5,
+            category: 'symbol',
+            names: { 'zh-CN': '音符', 'zh-TW': '音符', en: 'Music Note', ja: '音符' },
+            palette: MONO,
+            rows: [
+                '..###',
+                '..#..',
+                '..#..',
+                '###..',
+                '###..',
+            ],
+        },
+        {
+            id: 'mono-5-house',
+            mode: 'mono',
+            size: 5,
+            category: 'object',
+            names: { 'zh-CN': '小屋', 'zh-TW': '小屋', en: 'House', ja: 'おうち' },
+            palette: MONO,
+            rows: [
+                '..#..',
+                '.###.',
+                '#####',
+                '.#.#.',
+                '.###.',
+            ],
+        },
+        {
+            id: 'mono-5-hourglass',
+            mode: 'mono',
+            size: 5,
+            category: 'object',
+            names: { 'zh-CN': '沙漏', 'zh-TW': '沙漏', en: 'Hourglass', ja: '砂時計' },
+            palette: MONO,
+            rows: [
+                '#####',
+                '.###.',
+                '..#..',
+                '.#.#.',
+                '#####',
+            ],
+        },
+        {
+            id: 'mono-5-anchor',
+            mode: 'mono',
+            size: 5,
+            category: 'object',
+            names: { 'zh-CN': '船锚', 'zh-TW': '船錨', en: 'Anchor', ja: 'いかり' },
+            palette: MONO,
+            rows: [
+                '..#..',
+                '.###.',
+                '..#..',
+                '#.#.#',
+                '.###.',
+            ],
+        },
+        {
+            id: 'mono-5-paw',
+            mode: 'mono',
+            size: 5,
+            category: 'animal',
+            names: { 'zh-CN': '猫爪', 'zh-TW': '貓爪', en: 'Paw', ja: '肉球' },
+            palette: MONO,
+            rows: [
+                '.#.#.',
+                '#...#',
+                '..#..',
+                '.###.',
+                '.#.#.',
+            ],
+        },
+        {
+            id: 'mono-5-cup',
+            mode: 'mono',
+            size: 5,
+            category: 'food',
+            names: { 'zh-CN': '茶杯', 'zh-TW': '茶杯', en: 'Teacup', ja: 'ティーカップ' },
+            palette: MONO,
+            rows: [
+                '####.',
+                '####.',
+                '#####',
+                '####.',
+                '.##..',
+            ],
+        },
+        {
+            id: 'mono-5-trophy',
+            mode: 'mono',
+            size: 5,
+            category: 'object',
+            names: { 'zh-CN': '奖杯', 'zh-TW': '獎盃', en: 'Trophy', ja: 'トロフィー' },
+            palette: MONO,
+            rows: [
+                '#####',
+                '#####',
+                '.###.',
+                '..#..',
+                '.###.',
+            ],
+        },
+        {
+            id: 'mono-5-gem',
+            mode: 'mono',
+            size: 5,
+            category: 'symbol',
+            names: { 'zh-CN': '钻石', 'zh-TW': '鑽石', en: 'Diamond', ja: 'ダイヤ' },
+            palette: MONO,
+            rows: [
+                '.###.',
+                '#####',
+                '#.###',
+                '.###.',
+                '..#..',
+            ],
+        },
+        // =========================================================================
+        // MONOCHROME 10x10 (12 puzzles)
+        // =========================================================================
+        {
+            id: 'mono-10-cat',
+            mode: 'mono',
+            size: 10,
+            category: 'animal',
+            names: { 'zh-CN': '小猫', 'zh-TW': '小貓', en: 'Cat', ja: 'ネコ' },
+            palette: MONO,
+            rows: [
+                '.#......#.',
+                '.##....##.',
+                '.########.',
+                '##########',
+                '##.#..#.##',
+                '##########',
+                '.###..###.',
+                '..######..',
+                '.########.',
+                '.##.##.##.',
+            ],
+        },
+        {
+            id: 'mono-10-dog',
+            mode: 'mono',
+            size: 10,
+            category: 'animal',
+            names: { 'zh-CN': '小狗', 'zh-TW': '小狗', en: 'Puppy', ja: '子犬' },
+            palette: MONO,
+            rows: [
+                '..##..##..',
+                '.########.',
+                '##.####.##',
+                '##.#..#.##',
+                '##.####.##',
+                '.###..###.',
+                '..######..',
+                '..##..##..',
+                '.###..###.',
+                '.##....##.',
+            ],
+        },
+        {
+            id: 'mono-10-penguin',
+            mode: 'mono',
+            size: 10,
+            category: 'animal',
+            names: { 'zh-CN': '企鹅', 'zh-TW': '企鵝', en: 'Penguin', ja: 'ペンギン' },
+            palette: MONO,
+            rows: [
+                '...####...',
+                '..######..',
+                '..#.##.#..',
+                '..######..',
+                '.##....##.',
+                '###....###',
+                '###....###',
+                '.##....##.',
+                '..######..',
+                '.###..###.',
+            ],
+        },
+        {
+            id: 'mono-10-sailboat',
+            mode: 'mono',
+            size: 10,
+            category: 'object',
+            names: { 'zh-CN': '帆船', 'zh-TW': '帆船', en: 'Sailboat', ja: 'ヨット' },
+            palette: MONO,
+            rows: [
+                '....#.....',
+                '....##....',
+                '...###....',
+                '..#####...',
+                '.######...',
+                '########..',
+                '....#.....',
+                '##########',
+                '.########.',
+                '..######..',
+            ],
+        },
+        {
+            id: 'mono-10-umbrella',
+            mode: 'mono',
+            size: 10,
+            category: 'object',
+            names: { 'zh-CN': '雨伞', 'zh-TW': '雨傘', en: 'Umbrella', ja: '傘' },
+            palette: MONO,
+            rows: [
+                '....##....',
+                '..######..',
+                '.########.',
+                '##########',
+                '##..##..##',
+                '....##....',
+                '....##....',
+                '....##....',
+                '..#.##....',
+                '...###....',
+            ],
+        },
+        {
+            id: 'mono-10-coffee',
+            mode: 'mono',
+            size: 10,
+            category: 'food',
+            names: { 'zh-CN': '咖啡杯', 'zh-TW': '咖啡杯', en: 'Coffee Cup', ja: 'コーヒー' },
+            palette: MONO,
+            rows: [
+                '..#..#....',
+                '...#..#...',
+                '..........',
+                '.#######..',
+                '.#########',
+                '.#######.#',
+                '.#########',
+                '.#######..',
+                '..#####...',
+                '.#######..',
+            ],
+        },
+        {
+            id: 'mono-10-crown',
+            mode: 'mono',
+            size: 10,
+            category: 'object',
+            names: { 'zh-CN': '皇冠', 'zh-TW': '皇冠', en: 'Crown', ja: '王冠' },
+            palette: MONO,
+            rows: [
+                '..........',
+                '#...##...#',
+                '##..##..##',
+                '###.##.###',
+                '##########',
+                '##########',
+                '.##.##.##.',
+                '.########.',
+                '.########.',
+                '..........',
+            ],
+        },
+        {
+            id: 'mono-10-alien',
+            mode: 'mono',
+            size: 10,
+            category: 'symbol',
+            names: { 'zh-CN': '外星人', 'zh-TW': '外星人', en: 'Space Invader', ja: 'インベーダー' },
+            palette: MONO,
+            rows: [
+                '..#....#..',
+                '...#..#...',
+                '..######..',
+                '.##.##.##.',
+                '##########',
+                '#.######.#',
+                '#.#....#.#',
+                '...##.##..',
+                '..#....#..',
+                '.#......#.',
+            ],
+        },
+        {
+            id: 'mono-10-butterfly',
+            mode: 'mono',
+            size: 10,
+            category: 'animal',
+            names: { 'zh-CN': '蝴蝶', 'zh-TW': '蝴蝶', en: 'Butterfly', ja: 'ちょうちょ' },
+            palette: MONO,
+            rows: [
+                '..#....#..',
+                '.###..###.',
+                '####..####',
+                '####..####',
+                '.########.',
+                '..######..',
+                '.########.',
+                '####..####',
+                '.###..###.',
+                '..#....#..',
+            ],
+        },
+        {
+            id: 'mono-10-mushroom',
+            mode: 'mono',
+            size: 10,
+            category: 'nature',
+            names: { 'zh-CN': '蘑菇', 'zh-TW': '蘑菇', en: 'Mushroom', ja: 'キノコ' },
+            palette: MONO,
+            rows: [
+                '..######..',
+                '.###..###.',
+                '###....###',
+                '#.######.#',
+                '##########',
+                '##########',
+                '...####...',
+                '...####...',
+                '...####...',
+                '..######..',
+            ],
+        },
+        {
+            id: 'mono-10-rocket',
+            mode: 'mono',
+            size: 10,
+            category: 'object',
+            names: { 'zh-CN': '火箭', 'zh-TW': '火箭', en: 'Rocket', ja: 'ロケット' },
+            palette: MONO,
+            rows: [
+                '....##....',
+                '...####...',
+                '..######..',
+                '..##..##..',
+                '..##..##..',
+                '..######..',
+                '.########.',
+                '###.##.###',
+                '#..####..#',
+                '...#..#...',
+            ],
+        },
+        {
+            id: 'mono-10-lantern',
+            mode: 'mono',
+            size: 10,
+            category: 'object',
+            names: { 'zh-CN': '灯笼', 'zh-TW': '燈籠', en: 'Lantern', ja: 'ちょうちん' },
+            palette: MONO,
+            rows: [
+                '....##....',
+                '..######..',
+                '.##.##.##.',
+                '##..##..##',
+                '##.####.##',
+                '##..##..##',
+                '.##.##.##.',
+                '..######..',
+                '....##....',
+                '...#..#...',
+            ],
+        },
+        // =========================================================================
+        // MONOCHROME 15x15 (8 puzzles)
+        // =========================================================================
+        {
+            id: 'mono-15-owl',
+            mode: 'mono',
+            size: 15,
+            category: 'animal',
+            names: { 'zh-CN': '猫头鹰', 'zh-TW': '貓頭鷹', en: 'Owl', ja: 'フクロウ' },
+            palette: MONO,
+            rows: [
+                '..##.......##..',
+                '..###.....###..',
+                '..###########..',
+                '.#############.',
+                '.##...###...##.',
+                '.##.#.###.#.##.',
+                '.##...###...##.',
+                '.######.######.',
+                '..####...####..',
+                '.###.#####.###.',
+                '.##.##.#.##.##.',
+                '.##..#####..##.',
+                '..###.....###..',
+                '....##...##....',
+                '...###...###...',
+            ],
+        },
+        {
+            id: 'mono-15-whale',
+            mode: 'mono',
+            size: 15,
+            category: 'animal',
+            names: { 'zh-CN': '鲸鱼', 'zh-TW': '鯨魚', en: 'Whale', ja: 'クジラ' },
+            palette: MONO,
+            rows: [
+                '....#...#......',
+                '...#..#..#.....',
+                '......#........',
+                '...............',
+                '....######.....',
+                '..##########...',
+                '.###########..#',
+                '###.########.##',
+                '############.##',
+                '##############.',
+                '.############..',
+                '..###...####...',
+                '...............',
+                '##.##.##.##.##.',
+                '.##.##.##.##.##',
+            ],
+        },
+        {
+            id: 'mono-15-castle',
+            mode: 'mono',
+            size: 15,
+            category: 'object',
+            names: { 'zh-CN': '城堡', 'zh-TW': '城堡', en: 'Castle', ja: 'お城' },
+            palette: MONO,
+            rows: [
+                '#.#...#.#...#.#',
+                '###...###...###',
+                '###..#####..###',
+                '###..#####..###',
+                '###############',
+                '###############',
+                '##.#########.##',
+                '##.#########.##',
+                '###############',
+                '#####.....#####',
+                '####.......####',
+                '####.......####',
+                '####.......####',
+                '####.......####',
+                '###############',
+            ],
+        },
+        {
+            id: 'mono-15-fuji',
+            mode: 'mono',
+            size: 15,
+            category: 'nature',
+            names: { 'zh-CN': '富士山', 'zh-TW': '富士山', en: 'Mt. Fuji', ja: '富士山' },
+            palette: MONO,
+            rows: [
+                '..........###..',
+                '.........#####.',
+                '.........#####.',
+                '..........###..',
+                '......###......',
+                '.....##.##.....',
+                '....#..#..#....',
+                '...###.#.###...',
+                '..###########..',
+                '.#############.',
+                '###############',
+                '...............',
+                '.####.....####.',
+                '....#######....',
+                '##.....###...##',
+            ],
+        },
+        {
+            id: 'mono-15-lighthouse',
+            mode: 'mono',
+            size: 15,
+            category: 'object',
+            names: { 'zh-CN': '灯塔', 'zh-TW': '燈塔', en: 'Lighthouse', ja: '灯台' },
+            palette: MONO,
+            rows: [
+                '.......#.......',
+                '......###......',
+                '#....#####....#',
+                '..#..#...#..#..',
+                '.....#####.....',
+                '.....#####.....',
+                '....##...##....',
+                '....#######....',
+                '....#######....',
+                '...###...###...',
+                '...#########...',
+                '...#########...',
+                '..###########..',
+                '.#############.',
+                '###############',
+            ],
+        },
+        {
+            id: 'mono-15-fox',
+            mode: 'mono',
+            size: 15,
+            category: 'animal',
+            names: { 'zh-CN': '小狐狸', 'zh-TW': '小狐狸', en: 'Fox', ja: 'キツネ' },
+            palette: MONO,
+            rows: [
+                '.##.........##.',
+                '.###.......###.',
+                '.####.....####.',
+                '.#############.',
+                '###############',
+                '###..#####..###',
+                '###.#.###.#.###',
+                '.#############.',
+                '..###.###.###..',
+                '...###...###...',
+                '....#######....',
+                '.....#####.....',
+                '......###......',
+                '.......#.......',
+                '...............',
+            ],
+        },
+        {
+            id: 'mono-15-piano',
+            mode: 'mono',
+            size: 15,
+            category: 'object',
+            names: { 'zh-CN': '钢琴键', 'zh-TW': '鋼琴鍵', en: 'Piano Keys', ja: 'ピアノ' },
+            palette: MONO,
+            rows: [
+                '###############',
+                '###############',
+                '#..##.##..##.##',
+                '#..##.##..##.##',
+                '#..##.##..##.##',
+                '#..##.##..##.##',
+                '#..##.##..##.##',
+                '#..##.##..##.##',
+                '#..##.##..##.##',
+                '#...#..#...#..#',
+                '#...#..#...#..#',
+                '#...#..#...#..#',
+                '#...#..#...#..#',
+                '#...#..#...#..#',
+                '###############',
+            ],
+        },
+        {
+            id: 'mono-15-tree',
+            mode: 'mono',
+            size: 15,
+            category: 'nature',
+            names: { 'zh-CN': '松树', 'zh-TW': '松樹', en: 'Pine Tree', ja: 'もみの木' },
+            palette: MONO,
+            rows: [
+                '.......#.......',
+                '......###......',
+                '.....#####.....',
+                '....#######....',
+                '.....#####.....',
+                '....#######....',
+                '...#########...',
+                '..###########..',
+                '....#######....',
+                '...#########...',
+                '..###########..',
+                '.#############.',
+                '......###......',
+                '......###......',
+                '....#######....',
+            ],
+        },
+        // =========================================================================
+        // MULTICOLOR 5x5 (8 puzzles)
+        // =========================================================================
+        {
+            id: 'color-5-strawberry',
+            mode: 'color',
+            size: 5,
+            category: 'food',
+            names: { 'zh-CN': '草莓', 'zh-TW': '草莓', en: 'Strawberry', ja: 'いちご' },
+            palette: [C.G, C.R, C.Y],
+            rows: [
+                '.GGG.',
+                'RRYRR',
+                'RYRRY',
+                '.RRR.',
+                '..R..',
+            ],
+        },
+        {
+            id: 'color-5-pokeball',
+            mode: 'color',
+            size: 5,
+            category: 'object',
+            names: { 'zh-CN': '精灵球', 'zh-TW': '精靈球', en: 'Capsule Ball', ja: 'モンスターボール' },
+            palette: [C.R, C.K, C.W],
+            rows: [
+                '.RRR.',
+                'RRRRR',
+                'KKWKK',
+                'WWWWW',
+                '.WWW.',
+            ],
+        },
+        {
+            id: 'color-5-duck',
+            mode: 'color',
+            size: 5,
+            category: 'animal',
+            names: { 'zh-CN': '小黄鸭', 'zh-TW': '小黃鴨', en: 'Rubber Duck', ja: 'アヒル' },
+            palette: [C.Y, C.O, C.K],
+            rows: [
+                '.YY..',
+                'YKYY.',
+                'OYYY.',
+                '.YYYY',
+                '..OO.',
+            ],
+        },
+        {
+            id: 'color-5-carrot',
+            mode: 'color',
+            size: 5,
+            category: 'food',
+            names: { 'zh-CN': '胡萝卜', 'zh-TW': '胡蘿蔔', en: 'Carrot', ja: 'にんじん' },
+            palette: [C.G, C.O],
+            rows: [
+                '...GG',
+                '..OOG',
+                '.OOO.',
+                'OOO..',
+                'OO...',
+            ],
+        },
+        {
+            id: 'color-5-cherry',
+            mode: 'color',
+            size: 5,
+            category: 'food',
+            names: { 'zh-CN': '樱桃', 'zh-TW': '櫻桃', en: 'Cherries', ja: 'さくらんぼ' },
+            palette: [C.G, C.R],
+            rows: [
+                '..GG.',
+                '.G..G',
+                '.G..G',
+                'RR.RR',
+                'RR.RR',
+            ],
+        },
+        {
+            id: 'color-5-cactus',
+            mode: 'color',
+            size: 5,
+            category: 'nature',
+            names: { 'zh-CN': '仙人掌', 'zh-TW': '仙人掌', en: 'Cactus', ja: 'サボテン' },
+            palette: [C.G, C.M, C.N],
+            rows: [
+                '..M..',
+                'G.G.G',
+                'GGGGG',
+                '..G..',
+                '.NNN.',
+            ],
+        },
+        {
+            id: 'color-5-rainbow-heart',
+            mode: 'color',
+            size: 5,
+            category: 'symbol',
+            names: { 'zh-CN': '彩虹心', 'zh-TW': '彩虹心', en: 'Rainbow Heart', ja: '虹ハート' },
+            palette: [C.R, C.Y, C.B, C.P],
+            rows: [
+                '.R.R.',
+                'RRRRR',
+                'YYYYY',
+                '.BBB.',
+                '..P..',
+            ],
+        },
+        {
+            id: 'color-5-gem',
+            mode: 'color',
+            size: 5,
+            category: 'symbol',
+            names: { 'zh-CN': '蓝宝石', 'zh-TW': '藍寶石', en: 'Sapphire', ja: 'サファイア' },
+            palette: [C.W, C.T, C.B],
+            rows: [
+                '.WTB.',
+                'WTTBB',
+                'TTBBB',
+                '.TBB.',
+                '..B..',
+            ],
+        },
+        // =========================================================================
+        // MULTICOLOR 10x10 (10 puzzles)
+        // =========================================================================
+        {
+            id: 'color-10-watermelon',
+            mode: 'color',
+            size: 10,
+            category: 'food',
+            names: { 'zh-CN': '西瓜', 'zh-TW': '西瓜', en: 'Watermelon', ja: 'スイカ' },
+            palette: [C.R, C.K, C.W, C.G],
+            rows: [
+                '..........',
+                '....RR....',
+                '...RRRR...',
+                '..RKRRKR..',
+                '.RRRRRRRR.',
+                'RRKRRRRKRR',
+                'RRRRKRRRRR',
+                'WWWWWWWWWW',
+                '.GGGGGGGG.',
+                '..GGGGGG..',
+            ],
+        },
+        {
+            id: 'color-10-burger',
+            mode: 'color',
+            size: 10,
+            category: 'food',
+            names: { 'zh-CN': '汉堡', 'zh-TW': '漢堡', en: 'Burger', ja: 'ハンバーガー' },
+            palette: [C.O, C.Y, C.G, C.R, C.N],
+            rows: [
+                '..OOOOOO..',
+                '.OOYOOYOO.',
+                'OOOOOOOOOO',
+                'GGGGGGGGGG',
+                'RRRRRRRRRR',
+                'YYYYYYYYYY',
+                'NNNNNNNNNN',
+                'OOOOOOOOOO',
+                '.OOOOOOOO.',
+                '..........',
+            ],
+        },
+        {
+            id: 'color-10-sunflower',
+            mode: 'color',
+            size: 10,
+            category: 'nature',
+            names: { 'zh-CN': '向日葵', 'zh-TW': '向日葵', en: 'Sunflower', ja: 'ひまわり' },
+            palette: [C.Y, C.N, C.G],
+            rows: [
+                '..YY..YY..',
+                '.YYYYYYYY.',
+                'YYNNNNNNYY',
+                'YNNNNNNNNY',
+                'YYNNNNNNYY',
+                '.YYYYYYYY.',
+                '..YYGGYY..',
+                '....GG.GG.',
+                '..GGGGGG..',
+                '....GG....',
+            ],
+        },
+        {
+            id: 'color-10-clownfish',
+            mode: 'color',
+            size: 10,
+            category: 'animal',
+            names: { 'zh-CN': '小丑鱼', 'zh-TW': '小丑魚', en: 'Clownfish', ja: 'カクレクマノミ' },
+            palette: [C.O, C.W, C.K],
+            rows: [
+                '..........',
+                '...OOO....',
+                '..OOWOO..O',
+                '.OKOWOOWOO',
+                'OOOWOOOWOO',
+                'OOOWOOOWOO',
+                '.OOOWOOWOO',
+                '..OOWOO..O',
+                '...OOO....',
+                '..........',
+            ],
+        },
+        {
+            id: 'color-10-mushroom',
+            mode: 'color',
+            size: 10,
+            category: 'nature',
+            names: { 'zh-CN': '红蘑菇', 'zh-TW': '紅蘑菇', en: 'Red Mushroom', ja: '赤キノコ' },
+            palette: [C.R, C.W, C.C, C.K],
+            rows: [
+                '..RRRRRR..',
+                '.RRWWRWRR.',
+                'RRWWWRRRRR',
+                'RRRWRRRWWR',
+                'RRRRRRWWWR',
+                '.KKKKKKKK.',
+                '..CKCCKC..',
+                '..CCCCCC..',
+                '..CCCCCC..',
+                '...CCCC...',
+            ],
+        },
+        {
+            id: 'color-10-balloon',
+            mode: 'color',
+            size: 10,
+            category: 'object',
+            names: { 'zh-CN': '热气球', 'zh-TW': '熱氣球', en: 'Hot Air Balloon', ja: '熱気球' },
+            palette: [C.R, C.Y, C.B, C.N],
+            rows: [
+                '..RRRRRR..',
+                '.RYYBBYYR.',
+                'RYYBBBBYYR',
+                'RYYBBBBYYR',
+                'RYYBBBBYYR',
+                '.RYYBBYYR.',
+                '..RRYYRR..',
+                '...N..N...',
+                '...NNNN...',
+                '...NNNN...',
+            ],
+        },
+        {
+            id: 'color-10-sushi',
+            mode: 'color',
+            size: 10,
+            category: 'food',
+            names: { 'zh-CN': '三文鱼寿司', 'zh-TW': '鮭魚壽司', en: 'Salmon Sushi', ja: 'サーモン寿司' },
+            palette: [C.O, C.W, C.K, C.G],
+            rows: [
+                '..........',
+                '..OOOOOO..',
+                '.OOWOOWOO.',
+                'OOOWOOWOOO',
+                'OOWOOWOOWO',
+                '.WWKKKKWW.',
+                '.WWKKKKWW.',
+                '.WWKKKKWW.',
+                'GGGGGGGGGG',
+                '..........',
+            ],
+        },
+        {
+            id: 'color-10-apple',
+            mode: 'color',
+            size: 10,
+            category: 'food',
+            names: { 'zh-CN': '红苹果', 'zh-TW': '紅蘋果', en: 'Red Apple', ja: 'リンゴ' },
+            palette: [C.N, C.G, C.R, C.W],
+            rows: [
+                '....N.GG..',
+                '....NGGG..',
+                '..RRNRRR..',
+                '.RRWRRRRR.',
+                'RRWRRRRRRR',
+                'RRRRRRRRRR',
+                'RRRRRRRRRR',
+                '.RRRRRRRR.',
+                '..RRRRRR..',
+                '...R..R...',
+            ],
+        },
+        {
+            id: 'color-10-rainbow',
+            mode: 'color',
+            size: 10,
+            category: 'nature',
+            names: { 'zh-CN': '彩虹云', 'zh-TW': '彩虹雲', en: 'Rainbow Cloud', ja: '虹と雲' },
+            palette: [C.R, C.Y, C.G, C.B, C.W],
+            rows: [
+                '..RRRRRR..',
+                '.RYYYYYYR.',
+                'RYGGGGGGYR',
+                'RYGBBBGBYR',
+                'RYGB..BGYR',
+                'RYGB..BGYR',
+                'WWGB..BGWW',
+                'WWWW..WWWW',
+                'WWWW..WWWW',
+                '.WW....WW.',
+            ],
+        },
+        {
+            id: 'color-10-penguin',
+            mode: 'color',
+            size: 10,
+            category: 'animal',
+            names: { 'zh-CN': '彩色企鹅', 'zh-TW': '彩色企鵝', en: 'Color Penguin', ja: 'ペンギン(彩)' },
+            palette: [C.K, C.W, C.O, C.B],
+            rows: [
+                '...KKKK...',
+                '..KKKKKK..',
+                '..KWKKWK..',
+                '..KKOOKK..',
+                '.KKBBBBKK.',
+                'KKKWWWWKKK',
+                'KKKWWWWKKK',
+                '.KKWWWWKK.',
+                '..KKKKKK..',
+                '..OO..OO..',
+            ],
+        },
+        // =========================================================================
+        // MULTICOLOR 15x15 (6 puzzles)
+        // =========================================================================
+        {
+            id: 'color-15-shiba',
+            mode: 'color',
+            size: 15,
+            category: 'animal',
+            names: { 'zh-CN': '柴犬', 'zh-TW': '柴犬', en: 'Shiba Inu', ja: '柴犬' },
+            palette: [C.O, C.C, C.K, C.M],
+            rows: [
+                '..OO.......OO..',
+                '.OOCO.....OCOO.',
+                '.OOCOO...OOCOO.',
+                '.OOOOOOOOOOOOO.',
+                'OOOOOOOOOOOOOOO',
+                'OOOOCCOOOCCOOOO',
+                'OOOKCOOOOCKOOOO',
+                'OOOCCCCCCCCCOOO',
+                '.OOCCCCKCCCCOO.',
+                '..OCCC.K.CCCO..',
+                '..OCCCCMCCCCO..',
+                '...OCCCCCCCO...',
+                '....OOOOOOO....',
+                '...OCCCCCCCO...',
+                '...OCCCCCCCO...',
+            ],
+        },
+        {
+            id: 'color-15-xmas',
+            mode: 'color',
+            size: 15,
+            category: 'nature',
+            names: { 'zh-CN': '圣诞树', 'zh-TW': '聖誕樹', en: 'Christmas Tree', ja: 'クリスマスツリー' },
+            palette: [C.Y, C.G, C.R, C.B, C.N],
+            rows: [
+                '.......Y.......',
+                '......YYY......',
+                '.......Y.......',
+                '......GGG......',
+                '.....GRGGG.....',
+                '....GGGGGGG....',
+                '.....GGGBG.....',
+                '....GGGGGGG....',
+                '...GGRGGGGGG...',
+                '..GGGGGGGYGGG..',
+                '....GGGGGGG....',
+                '...GGGBGGGRG...',
+                '..GGGGGGGGGGG..',
+                '......NNN......',
+                '.....NNNNN.....',
+            ],
+        },
+        {
+            id: 'color-15-rocket',
+            mode: 'color',
+            size: 15,
+            category: 'object',
+            names: { 'zh-CN': '火箭升空', 'zh-TW': '火箭升空', en: 'Rocket Launch', ja: 'ロケット発射' },
+            palette: [C.R, C.W, C.B, C.O, C.Y],
+            rows: [
+                '.......R.......',
+                '......RRR......',
+                '.....RRRRR.....',
+                '....WWWWWWW....',
+                '....WWBBBWW....',
+                '....WBBBBBWW...',
+                '....WWBBBWW....',
+                '....WWWWWWW....',
+                '...RWWWWWWWR...',
+                '..RRWWWWWWWRR..',
+                '.RRRWWWWWWWRRR.',
+                '.RR..RRRRR..RR.',
+                '.....OOYOO.....',
+                '......OYY......',
+                '.......Y.......',
+            ],
+        },
+        {
+            id: 'color-15-fuji-sunrise',
+            mode: 'color',
+            size: 15,
+            category: 'nature',
+            names: { 'zh-CN': '日出富士', 'zh-TW': '日出富士', en: 'Fuji Sunrise', ja: '赤富士と朝日' },
+            palette: [C.R, C.O, C.W, C.B, C.T],
+            rows: [
+                '..........RRR..',
+                '.........RRRRR.',
+                '.........RROOR.',
+                '..........RRR..',
+                '......WWW......',
+                '.....WWWWW.....',
+                '....WWBWBWW....',
+                '...BBBBBBBBB...',
+                '..BBBBBBBBBBB..',
+                '.BBBBBBBBBBBBB.',
+                'BBBBBBBBBBBBBBB',
+                'TTTTTTTTTTTTTTT',
+                'TTWWTTTTTTWWTTT',
+                'TTTTTTWWTTTTTTT',
+                'TTWWTTTTTTWWTTT',
+            ],
+        },
+        {
+            id: 'color-15-koi',
+            mode: 'color',
+            size: 15,
+            category: 'animal',
+            names: { 'zh-CN': '锦鲤', 'zh-TW': '錦鯉', en: 'Koi Fish', ja: '錦鯉' },
+            palette: [C.R, C.W, C.O, C.K, C.B],
+            rows: [
+                'BBBBBBBBBBBBBBB',
+                'BBBB..RRR..BBBB',
+                'BBB..RRRRR..BBB',
+                'BB..RRWKWWR..BB',
+                'BB..RWWWWWWR.BB',
+                'B..OOOWWWWOO..B',
+                'B..OOORRRROO..B',
+                'BB..WWWRRRWW.BB',
+                'BB...WWWWW...BB',
+                'BBB...RRR...BBB',
+                'BBBB..WWW..BBBB',
+                'BBB..WWRWW..BBB',
+                'BB..WW...WW..BB',
+                'BBBB.......BBBB',
+                'BBBBBBBBBBBBBBB',
+            ],
+        },
+        {
+            id: 'color-15-neon-butterfly',
+            mode: 'color',
+            size: 15,
+            category: 'animal',
+            names: { 'zh-CN': '霓虹蝶', 'zh-TW': '霓虹蝶', en: 'Neon Butterfly', ja: 'ネオン蝶' },
+            palette: [C.M, C.T, C.P, C.Y, C.K],
+            rows: [
+                '...M.......M...',
+                '..MMM.....MMM..',
+                '.MMYMM...MMYMM.',
+                'MMYYYMM.MMYYYMM',
+                'MMYTTMMKMMTTYMM',
+                '.MMTTMPKPMTTMM.',
+                '..MMMPPKPPMMM..',
+                '....PPPKPPP....',
+                '..PPTTPKPTTPP..',
+                '.PPTTMPKPMTTPP.',
+                'PPTTMMM.MMMTTPP',
+                '.PPPPM...MPPPP.',
+                '..PPM.....MPP..',
+                '...............',
+                '...............',
+            ],
+        },
+    ];
+    function findPuzzle(id) {
+        const builtIn = Nonogram.PUZZLES.find(p => p.id === id);
+        if (builtIn)
+            return builtIn;
+        const spec = Nonogram.parseRandomId(id);
+        return spec ? Nonogram.generateRandomPuzzle(spec) : undefined;
+    }
+    Nonogram.findPuzzle = findPuzzle;
+})(Nonogram || (Nonogram = {}));
 const locales = ['zh-CN', 'zh-TW', 'en', 'ja'];
 const languages = {
     'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語'
 };
-const themes = ['forest', 'coast', 'dusk', 'night'];
 function detectLanguage(preferences) {
     for (const value of preferences) {
         const parts = value.toLowerCase().split('-');
@@ -1718,10 +4899,15 @@ function detectLanguage(preferences) {
     return 'en';
 }
 const english = {
-    brand: 'Mountain Games', home: 'Home', title: 'Classic Sudoku', category: 'Logic puzzle',
+    brand: 'Logic Games', home: 'Home', title: 'Classic Sudoku', category: 'Logic puzzle',
     intro: 'Place the digits 1 to 9 so each appears just once in every row, column and box.', play: 'Play now', language: 'Language', auto: 'Browser default', theme: 'Theme',
-    forest: 'Pine Lake', coast: 'Azure Coast', dusk: 'Sunset', night: 'Moonlight',
-    help: 'How to play', soundOn: 'Turn sound on', soundOff: 'Mute sounds',
+    appearance: 'Appearance', modeAuto: 'System', modeLight: 'Light', modeDark: 'Dark', modeCustom: 'Custom',
+    defaultColor: 'Default color', lightDefault: 'Light palette', darkDefault: 'Dark palette', customColor: 'Custom',
+    customBg: 'Background', customSurface: 'Surface', customInk: 'Text', customAccent: 'Accent',
+    customSelected: 'Highlight', customGrid: 'Grid lines', resetColors: 'Reset',
+    sage: 'Sage', teal: 'Teal', ocean: 'Ocean', indigo: 'Indigo', rose: 'Rose', amber: 'Amber', slate: 'Slate',
+    help: 'How to play', settings: 'Settings', soundOn: 'Turn sound on', soundOff: 'Mute sounds',
+    vibration: 'Vibration', on: 'On', off: 'Off',
     difficulty: 'Difficulty', easy: 'Easy', medium: 'Medium', hard: 'Hard',
     records: 'Records', standings: 'Best times', clearWin: 'Clear', aidedWin: 'Assisted',
     recordSettings: 'Record settings', autoAssist: 'Count Auto notes as assistance',
@@ -1739,6 +4925,8 @@ const english = {
     autoNotes: 'Auto', autoHelp: 'Auto fills all empty cells with candidates allowed by the current grid. Undo restores your previous notes in one step.',
     reset: 'Reset', restart: 'Reset puzzle', resetHelp: 'Keep this puzzle and its seed. Clear all entries, notes, time and undo history?',
     undo: 'Undo', erase: 'Erase', notes: 'Notes', hint: 'Hint', newGame: 'New game',
+    cellColor: 'Cell color', clearCellColor: 'Clear cell color', clearAllColors: 'Clear all',
+    colorAmber: 'Yellow', colorBlue: 'Blue', colorPink: 'Pink', colorGreen: 'Green', colorPurple: 'Purple', colorOrange: 'Orange',
     pause: 'Pause', paused: 'Game paused', resume: 'Resume', close: 'Close', cancel: 'Cancel',
     start: 'Start game', confirm: 'Starting a new puzzle will replace your current progress.',
     rules: 'Fill every row, column and 3×3 box with the numbers 1–9 exactly once. Small numbers on the keypad show how many of each digit are left.',
@@ -1759,10 +4947,15 @@ const english = {
 const messages = {
     en: english,
     'zh-CN': {
-        brand: '山间游戏', home: '游戏大厅', title: '经典数独', category: '逻辑推理',
+        brand: '逻辑游戏', home: '游戏大厅', title: '经典数独', category: '逻辑推理',
         intro: '在九宫格中填入 1 至 9，让每行、每列和每宫的数字都不重复。', play: '开始游戏', language: '语言', auto: '跟随浏览器', theme: '主题',
-        forest: '松林湖畔', coast: '蔚蓝海岸', dusk: '落日余晖', night: '静谧月夜',
-        help: '玩法说明', soundOn: '开启音效', soundOff: '关闭音效',
+        appearance: '外观模式', modeAuto: '跟随系统', modeLight: '浅色', modeDark: '深色', modeCustom: '自定义',
+        defaultColor: '默认颜色', lightDefault: '浅色默认色', darkDefault: '深色默认色', customColor: '自定义',
+        customBg: '页面背景', customSurface: '面板表面', customInk: '文字颜色', customAccent: '强调色',
+        customSelected: '选中高亮', customGrid: '棋盘线条', resetColors: '恢复默认',
+        sage: '松绿', teal: '青碧', ocean: '海蓝', indigo: '靛紫', rose: '玫瑰', amber: '琥珀', slate: '石墨',
+        help: '玩法说明', settings: '设置', soundOn: '开启音效', soundOff: '关闭音效',
+        vibration: '震动模式', on: '已开启', off: '已关闭',
         difficulty: '难度', easy: '简单', medium: '中等', hard: '困难',
         records: '记录', standings: '通关记录', clearWin: 'Clear 通关', aidedWin: '辅助通关',
         recordSettings: '记录设置', autoAssist: '一键草稿计为辅助',
@@ -1780,6 +4973,8 @@ const messages = {
         autoNotes: '一键草稿', autoHelp: '一键草稿会按当前棋盘重新标出所有空格的候选数。撤回一次即可恢复原来的草稿。',
         reset: '重置', restart: '重置本题', resetHelp: '保留题目和种子，清空已填数字、草稿、计时和撤回记录。确定重置吗？',
         undo: '撤回', erase: '擦除', notes: '草稿', hint: '提示', newGame: '新游戏',
+        cellColor: '单元格填色', clearCellColor: '清除当前格颜色', clearAllColors: '清空颜色',
+        colorAmber: '黄色', colorBlue: '蓝色', colorPink: '粉色', colorGreen: '绿色', colorPurple: '紫色', colorOrange: '橙色',
         pause: '暂停', paused: '游戏已暂停', resume: '继续游戏', close: '关闭', cancel: '取消',
         start: '开始游戏', confirm: '开始新游戏将替换当前进度。',
         rules: '在每一行、每一列和每个 3×3 宫内填入 1–9，数字不能重复。数字键右下角的小数字表示还需填入的个数。',
@@ -1798,10 +4993,15 @@ const messages = {
         storage: '当前只能在本标签页保留进度。'
     },
     'zh-TW': {
-        brand: '山間遊戲', home: '遊戲大廳', title: '經典數獨', category: '邏輯推理',
+        brand: '邏輯遊戲', home: '遊戲大廳', title: '經典數獨', category: '邏輯推理',
         intro: '在九宮格中填入 1 至 9，讓每一橫列、直行和宮內的數字都不重複。', play: '開始遊戲', language: '語言', auto: '跟隨瀏覽器', theme: '主題',
-        forest: '松林湖畔', coast: '蔚藍海岸', dusk: '落日餘暉', night: '靜謐月夜',
-        help: '玩法說明', soundOn: '開啟音效', soundOff: '關閉音效',
+        appearance: '外觀模式', modeAuto: '跟隨系統', modeLight: '淺色', modeDark: '深色', modeCustom: '自訂',
+        defaultColor: '預設顏色', lightDefault: '淺色預設色', darkDefault: '深色預設色', customColor: '自訂',
+        customBg: '頁面背景', customSurface: '面板表面', customInk: '文字顏色', customAccent: '強調色',
+        customSelected: '選取高亮', customGrid: '棋盤線條', resetColors: '重設預設',
+        sage: '松綠', teal: '青碧', ocean: '海藍', indigo: '靛紫', rose: '玫瑰', amber: '琥珀', slate: '石墨',
+        help: '玩法說明', settings: '設定', soundOn: '開啟音效', soundOff: '關閉音效',
+        vibration: '震動模式', on: '已開啟', off: '已關閉',
         difficulty: '難度', easy: '簡單', medium: '中等', hard: '困難',
         records: '紀錄', standings: '通關紀錄', clearWin: 'Clear 通關', aidedWin: '輔助通關',
         recordSettings: '紀錄設定', autoAssist: '一鍵草稿計為輔助',
@@ -1819,6 +5019,8 @@ const messages = {
         autoNotes: '一鍵草稿', autoHelp: '一鍵草稿會依目前的盤面重新標出所有空格的候選數。按一次復原即可恢復原來的草稿。',
         reset: '重設', restart: '重設本題', resetHelp: '保留題目和種子，清除已填數字、草稿、計時和復原記錄。確定重設嗎？',
         undo: '復原', erase: '擦除', notes: '草稿', hint: '提示', newGame: '新遊戲',
+        cellColor: '儲存格填色', clearCellColor: '清除目前格顏色', clearAllColors: '清空顏色',
+        colorAmber: '黃色', colorBlue: '藍色', colorPink: '粉色', colorGreen: '綠色', colorPurple: '紫色', colorOrange: '橙色',
         pause: '暫停', paused: '遊戲已暫停', resume: '繼續遊戲', close: '關閉', cancel: '取消',
         start: '開始遊戲', confirm: '開始新遊戲將取代目前的進度。',
         rules: '在每一橫列、每一直行和每個 3×3 宮內填入 1–9，數字不能重複。數字鍵右下角的小數字表示尚需填入的個數。',
@@ -1837,10 +5039,15 @@ const messages = {
         storage: '目前只能在這個分頁保留進度。'
     },
     ja: {
-        brand: '山のゲーム', home: 'ホーム', title: '数独', category: '論理パズル',
+        brand: 'ロジックゲーム', home: 'ホーム', title: '数独', category: '論理パズル',
         intro: '各行、各列、各ブロックに 1 から 9 までの数字を一度ずつ入れましょう。', play: 'プレイする', language: '言語', auto: 'ブラウザに合わせる', theme: 'テーマ',
-        forest: '松林の湖', coast: '青い海岸', dusk: '夕暮れ', night: '月夜',
-        help: '遊び方', soundOn: '音をオン', soundOff: '音をオフ',
+        appearance: '外観モード', modeAuto: 'システム', modeLight: 'ライト', modeDark: 'ダーク', modeCustom: 'カスタム',
+        defaultColor: 'デフォルト色', lightDefault: 'ライトの配色', darkDefault: 'ダークの配色', customColor: 'カスタム',
+        customBg: '背景', customSurface: 'パネル', customInk: '文字', customAccent: 'アクセント',
+        customSelected: '選択ハイライト', customGrid: 'グリッド線', resetColors: 'リセット',
+        sage: 'セージ', teal: 'ティール', ocean: 'オーシャン', indigo: 'インディゴ', rose: 'ローズ', amber: 'アンバー', slate: 'スレート',
+        help: '遊び方', settings: '設定', soundOn: '音をオン', soundOff: '音をオフ',
+        vibration: 'バイブレーション', on: 'オン', off: 'オフ',
         difficulty: '難易度', easy: '初級', medium: '中級', hard: '上級',
         records: '記録', standings: 'クリア記録', clearWin: 'クリア', aidedWin: 'アシストあり',
         recordSettings: '記録設定', autoAssist: '自動メモをアシストに含める',
@@ -1858,6 +5065,8 @@ const messages = {
         autoNotes: '自動メモ', autoHelp: '自動メモは現在の盤面からすべての空きマスの候補を計算します。「戻す」を一度押せば以前のメモに戻ります。',
         reset: 'リセット', restart: '問題をリセット', resetHelp: '問題とシードを残し、入力した数字、メモ、時間、操作履歴を消去しますか？',
         undo: '戻す', erase: '消す', notes: 'メモ', hint: 'ヒント', newGame: '新しいゲーム',
+        cellColor: 'マスの色分け', clearCellColor: 'このマスの色を消す', clearAllColors: '全消去',
+        colorAmber: '黄', colorBlue: '青', colorPink: 'ピンク', colorGreen: '緑', colorPurple: '紫', colorOrange: 'オレンジ',
         pause: '一時停止', paused: '一時停止中', resume: '再開', close: '閉じる', cancel: 'キャンセル',
         start: '開始する', confirm: '新しいゲームを始めると、現在の進行状況は失われます。',
         rules: '各行、各列、各 3×3 ブロックに 1–9 を一度ずつ入れます。キーの右下の数字は残りの個数です。',
@@ -2040,7 +5249,7 @@ function hintFrame(h, stage, t, at) {
 }
 const mineText = {
     'zh-CN': {
-        title: '无猜扫雷', intro: '从数字推断雷的位置，翻开所有安全格。每一局都能靠推理通关。',
+        title: '经典扫雷', intro: '从数字推断雷的位置，翻开所有安全格。每一局都能靠推理通关。',
         normal: '普通', expert: '专家', dig: '翻开', flag: '插旗', flags: '剩余旗数', progress: '已翻开',
         mine: '地雷', closed: '未翻开', marked: '已插旗', wrong: '标错了',
         ready: '任选一格开始', playing: '寻找安全格', win: '成功排雷！', loss: '踩到雷了', guess: '猜格触雷',
@@ -2049,15 +5258,23 @@ const mineText = {
         result: '已翻开所有安全格。', exploded: '红色格子是踩到的雷，叉号表示插错的旗。',
         changed: '根据当时的数字和总雷数，这一格可能有雷。专家模式已将它变为雷。',
         sizes: ['小', '中', '大', '特大', '巨无霸'], size: '棋盘大小', setup: '棋盘与难度', zoom: '放大棋盘', fit: '显示全盘',
+        restart: '快速重开', customSize: '自定义大小（5–1000）',
+        largeNote: '超过 32×32 的超大棋盘采用极速随机布雷与画布渲染，最高支持 1000×1000。',
+        settings: '扫雷设置', modeTitle: '游戏模式', swapButtons: '交换左右键',
+        swapHelp: '默认左键翻开、右键插旗；开启后改为左键插旗、右键翻开。',
+        tapAction: '点击行为', tapHelp: '设置点击格子时的默认操作，可选择翻开或标记。',
+        animations: '动画效果', animHelp: '翻开、插旗、踩雷与通关时播放过渡动画。',
         rating: '棋盘指标', density: '雷密度', mines: '{n} 颗雷',
         benchmark: '3BV 是不用插旗和连开时，理论上翻开所有安全格的最少点击数。每片相连的空白区计 1 次，无法随空白区展开的数字格各计 1 次。首点后显示原始棋盘的数值。',
         scale: '简单、中等、困难的雷密度约为 12%、16%、20%。3BV 反映操作量，推理难度还取决于数字间的关系。',
-        rules: '数字表示相邻八格中的雷数。每局都能靠推理翻开全部安全格，无需猜测。点放大镜可放大棋盘，滑动查看其他区域。',
-        controls: '点击翻开，右键或切换到插旗来标记或撤旗。数字旁的旗数与数字相等时，点击数字可翻开其余邻格。方向键移动，回车操作，F 插旗。',
+        gameplayTitle: '玩法', controlsTitle: '按键操作',
+        rules: '首点安全。数字表示相邻八格中的雷数，每局都能靠推理翻开全部安全格，无需猜测。数字旁的旗数与数字相等时，点击数字可连开其余邻格。',
+        controls: '鼠标左键翻开、右键插旗（可在设置中修改点击行为或交换左右键）；按下后移出格子松开可取消操作。滚轮缩放棋盘，同时按住左右键可拖动棋盘；移动端支持双指捏合缩放。',
+        keyControls: 'WASD 或方向键移动棋盘视图/格子，E 放大、Q 缩小，回车操作，F 插旗，M 静音。',
         modes: '普通模式按原雷区判定。专家模式首点后，只要存在符合已知数字和总雷数的排法能让目标格有雷，翻开它就会触雷。插旗只是标记，连开也遵守同一规则。'
     },
     'zh-TW': {
-        title: '無猜踩地雷', intro: '從數字推斷地雷的位置，翻開所有安全格。每一局都能靠推理過關。',
+        title: '經典踩地雷', intro: '從數字推斷地雷的位置，翻開所有安全格。每一局都能靠推理過關。',
         normal: '普通', expert: '專家', dig: '翻開', flag: '插旗', flags: '剩餘旗數', progress: '已翻開',
         mine: '地雷', closed: '未翻開', marked: '已插旗', wrong: '標錯了',
         ready: '任選一格開始', playing: '尋找安全格', win: '成功排雷！', loss: '踩到地雷了', guess: '猜格觸雷',
@@ -2066,15 +5283,23 @@ const mineText = {
         result: '已翻開所有安全格。', exploded: '紅色格子是踩到的地雷，叉號代表插錯的旗。',
         changed: '根據當時的數字和地雷總數，這一格可能有雷。專家模式已將它變成地雷。',
         sizes: ['小', '中', '大', '特大', '巨無霸'], size: '棋盤大小', setup: '棋盤與難度', zoom: '放大棋盤', fit: '顯示全盤',
+        restart: '快速重開', customSize: '自訂大小（5–1000）',
+        largeNote: '超過 32×32 的超大棋盤採用極速隨機布雷與畫布渲染，最高支援 1000×1000。',
+        settings: '踩地雷設定', modeTitle: '遊戲模式', swapButtons: '交換左右鍵',
+        swapHelp: '預設左鍵翻開、右鍵插旗；開啟後改為左鍵插旗、右鍵翻開。',
+        tapAction: '點擊行為', tapHelp: '設定點擊格子時的預設操作，可選擇翻開或標記。',
+        animations: '動畫效果', animHelp: '翻開、插旗、踩雷與通關時播放過渡動畫。',
         rating: '棋盤指標', density: '地雷密度', mines: '{n} 顆地雷',
         benchmark: '3BV 是不用插旗和連開時，理論上翻開所有安全格的最少點擊數。每片相連的空白區計 1 次，無法隨空白區展開的數字格各計 1 次。首格翻開後顯示原始棋盤的數值。',
         scale: '簡單、中等、困難的地雷密度約為 12%、16%、20%。3BV 反映操作量，推理難度還取決於數字間的關係。',
-        rules: '數字代表相鄰八格中的地雷數。每局都能靠推理翻開全部安全格，無需猜測。點放大鏡可放大棋盤，滑動查看其他區域。',
-        controls: '點擊翻開，按右鍵或切換到插旗來標記或撤旗。數字旁的旗數與數字相等時，點擊數字可翻開其餘鄰格。方向鍵移動，Enter 操作，F 插旗。',
+        gameplayTitle: '玩法', controlsTitle: '按鍵操作',
+        rules: '首格安全。數字代表相鄰八格中的地雷數，每局都能靠推理翻開全部安全格，無需猜測。數字旁的旗數與數字相等時，點擊數字可連開其餘鄰格。',
+        controls: '滑鼠左鍵翻開、右鍵插旗（可在設定中修改點擊行為或交換左右鍵）；按下後移出格子放開可取消操作。滾輪縮放棋盤，同時按住左右鍵可拖動棋盤；行動裝置支援雙指捏合縮放。',
+        keyControls: 'WASD 或方向鍵移動棋盤視圖/格子，E 放大、Q 縮小，Enter 操作，F 插旗，M 靜音。',
         modes: '普通模式按原雷區判定。專家模式首格後，只要存在符合已知數字與地雷總數的排法能讓目標格有雷，翻開它就會觸雷。插旗只是標記，連開也遵守同一規則。'
     },
     en: {
-        title: 'Minesweeper', intro: 'Read the numbers and uncover every safe tile. Every board can be solved without guessing.',
+        title: 'Classic Minesweeper', intro: 'Read the numbers and uncover every safe tile. Every board can be solved without guessing.',
         normal: 'Normal', expert: 'Expert', dig: 'Reveal', flag: 'Flag', flags: 'Flags left', progress: 'Revealed',
         mine: 'Mine', closed: 'Covered', marked: 'Flagged', wrong: 'Wrong flag',
         ready: 'Start on any tile', playing: 'Find safe tiles', win: 'Board cleared!', loss: 'You hit a mine', guess: 'A guess hit a mine',
@@ -2083,11 +5308,19 @@ const mineText = {
         result: 'You uncovered every safe tile.', exploded: 'Red marks the mine you hit. Crosses show incorrect flags.',
         changed: 'The clues and mine total allowed a mine here, so Expert mode placed one on this tile.',
         sizes: ['Small', 'Medium', 'Large', 'XL', 'Giant'], size: 'Board size', setup: 'Board & difficulty', zoom: 'Zoom in', fit: 'Fit board',
+        restart: 'Quick restart', customSize: 'Custom size (5–1000)',
+        largeNote: 'Boards above 32×32 use fast random mine placement and canvas rendering, up to 1000×1000.',
+        settings: 'Minesweeper settings', modeTitle: 'Game mode', swapButtons: 'Swap mouse buttons',
+        swapHelp: 'Default: left-click reveals, right-click flags. When enabled, left-click flags and right-click reveals.',
+        tapAction: 'Click / tap action', tapHelp: 'Choose what clicking or tapping a tile does by default: reveal or flag.',
+        animations: 'Animations', animHelp: 'Play animations when revealing tiles, flagging, hitting a mine, or winning.',
         rating: 'Board stats', density: 'Mine density', mines: '{n} mines',
         benchmark: '3BV is the minimum number of clicks to clear a board without flags or chords. Count each connected opening once, then add each number no opening reveals. The value refers to the original layout and appears after the first move.',
         scale: 'Easy, Medium and Hard have about 12%, 16% and 20% mines. 3BV measures the work of clearing tiles. The reasoning needed depends on how clues interact.',
-        rules: 'Each number counts mines in the eight surrounding tiles. Every board can be solved without guessing. Use the magnifier to zoom in and scroll around the board.',
-        controls: 'Click to reveal. Right-click or use Flag to toggle a flag. Click a number with enough flags around it to reveal its remaining neighbors. Use arrows to move, Enter to act and F to flag.',
+        gameplayTitle: 'Gameplay', controlsTitle: 'Controls',
+        rules: 'Your first move is safe. Each number counts mines in the eight surrounding tiles, and every board can be solved without guessing. Click a number with enough flags around it to reveal its remaining neighbors.',
+        controls: 'Left-click to reveal, right-click to flag (customizable in Settings). Moving off a tile before releasing cancels the click. Scroll wheel zooms, hold left + right buttons to drag the board; pinch to zoom on touch screens.',
+        keyControls: 'WASD or arrow keys pan the board / move focus, E zooms in, Q zooms out, Enter acts, F flags, M mutes.',
         modes: 'Normal keeps the original layout. In Expert, after the first move, any tile that could contain a mine given the visible numbers and mine total will become one when you reveal it. Flags are only notes. The same rule applies to groups of tiles.'
     },
     ja: {
@@ -2100,195 +5333,672 @@ const mineText = {
         result: '安全なマスをすべて開きました。', exploded: '赤は踏んだ地雷、× は間違った旗です。',
         changed: '数字と地雷の総数からこのマスに地雷がある可能性が残っていたため、地雷に変わりました。',
         sizes: ['小', '中', '大', '特大', '超特大'], size: '盤面サイズ', setup: '盤面と難易度', zoom: '拡大する', fit: '全体を表示',
+        restart: 'すぐやり直す', customSize: 'カスタムサイズ（5–1000）',
+        largeNote: '32×32 を超える超大型盤面は高速ランダム配置とキャンバス描画を使用します（最大 1000×1000）。',
+        settings: 'マインスイーパー設定', modeTitle: 'ゲームモード', swapButtons: '左右ボタンを入れ替える',
+        swapHelp: '初期設定は左クリックで開き、右クリックで旗を立てます。オンにすると左で旗、右で開きます。',
+        tapAction: 'クリック・タップ操作', tapHelp: 'マスをクリックまたはタップしたときの初期動作を「開く」または「旗」から選びます。',
+        animations: 'アニメーション', animHelp: 'マスを開く・旗を立てる・地雷を踏む・クリア時にアニメーションを再生します。',
         rating: '盤面の指標', density: '地雷の密度', mines: '地雷 {n} 個',
         benchmark: '3BV は旗や一括開きを使わずに全ての安全なマスを開くための理論上の最少クリック数です。つながった空白の領域を 1 回ずつ数え、自動で開かない数字のマスを加算します。最初の一手の後に元の盤面の値を表示します。',
         scale: '初級・中級・上級の地雷密度は約 12%、16%、20% です。3BV は操作量の目安で、推理の難しさは数字の組み合わせによって変わります。',
-        rules: '数字は周囲 8 マスの地雷の数です。どの盤面も推理だけでクリアできます。虫眼鏡で拡大し、スクロールで移動できます。',
-        controls: 'クリックで開き、右クリックか旗ボタンで旗を付け外しします。周囲の旗の数が数字と一致したら、数字をクリックして残りの隣接マスを開けます。矢印キーで移動、Enter で操作、F で旗を切り替えます。',
+        gameplayTitle: '遊び方', controlsTitle: '操作方法',
+        rules: '最初のマスは安全です。数字は周囲 8 マスの地雷の数で、どの盤面も推理だけでクリアできます。周囲の旗の数が数字と一致したら、数字をクリックして残りの隣接マスを開けます。',
+        controls: '左クリックで開き、右クリックで旗を立てます（設定で変更可能）。押したまま別のマスへ動かして離すとキャンセルされます。ホイールで拡大・縮小、左右同時押しドラッグで盤面を移動、モバイルはピンチで拡大・縮小できます。',
+        keyControls: 'WASD または矢印キーで移動、E で拡大、Q で縮小、Enter で操作、F で旗、M で消音します。',
         modes: '通常モードでは地雷の位置は固定です。上級では最初の一手の後、数字と地雷の総数から地雷の可能性が残るマスを開くと地雷になります。旗はメモです。まとめて開く場合も同じルールです。'
     }
 };
-const landscapes = {
-    forest: ['#e0eee8', '#fff9e8', '#f7c477', '#e9f3e9', '#bed8ce', '#c4dacf', '#a1c4b9', '#72a79b', '#48877d', '#27665f', '#154e48'],
-    coast: ['#d1e9ff', '#fffbe9', '#ffd688', '#dcf6fa', '#94cde0', '#bfdbe8', '#92c4da', '#6da8ca', '#4382a8', '#285b88', '#174566'],
-    dusk: ['#efd8e4', '#ffe7ca', '#fff2ba', '#ffe4c8', '#dfa4a4', '#edbda9', '#d59390', '#b27682', '#905b72', '#6f4664', '#4f354f'],
-    night: ['#101e3d', '#556684', '#ffedbf', '#617697', '#243757', '#475e80', '#394e70', '#293e62', '#1d3150', '#142745', '#09182f']
+const hexcellsText = {
+    'zh-CN': {
+        title: '六角扫雷',
+        intro: '在六边形蜂巢中结合邻格、连续标记、花朵范围与整列线索，靠纯逻辑找出全部蓝色格。',
+        blue: '标蓝',
+        black: '清除',
+        remaining: '剩余蓝格',
+        mistakes: '失误',
+        progress: '已完成',
+        ready: '点击任意未翻开格开始推理',
+        playing: '找出所有蓝色格',
+        win: '完美通关！',
+        winWithMistakes: '通关完成！（失误 {n} 次）',
+        wrongMove: '判断有误，请重新核对周围线索',
+        setup: '难度与种子',
+        seed: '种子 Seed',
+        randomSeed: '随机',
+        zoom: '放大棋盘',
+        fit: '显示全盘',
+        settings: '六角扫雷设置',
+        tapAction: '点击行为',
+        tapHelp: '设置点击未翻开格时的默认操作，可选择标蓝或清除。',
+        swapButtons: '交换左右键',
+        swapHelp: '默认左键标蓝、右键清除；开启后改为左键清除、右键标蓝（接近经典扫雷手感）。',
+        autoDim: '自动淡化已完成线索',
+        autoDimHelp: '当某数字或整列线索范围内的所有格子都已揭晓时，自动淡化该线索。',
+        animations: '动画效果',
+        animHelp: '翻开、标蓝、失误提示与通关时播放过渡动画。',
+        hint: '提示',
+        reset: '重置本题',
+        hintNeighbor: '根据高亮黑色格的邻格线索，高亮目标格必然为{action}。',
+        hintFlower: '根据高亮蓝色格的 2 格花朵范围线索，目标格必然为{action}。',
+        hintLine: '根据高亮整列/斜线线索，目标格必然为{action}。',
+        hintRemaining: '结合顶部剩余蓝色格总数，目标格必然为{action}。',
+        hintCoupled: '结合多条高亮线索联合推理，目标格必然为{action}。',
+        actionBlue: '蓝色',
+        actionBlack: '黑色（清除）',
+        gameplayTitle: '规则与线索',
+        controlsTitle: '操作方式',
+        rules: '每个未翻开的橙色六边形要么是蓝色，要么是黑色。每局均可纯逻辑推理通关，无需猜测。',
+        clueTypes: '普通数字 n 表示蓝色数量；{n} 表示这 n 个蓝格彼此连续相邻（中间无黑格或空洞）；-n- 表示它们不连续。蓝色格上的数字表示周围 2 格“花朵”范围内的蓝格数；边缘箭头数字表示整条直线（跨越空洞）上的蓝格数。',
+        controls: '左键标蓝、右键清除（可在设置中修改点击行为或交换左右键）；按下后移出格子松开可取消。点击花朵数字或整列线索可高亮范围，右键线索可手动淡化标记。滚轮缩放，同时按住左右键拖动棋盘；移动端支持双指捏合缩放。',
+        keyControls: 'WASD 或方向键平移棋盘/切换焦点，E 放大、Q 缩小，H 提示，Enter 执行主操作，F 执行副操作，M 静音。',
+        summary: '{cells} 格 · {blue} 个蓝格 · {lines} 条直线线索',
+        board: '六角扫雷棋盘',
+        hiddenCell: '未翻开格',
+        blueCell: '蓝色格',
+        blackCell: '黑色格',
+        lineClue: '直线线索 {clue}',
+        flowerClue: '花朵线索 {n}',
+    },
+    'zh-TW': {
+        title: '六角踩地雷',
+        intro: '在六邊形蜂巢中結合鄰格、連續標記、花朵範圍與整列線索，靠純邏輯找出全部藍色格。',
+        blue: '標藍',
+        black: '清除',
+        remaining: '剩餘藍格',
+        mistakes: '失誤',
+        progress: '已完成',
+        ready: '點擊任意未翻開格開始推理',
+        playing: '找出所有藍色格',
+        win: '完美通關！',
+        winWithMistakes: '通關完成！（失誤 {n} 次）',
+        wrongMove: '判斷有誤，請重新核對周圍線索',
+        setup: '難度與種子',
+        seed: '種子 Seed',
+        randomSeed: '隨機',
+        zoom: '放大棋盤',
+        fit: '顯示全盤',
+        settings: '六角踩地雷設定',
+        tapAction: '點擊行為',
+        tapHelp: '設定點擊未翻開格時的預設操作，可選擇標藍或清除。',
+        swapButtons: '交換左右鍵',
+        swapHelp: '預設左鍵標藍、右鍵清除；開啟後改為左鍵清除、右鍵標藍（接近經典踩地雷手感）。',
+        autoDim: '自動淡化已完成線索',
+        autoDimHelp: '當某數字或整列線索範圍內的所有格子都已揭曉時，自動淡化該線索。',
+        animations: '動畫效果',
+        animHelp: '翻開、標藍、失誤提示與通關時播放過渡動畫。',
+        hint: '提示',
+        reset: '重置本題',
+        hintNeighbor: '根據高亮黑色格的鄰格線索，高亮目標格必然為{action}。',
+        hintFlower: '根據高亮藍色格的 2 格花朵範圍線索，目標格必然為{action}。',
+        hintLine: '根據高亮整列／斜線線索，目標格必然為{action}。',
+        hintRemaining: '結合頂部剩餘藍色格總數，目標格必然為{action}。',
+        hintCoupled: '結合多條高亮線索聯合推理，目標格必然為{action}。',
+        actionBlue: '藍色',
+        actionBlack: '黑色（清除）',
+        gameplayTitle: '規則與線索',
+        controlsTitle: '操作方式',
+        rules: '每個未翻開的橙色六邊形要麼是藍色，要麼是黑色。每局均可純邏輯推理通關，無需猜測。',
+        clueTypes: '普通數字 n 代表藍色數量；{n} 代表這 n 個藍格彼此連續相鄰（中間無黑格或空洞）；-n- 代表它們不連續。藍色格上的數字代表周圍 2 格「花朵」範圍內的藍格數；邊緣箭頭數字代表整條直線（跨越空洞）上的藍格數。',
+        controls: '左鍵標藍、右鍵清除（可在設定中修改點擊行為或交換左右鍵）；按下後移出格子放開可取消。點擊花朵數字或整列線索可高亮範圍，右鍵線索可手動淡化標記。滾輪縮放，同時按住左右鍵拖動棋盤；行動裝置支援雙指捏合縮放。',
+        keyControls: 'WASD 或方向鍵平移棋盤／切換焦點，E 放大、Q 縮小，H 提示，Enter 執行主操作，F 執行副操作，M 靜音。',
+        summary: '{cells} 格 · {blue} 個藍格 · {lines} 條直線線索',
+        board: '六角踩地雷棋盤',
+        hiddenCell: '未翻開格',
+        blueCell: '藍色格',
+        blackCell: '黑色格',
+        lineClue: '直線線索 {clue}',
+        flowerClue: '花朵線索 {n}',
+    },
+    en: {
+        title: 'Hexcells',
+        intro: 'Deduce every blue hexagon using neighbor counts, contiguity clues, flower areas and line totals. Pure logic, no guessing.',
+        blue: 'Blue',
+        black: 'Clear',
+        remaining: 'Blue left',
+        mistakes: 'Mistakes',
+        progress: 'Solved',
+        ready: 'Click any orange hex to start',
+        playing: 'Find all blue hexes',
+        win: 'Flawless clear!',
+        winWithMistakes: 'Puzzle cleared! ({n} mistakes)',
+        wrongMove: 'Incorrect move — double-check nearby clues',
+        setup: 'Difficulty & seed',
+        seed: 'Seed',
+        randomSeed: 'Shuffle',
+        zoom: 'Zoom in',
+        fit: 'Fit board',
+        settings: 'Hexcells settings',
+        tapAction: 'Click / tap action',
+        tapHelp: 'Choose what clicking or tapping an orange hex does by default: mark Blue or Clear.',
+        swapButtons: 'Swap mouse buttons',
+        swapHelp: 'Default: left-click marks Blue, right-click Clears. Enable to match classic Minesweeper (left Clears, right marks Blue).',
+        autoDim: 'Auto-dim completed clues',
+        autoDimHelp: 'Automatically fade a clue once every hex in its region or line has been revealed.',
+        animations: 'Animations',
+        animHelp: 'Play transitions when revealing hexes, making mistakes, or completing a board.',
+        hint: 'Hint',
+        reset: 'Reset',
+        hintNeighbor: 'From the highlighted black hex clue, the target hex must be {action}.',
+        hintFlower: 'From the highlighted blue flower (radius-2) clue, the target hex must be {action}.',
+        hintLine: 'From the highlighted line clue, the target hex must be {action}.',
+        hintRemaining: 'From the remaining blue count, the target hex must be {action}.',
+        hintCoupled: 'Combining the highlighted clues proves the target hex must be {action}.',
+        actionBlue: 'Blue',
+        actionBlack: 'Black (Clear)',
+        gameplayTitle: 'Rules & Clues',
+        controlsTitle: 'Controls',
+        rules: 'Each orange hexagon is either Blue or Black. Every puzzle is 100% solvable by pure deduction without guessing.',
+        clueTypes: 'A number n counts blue hexes; {n} means those n blue hexes are contiguous (no black hexes or gaps between them); -n- means they are not contiguous. Numbers on blue hexes count blue hexes within 2 steps ("flower"). Edge clues count blue hexes along the entire line across gaps.',
+        controls: 'Left-click marks Blue, right-click Clears (customizable in Settings). Moving off a hex before releasing cancels the click. Click a flower or line clue to highlight its region; right-click clues to dim them. Scroll wheel zooms, hold left + right buttons to drag; pinch to zoom on touch screens.',
+        keyControls: 'WASD or arrows pan / move focus, E zooms in, Q zooms out, H hint, Enter primary action, F alternate action, M mute.',
+        summary: '{cells} hexes · {blue} blue · {lines} line clues',
+        board: 'Hexcells board',
+        hiddenCell: 'Hidden hex',
+        blueCell: 'Blue hex',
+        blackCell: 'Black hex',
+        lineClue: 'Line clue {clue}',
+        flowerClue: 'Flower clue {n}',
+    },
+    ja: {
+        title: 'ヘックスセルズ',
+        intro: '六角形の盤面で隣接数・連続記号・花範囲・列ヒントを組み合わせて、推理だけで青いマスをすべて見つけよう。',
+        blue: '青にする',
+        black: '消す',
+        remaining: '残りの青',
+        mistakes: 'ミス',
+        progress: '進捗',
+        ready: 'オレンジのマスをクリックして開始',
+        playing: '青いマスをすべて探そう',
+        win: 'パーフェクトクリア！',
+        winWithMistakes: 'クリア！（ミス {n} 回）',
+        wrongMove: '間違いです。周囲のヒントを確認してください',
+        setup: '難易度とシード',
+        seed: 'シード値',
+        randomSeed: 'ランダム',
+        zoom: '拡大する',
+        fit: '全体を表示',
+        settings: 'ヘックスセルズ設定',
+        tapAction: 'クリック・タップ操作',
+        tapHelp: '未開放マスをクリック・タップしたときの初期動作を「青にする」または「消す」から選びます。',
+        swapButtons: '左右ボタンを入れ替える',
+        swapHelp: '初期設定は左クリックで青、右クリックで消します。オンにするとマインスイーパー風の操作になります。',
+        autoDim: '完了したヒントを自動で薄くする',
+        autoDimHelp: '範囲内や列上のマスがすべて開いたヒントを自動的に薄く表示します。',
+        animations: 'アニメーション',
+        animHelp: '開放・ミス・クリア時にアニメーションを再生します。',
+        hint: 'ヒント',
+        reset: 'リセット',
+        hintNeighbor: '強調された黒マスの隣接ヒントから、対象マスは必ず{action}です。',
+        hintFlower: '強調された青マスの 2 マス範囲（花）ヒントから、対象マスは必ず{action}です。',
+        hintLine: '強調された列・斜めヒントから、対象マスは必ず{action}です。',
+        hintRemaining: '残りの青マス総数から、対象マスは必ず{action}です。',
+        hintCoupled: '強調された複数のヒントを組み合わせると、対象マスは必ず{action}です。',
+        actionBlue: '青',
+        actionBlack: '黒（消す）',
+        gameplayTitle: 'ルールとヒント',
+        controlsTitle: '操作方法',
+        rules: 'オレンジの六角形は青または黒です。どの盤面も運に頼らず純粋な論理だけでクリアできます。',
+        clueTypes: '通常の数字 n は青の数、{n} はその青マスが隙間なく連続していること、-n- は連続していないことを示します。青マスの数字は周囲 2 マス（花範囲）内の青の数、外側の数字は空白を挟んだ列全体の青の数です。',
+        controls: '左クリックで青、右クリックで消します（設定で変更可能）。押したまま別のマスへ動かして離すとキャンセルされます。花ヒントや列ヒントをクリックすると範囲を強調表示、右クリックで薄くマークできます。ホイールで拡大縮小、左右同時ドラッグで移動、モバイルはピンチ対応です。',
+        keyControls: 'WASD または矢印キーで移動、E で拡大、Q で縮小、H でヒント、Enter で主操作、F で副操作、M で消音します。',
+        summary: '{cells} マス · 青 {blue} 個 · 列ヒント {lines} 本',
+        board: 'ヘックスセルズ盤面',
+        hiddenCell: '未開放マス',
+        blueCell: '青マス',
+        blackCell: '黒マス',
+        lineClue: '列ヒント {clue}',
+        flowerClue: '花ヒント {n}',
+    },
 };
-// A seeded landscape stays in the same place when changing the palette.
-function paint(canvas, theme) {
-    const context = canvas.getContext('2d');
-    if (!context)
-        return;
-    const ctx = context;
-    const w = innerWidth, h = innerHeight, scale = Math.min(devicePixelRatio, 2);
-    canvas.width = w * scale;
-    canvas.height = h * scale;
-    ctx.scale(scale, scale);
-    const [sky, mist, sun, lake, water, ...inks] = landscapes[theme];
-    let seed = 761;
-    const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
-    const gradient = (y, end, a, b) => {
-        const g = ctx.createLinearGradient(0, y, 0, end);
-        g.addColorStop(0, a);
-        g.addColorStop(1, b);
-        return g;
+const nonogramText = {
+    'zh-CN': {
+        title: '单色数织',
+        intro: '根据行列数字线索涂黑方格，还原经典单色像素画。内置 30 幅精选图案并支持随机生成。',
+        colorTitle: '多色数织',
+        colorIntro: '运用多种画笔颜色破解行列数字线索，还原绚丽彩色像素画。内置 24 幅图案并支持随机生成。',
+        mono: '单色',
+        color: '多色',
+        gallery: '图案库',
+        random: '随机生成',
+        randomTitle: '生成随机数织',
+        randomAnother: '再随机一局',
+        randomSize: '棋盘尺寸',
+        randomColors: '颜色数量',
+        randomDensity: '填充密度',
+        densityLight: '稀疏',
+        densityMedium: '适中',
+        densityDense: '密集',
+        generateNow: '立即生成',
+        colorCountLabel: '{n} 色',
+        nextPuzzle: '下一幅',
+        allSizes: '全部尺寸',
+        solved: '已解开',
+        mystery: '未揭晓',
+        fill: '涂色',
+        cross: '标叉',
+        undo: '撤销',
+        hint: '提示',
+        reset: '重置',
+        progress: '填色进度',
+        palette: '当前画笔颜色',
+        winTitle: '图案完成！',
+        winDesc: '你成功还原了「{name}」！',
+        monoRule: '同色连续段之间至少留 1 个空格。点击或拖拽涂色，右键标叉。',
+        colorRule: '同色段之间至少留 1 格空白，不同颜色的段可以直接相邻。',
+        settings: '数织设置',
+        autoCross: '完成行列自动补叉',
+        autoCrossHelp: '当某一行或列的线索全部满足时，自动将其余空格标为叉号。',
+        dragLock: '拖拽锁定行或列',
+        dragLockHelp: '按住拖动时自动锁定到同一行或同一列，防止涂偏。',
+        helpRules: '每行左侧和每列顶部的数字，按顺序表示该行或该列中每段连续色块的长度。',
+        helpColor: '单色模式下，相邻两段之间至少有 1 个空格；多色模式下，相同颜色的两段之间至少有 1 个空格，不同颜色的色块可以直接紧挨在一起。',
+        helpControls: '左键点击或拖拽填色，再次点击同色格擦除；右键或切换到「标叉」标记空白格。支持键盘方向键移动、空格/回车涂色、X 标叉、数字键 1-5 切换颜色、Z 撤销。',
+        colorN: '颜色 {n}',
+        filled: '已填色',
+        crossed: '已标叉',
+        blank: '空白',
+        confirmReset: '清空当前画板并重新开始这幅图案吗？',
+    },
+    'zh-TW': {
+        title: '單色數織',
+        intro: '根據行列數字線索塗黑方格，還原經典單色像素畫。內建 30 幅精選圖案並支援隨機生成。',
+        colorTitle: '多色數織',
+        colorIntro: '運用多種畫筆顏色破解行列數字線索，還原絢麗彩色像素畫。內建 24 幅圖案並支援隨機生成。',
+        mono: '單色',
+        color: '多色',
+        gallery: '圖案庫',
+        random: '隨機生成',
+        randomTitle: '生成隨機數織',
+        randomAnother: '再隨機一局',
+        randomSize: '棋盤尺寸',
+        randomColors: '顏色數量',
+        randomDensity: '填充密度',
+        densityLight: '稀疏',
+        densityMedium: '適中',
+        densityDense: '密集',
+        generateNow: '立即生成',
+        colorCountLabel: '{n} 色',
+        nextPuzzle: '下一幅',
+        allSizes: '全部尺寸',
+        solved: '已解開',
+        mystery: '未揭曉',
+        fill: '塗色',
+        cross: '標叉',
+        undo: '復原',
+        hint: '提示',
+        reset: '重設',
+        progress: '填色進度',
+        palette: '目前畫筆顏色',
+        winTitle: '圖案完成！',
+        winDesc: '你成功還原了「{name}」！',
+        monoRule: '同色連續段之間至少留 1 個空格。點擊或拖曳塗色，右鍵標叉。',
+        colorRule: '同色段之間至少留 1 格空白，不同顏色的段可以直接相鄰。',
+        settings: '數織設定',
+        autoCross: '完成行列自動補叉',
+        autoCrossHelp: '當某一行或列的線索全部滿足時，自動將其餘空格標為叉號。',
+        dragLock: '拖曳鎖定行或列',
+        dragLockHelp: '按住拖動時自動鎖定到同一行或同一列，避免塗偏。',
+        helpRules: '每行左側和每列頂部的數字，按順序表示該行或該列中每段連續色塊的長度。',
+        helpColor: '單色模式下，相鄰兩段之間至少有 1 個空格；多色模式下，相同顏色的兩段之間至少有 1 個空格，不同顏色的色塊可以直接緊挨在一起。',
+        helpControls: '左鍵點擊或拖曳填色，再次點擊同色格擦除；右鍵或切換到「標叉」標記空白格。支援方向鍵移動、空白/Enter 塗色、X 標叉、數字鍵 1-5 切換顏色、Z 復原。',
+        colorN: '顏色 {n}',
+        filled: '已填色',
+        crossed: '已標叉',
+        blank: '空白',
+        confirmReset: '清空目前畫板並重新開始這幅圖案嗎？',
+    },
+    en: {
+        title: 'Nonogram',
+        intro: 'Fill squares using row and column clues to reveal classic monochrome pixel art. Includes 30 built-in puzzles and random generation.',
+        colorTitle: 'Color Nonogram',
+        colorIntro: 'Paint with multiple colors to solve row and column clues and reveal vibrant pixel art. Includes 24 puzzles and random generation.',
+        mono: 'Mono',
+        color: 'Color',
+        gallery: 'Puzzles',
+        random: 'Random',
+        randomTitle: 'Generate random puzzle',
+        randomAnother: 'New random',
+        randomSize: 'Board size',
+        randomColors: 'Colors',
+        randomDensity: 'Fill density',
+        densityLight: 'Light',
+        densityMedium: 'Medium',
+        densityDense: 'Dense',
+        generateNow: 'Generate',
+        colorCountLabel: '{n} colors',
+        nextPuzzle: 'Next',
+        allSizes: 'All sizes',
+        solved: 'Solved',
+        mystery: 'Unsolved',
+        fill: 'Fill',
+        cross: 'Cross',
+        undo: 'Undo',
+        hint: 'Hint',
+        reset: 'Reset',
+        progress: 'Progress',
+        palette: 'Brush color',
+        winTitle: 'Picture complete!',
+        winDesc: 'You revealed "{name}"!',
+        monoRule: 'Leave at least 1 empty cell between runs. Click or drag to fill, right-click to cross.',
+        colorRule: 'Same-color runs need at least 1 gap; different colors can touch directly.',
+        settings: 'Nonogram settings',
+        autoCross: 'Auto-cross finished lines',
+        autoCrossHelp: 'Automatically mark remaining blank cells with crosses once a row or column matches its clues.',
+        dragLock: 'Lock drag to row or column',
+        dragLockHelp: 'Keep drag strokes aligned to a single row or column to prevent accidental slips.',
+        helpRules: 'Numbers along each row and column list the lengths of consecutive filled blocks in order.',
+        helpColor: 'In Monochrome mode, consecutive groups have at least one blank cell between them. In Color mode, same-color groups need at least one gap, while different colors may touch directly.',
+        helpControls: 'Left-click or drag to fill (click again to erase). Right-click or switch to Cross to mark empty cells. Use arrow keys to move, Space/Enter to fill, X to cross, 1–5 to pick colors, and Z to undo.',
+        colorN: 'Color {n}',
+        filled: 'Filled',
+        crossed: 'Crossed',
+        blank: 'Blank',
+        confirmReset: 'Clear the board and restart this puzzle?',
+    },
+    ja: {
+        title: 'モノクロ数織',
+        intro: '縦横の数字を手がかりにマスを塗りつぶしてドット絵を完成させよう。30 問の収録パズルとランダム生成に対応。',
+        colorTitle: 'カラー数織',
+        colorIntro: '複数の色を使い分けて数字のヒントからカラフルなドット絵を復元しよう。24 問の収録パズルとランダム生成に対応。',
+        mono: 'モノクロ',
+        color: 'カラー',
+        gallery: 'パズル一覧',
+        random: 'ランダム生成',
+        randomTitle: 'ランダムパズル生成',
+        randomAnother: 'もう1問生成',
+        randomSize: '盤面サイズ',
+        randomColors: '色数',
+        randomDensity: '塗り密度',
+        densityLight: '少なめ',
+        densityMedium: '標準',
+        densityDense: '多め',
+        generateNow: '生成して開始',
+        colorCountLabel: '{n} 色',
+        nextPuzzle: '次の問題',
+        allSizes: 'すべて',
+        solved: 'クリア済み',
+        mystery: '未クリア',
+        fill: '塗る',
+        cross: '×印',
+        undo: '戻す',
+        hint: 'ヒント',
+        reset: 'リセット',
+        progress: '進行度',
+        palette: 'ペンの色',
+        winTitle: '完成！',
+        winDesc: '「{name}」が完成しました！',
+        monoRule: '同じ色の連続するマスの間には 1 マス以上の空白が必要です。ドラッグで連続塗り、右クリックで×。',
+        colorRule: '同じ色同士は 1 マス以上空けますが、異なる色同士は隣り合って塗れます。',
+        settings: 'お絵かきロジック設定',
+        autoCross: '完成した行・列に自動で×を付ける',
+        autoCrossHelp: '数字の条件を満たした行や列の空きマスに自動で×印を付けます。',
+        dragLock: 'ドラッグを縦・横に固定',
+        dragLockHelp: 'ドラッグ操作を同じ行または同じ列にロックしてズレを防ぎます。',
+        helpRules: '行の左と列の上にある数字は、その列に並ぶ塗りつぶしマスの連続数を順番に表しています。',
+        helpColor: 'モノクロでは数字と数字の間に 1 マス以上の空白が必要です。カラーでは同じ色同士は 1 マス以上空け、違う色同士は隙間なく並べられます。',
+        helpControls: '左クリック・ドラッグで塗りつぶし（同色クリックで消去）、右クリックまたは「×印」で空白マーク。矢印キーで移動、Space/Enter で塗る、X で×、1〜5 で色変更、Z で元に戻す。',
+        colorN: '色 {n}',
+        filled: '塗り済み',
+        crossed: '×印',
+        blank: '空白',
+        confirmReset: '盤面をクリアして最初からやり直しますか？',
+    },
+};
+const themeModes = ['auto', 'light', 'dark', 'custom'];
+const paletteIds = ['sage', 'teal', 'ocean', 'indigo', 'rose', 'amber', 'slate'];
+const paletteHex = {
+    sage: '#18765f',
+    teal: '#0e7c86',
+    ocean: '#2563eb',
+    indigo: '#6d4aff',
+    rose: '#c94662',
+    amber: '#b86416',
+    slate: '#475569',
+};
+const customColorKeys = ['bg', 'surface', 'ink', 'accent', 'selected', 'grid'];
+const defaultCustomColors = {
+    bg: '#f4f6f8',
+    surface: '#ffffff',
+    ink: '#1e293b',
+    accent: '#2563eb',
+    selected: '#bfdbfe',
+    grid: '#334155',
+};
+const defaultTheme = {
+    mode: 'auto',
+    light: 'sage',
+    dark: 'ocean',
+    custom: { ...defaultCustomColors },
+};
+function isHexColor(value) {
+    return /^#[0-9a-f]{6}$/i.test(value);
+}
+function isPaletteId(value) {
+    return paletteIds.includes(value);
+}
+function normalizeThemeColor(value, fallback) {
+    if (typeof value !== 'string')
+        return fallback;
+    const trimmed = value.trim().toLowerCase();
+    if (isPaletteId(trimmed))
+        return trimmed;
+    if (isHexColor(trimmed))
+        return trimmed;
+    return fallback;
+}
+function resolveColorHex(color) {
+    return isPaletteId(color) ? paletteHex[color] : isHexColor(color) ? color.toLowerCase() : paletteHex.sage;
+}
+function parseCustomColors(raw) {
+    const result = { ...defaultCustomColors };
+    if (!isObject(raw))
+        return result;
+    for (const key of customColorKeys) {
+        const value = raw[key];
+        if (typeof value === 'string' && isHexColor(value.trim())) {
+            result[key] = value.trim().toLowerCase();
+        }
+    }
+    return result;
+}
+function parseThemePrefs(raw) {
+    if (!isObject(raw))
+        return { ...defaultTheme, custom: { ...defaultCustomColors } };
+    const hasNew = 'mode' in raw || 'light' in raw || 'dark' in raw || 'custom' in raw;
+    if (hasNew) {
+        const mode = themeModes.find(m => m === raw.mode) ?? defaultTheme.mode;
+        return {
+            mode,
+            light: normalizeThemeColor(raw.light, defaultTheme.light),
+            dark: normalizeThemeColor(raw.dark, defaultTheme.dark),
+            custom: parseCustomColors(raw.custom),
+        };
+    }
+    const custom = { ...defaultCustomColors };
+    switch (raw.theme) {
+        case 'coast': return { mode: 'auto', light: 'ocean', dark: 'ocean', custom };
+        case 'dusk': return { mode: 'auto', light: 'rose', dark: 'rose', custom };
+        case 'night': return { mode: 'dark', light: defaultTheme.light, dark: 'ocean', custom };
+        default: return { ...defaultTheme, custom };
+    }
+}
+function resolveThemeMode(mode, systemDark, custom) {
+    if (mode === 'custom')
+        return custom && luminance(custom.surface) < 0.28 ? 'dark' : 'light';
+    return mode === 'auto' ? (systemDark ? 'dark' : 'light') : mode;
+}
+function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgbToHex(r, g, b) {
+    const byte = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+    return '#' + byte(r) + byte(g) + byte(b);
+}
+function rgbToHsl(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+    const l = (max + min) / 2;
+    if (max === min)
+        return { h: 0, s: 0, l };
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h = 0;
+    if (max === rn)
+        h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    else if (max === gn)
+        h = (bn - rn) / d + 2;
+    else
+        h = (rn - gn) / d + 4;
+    return { h: h * 60, s, l };
+}
+function hslToRgb(h, s, l) {
+    const hn = ((h % 360) + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (hn < 60)
+        [r, g, b] = [c, x, 0];
+    else if (hn < 120)
+        [r, g, b] = [x, c, 0];
+    else if (hn < 180)
+        [r, g, b] = [0, c, x];
+    else if (hn < 240)
+        [r, g, b] = [0, x, c];
+    else if (hn < 300)
+        [r, g, b] = [x, 0, c];
+    else
+        [r, g, b] = [c, 0, x];
+    return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+function hslHex(h, s, l) {
+    const [r, g, b] = hslToRgb(h, Math.max(0, Math.min(1, s)), Math.max(0, Math.min(1, l)));
+    return rgbToHex(r, g, b);
+}
+function luminance(hex) {
+    const [r, g, b] = hexToRgb(hex).map(v => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrastRatio(a, b) {
+    const la = luminance(a), lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+function tuneLightness(h, s, startL, against, minRatio, step) {
+    let l = startL;
+    let hex = hslHex(h, s, l);
+    for (let i = 0; i < 40 && contrastRatio(hex, against) < minRatio; i++) {
+        l = Math.max(0.08, Math.min(0.94, l + step));
+        hex = hslHex(h, s, l);
+    }
+    return hex;
+}
+function paletteTokens(color, mode) {
+    const baseHex = resolveColorHex(color);
+    const { h, s } = rgbToHsl(...hexToRgb(baseHex));
+    const neutral = s < 0.08;
+    const tintS = neutral ? 0.04 : Math.min(s, 0.75);
+    if (mode === 'light') {
+        const bg = hslHex(h, neutral ? 0.03 : Math.min(s * 0.35, 0.20), 0.96);
+        const surface = '#ffffff';
+        const accentS = neutral ? 0.08 : Math.max(0.32, Math.min(s, 0.78));
+        const accent = tuneLightness(h, accentS, 0.38, surface, 4.8, -0.02);
+        const deep = tuneLightness(h, accentS, 0.34, '#ffffff', 5.0, -0.02);
+        const entry = tuneLightness(h, neutral ? 0.12 : Math.max(0.45, Math.min(s, 0.85)), 0.37, surface, 4.8, -0.02);
+        return {
+            '--bg': bg,
+            '--surface': surface,
+            '--border': hslHex(h, neutral ? 0.04 : Math.min(tintS * 0.32, 0.18), 0.88),
+            '--ink': hslHex(h, neutral ? 0.06 : Math.min(tintS * 0.40, 0.26), 0.15),
+            '--muted': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.25, 0.17), 0.42),
+            '--accent': accent,
+            '--deep': deep,
+            '--entry': entry,
+            '--wash': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.58, 0.42), 0.935),
+            '--key': hslHex(h, neutral ? 0.04 : Math.min(tintS * 0.42, 0.30), 0.955),
+            '--match': hslHex(h, neutral ? 0.06 : Math.min(tintS * 0.70, 0.52), 0.865),
+            '--selected': hslHex(h, neutral ? 0.08 : Math.min(tintS * 0.78, 0.62), 0.785),
+            '--grid': hslHex(h, neutral ? 0.06 : Math.min(tintS * 0.35, 0.24), 0.29),
+            '--line': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.26, 0.19), 0.78),
+            '--red': '#d14343',
+            '--pink': '#fde8e8',
+        };
+    }
+    const bg = hslHex(h, neutral ? 0.04 : Math.min(tintS * 0.32, 0.20), 0.095);
+    const surface = hslHex(h, neutral ? 0.04 : Math.min(tintS * 0.30, 0.19), 0.14);
+    const accentS = neutral ? 0.10 : Math.max(0.45, Math.min(s, 0.80));
+    const accent = tuneLightness(h, accentS, 0.72, surface, 5.2, 0.02);
+    const deep = tuneLightness(h, neutral ? 0.10 : Math.max(0.42, Math.min(s, 0.72)), 0.40, '#ffffff', 4.6, -0.02);
+    const entry = tuneLightness(h, neutral ? 0.12 : Math.max(0.55, Math.min(s, 0.88)), 0.75, surface, 5.5, 0.02);
+    return {
+        '--bg': bg,
+        '--surface': surface,
+        '--border': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.28, 0.18), 0.23),
+        '--ink': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.25, 0.16), 0.93),
+        '--muted': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.22, 0.16), 0.67),
+        '--accent': accent,
+        '--deep': deep,
+        '--entry': entry,
+        '--wash': hslHex(h, neutral ? 0.06 : Math.min(tintS * 0.36, 0.24), 0.20),
+        '--key': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.32, 0.22), 0.205),
+        '--match': hslHex(h, neutral ? 0.08 : Math.min(tintS * 0.48, 0.34), 0.285),
+        '--selected': hslHex(h, neutral ? 0.10 : Math.min(tintS * 0.58, 0.42), 0.355),
+        '--grid': hslHex(h, neutral ? 0.06 : Math.min(tintS * 0.32, 0.24), 0.62),
+        '--line': hslHex(h, neutral ? 0.05 : Math.min(tintS * 0.26, 0.19), 0.30),
+        '--red': '#ff8b8b',
+        '--pink': '#4a252c',
     };
-    const horizon = h * .76;
-    ctx.fillStyle = gradient(0, h * .54, sky, mist);
-    ctx.fillRect(0, 0, w, h);
-    if (theme === 'night') {
-        for (let i = 0; i < 200; i++) {
-            ctx.fillStyle = random() < .4 ? '#ffffffbb' : '#ffffff55';
-            ctx.fillRect(random() * w, random() * h * .42, 1.6, 1.6);
-        }
-        seed = 761;
-    }
-    const sx = w - Math.max(65, (w - Math.min(910, w * .84)) * .24);
-    const sy = h * .235;
-    const radius = Math.min(w * .041, h * .057);
-    const glow = ctx.createRadialGradient(sx, sy, radius, sx, sy, radius * 4);
-    glow.addColorStop(0, sun + '50');
-    glow.addColorStop(1, sun + '00');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = gradient(sy - radius, sy + radius, sun, sun + '60');
-    ctx.beginPath();
-    ctx.arc(sx, sy, radius, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.fillStyle = theme === 'night' ? sun : inks[4];
-    for (const [dx, dy, size] of [[.08, .253, 1], [.104, .241, .66], [.13, .28, .48], [.112, .29, .81], [.066, .29, .48]]) {
-        ctx.save();
-        ctx.translate(dx * w, dy * h);
-        ctx.scale(size, size);
-        ctx.rotate(-.27 + random() * .5);
-        ctx.fill(new Path2D('M-13 -5 Q-3 -4 0 0 Q5 -5 14 -4 Q4 -2 0 3 Q-6 -3 -13 -5'));
-        ctx.restore();
-    }
-    // Rough, asymmetric silhouettes built from many overlapping tiers of needles.
-    function pine(x, y, height, ink) {
-        ctx.fillStyle = ink;
-        const top = y - height, width = height * (.105 + random() * .09);
-        ctx.fillRect(x - width * .045, top, width * .09, height);
-        ctx.beginPath();
-        for (let k = 0; k < 10; k++) {
-            const ratio = k / 10;
-            const base = top + height * (.16 + .073 * k);
-            for (const sign of [-1, 1]) {
-                const r = sign * width * (.12 + ratio) * (.56 + random() * .6);
-                ctx.moveTo(x, base - height * .17);
-                for (let j = 1; j <= 7; j++) {
-                    ctx.lineTo(x + j * r / 7, base - height * (.17 * (1 - j / 7) ** 1.6 + random() * .035));
-                }
-                for (let j = 7; j >= 0; j--)
-                    ctx.lineTo(x + j * r / 7, base + random() * height * .045);
-            }
-        }
-        ctx.fill();
-    }
-    const ridge = (depth, edge, center, variation, tree) => {
-        const ink = inks[depth];
-        const waves = Array.from({ length: 10 }, (_, i) => ({
-            phase: random() * Math.PI * 2, freq: (1.96 ** i) * (14 + random() * 9), weight: .58 ** i
-        }));
-        const points = [];
-        ctx.beginPath();
-        ctx.moveTo(0, horizon);
-        for (let x = 0; x <= w; x++) {
-            const t = x / w;
-            let dy = 0;
-            for (const wave of waves)
-                dy += Math.sin(t * wave.freq + wave.phase) * wave.weight;
-            const y = h * (edge + (center - edge) * Math.sin(t * Math.PI) + dy * variation);
-            points.push(y);
-            ctx.lineTo(x, Math.min(horizon, y));
-        }
-        ctx.lineTo(w, horizon);
-        ctx.closePath();
-        ctx.fillStyle = gradient(h * (edge - variation), h * (edge + .22), ink, depth < 4 ? mist : inks[2]);
-        ctx.fill();
-        if (tree) {
-            for (let x = 0; x < w; x += 2 + Math.floor(random() * tree * .22)) {
-                const y = points[x];
-                if (y < horizon)
-                    pine(x, y + 2, tree * (.25 + random()), ink);
-            }
-        }
+}
+function mixHex(a, b, weightB) {
+    const [ar, ag, ab] = hexToRgb(a);
+    const [br, bg, bb] = hexToRgb(b);
+    const w = Math.max(0, Math.min(1, weightB));
+    return rgbToHex(ar + (br - ar) * w, ag + (bg - ag) * w, ab + (bb - ab) * w);
+}
+function customTokens(custom) {
+    const isDark = luminance(custom.surface) < 0.28;
+    const { h, s, l } = rgbToHsl(...hexToRgb(custom.accent));
+    const deep = contrastRatio(custom.accent, '#ffffff') >= 4.2
+        ? custom.accent
+        : tuneLightness(h, Math.max(s, 0.2), Math.min(l, 0.42), '#ffffff', 4.5, -0.02);
+    const bgSurfaceClose = contrastRatio(custom.bg, custom.surface) < 1.08;
+    const key = bgSurfaceClose
+        ? mixHex(custom.surface, custom.ink, isDark ? 0.08 : 0.05)
+        : mixHex(custom.bg, custom.surface, isDark ? 0.35 : 0.45);
+    return {
+        '--bg': custom.bg,
+        '--surface': custom.surface,
+        '--border': mixHex(custom.grid, custom.surface, isDark ? 0.72 : 0.80),
+        '--ink': custom.ink,
+        '--muted': mixHex(custom.ink, custom.surface, 0.38),
+        '--accent': custom.accent,
+        '--deep': deep,
+        '--entry': custom.accent,
+        '--wash': mixHex(custom.selected, custom.surface, 0.66),
+        '--key': key,
+        '--match': mixHex(custom.selected, custom.surface, 0.34),
+        '--selected': custom.selected,
+        '--grid': custom.grid,
+        '--line': mixHex(custom.grid, custom.surface, isDark ? 0.58 : 0.65),
+        '--red': isDark ? '#ff8b8b' : '#d14343',
+        '--pink': isDark ? '#4a252c' : '#fde8e8',
     };
-    ridge(0, .37, .58, .041, 0);
-    ridge(1, .44, .7, .038, 0);
-    ridge(2, .52, .79, .032, 8);
-    ridge(3, .59, .87, .027, 16);
-    ridge(4, .70, .91, .019, 34);
-    ctx.fillStyle = gradient(horizon, h, lake, water);
-    ctx.fillRect(0, horizon, w, h - horizon);
-    // Reflect the mountains in horizontal strips with a rippled shoreline.
-    ctx.globalAlpha = .27;
-    for (let y = 1; y < h - horizon; y += 2) {
-        const sway = (random() - .5) * y * .34;
-        ctx.drawImage(canvas, 0, (horizon - y * 1.4) * scale, canvas.width, 2 * scale, sway, horizon + y, w, 2);
+}
+function applyTheme(prefs, systemDark) {
+    const mode = resolveThemeMode(prefs.mode, systemDark, prefs.custom);
+    const tokens = prefs.mode === 'custom'
+        ? customTokens(prefs.custom)
+        : paletteTokens(prefs[mode], mode);
+    document.body.dataset.mode = mode;
+    document.documentElement.style.colorScheme = mode;
+    for (const [key, value] of Object.entries(tokens)) {
+        document.body.style.setProperty(key, value);
     }
-    ctx.globalAlpha = 1;
-    for (let j = 0; j < w * 1.1; j++) {
-        const y = random() * (h - horizon), x = random() * w;
-        ctx.fillStyle = Math.abs(x - sx) < radius * (.4 + random()) ? sun + 'aa' : random() < .7 ? lake + 'aa' : inks[2] + '44';
-        ctx.fillRect(x, horizon + y, random() * 48, random() * 1.6);
-    }
-    // A skiff and its reflection.
-    if (w > 800) {
-        ctx.save();
-        ctx.translate(w * .864, h * .872);
-        const z = Math.min(1.15, w / 1380);
-        ctx.scale(z, z);
-        const skiff = new Path2D('M-40 -8 Q-8 -2 42 -9 Q36 -2 23 0 L-23 0 Q-32 -1 -40 -8 M-15 -5 L-14 -13 Q-6 -22 11 -16 L16 -6 Z M22 -6 L22 -17 L19 -18 L24 -22 L29 -18 L26 -17 L27 -7 Z');
-        ctx.fillStyle = inks[5];
-        ctx.fill(skiff);
-        ctx.strokeStyle = inks[5];
-        ctx.beginPath();
-        ctx.moveTo(20, -16);
-        ctx.lineTo(42, 3);
-        ctx.stroke();
-        ctx.scale(1, -.62);
-        ctx.globalAlpha = .22;
-        ctx.fill(skiff);
-        ctx.restore();
-    }
-    for (const side of [0, 1]) {
-        ctx.save();
-        if (side) {
-            ctx.translate(w, 0);
-            ctx.scale(-1, 1);
-        }
-        const width = Math.min(w * (side ? .166 : .285), h * .52);
-        for (let k = 0; k < 2; k++) {
-            const ink = inks[4 + k];
-            const shore = (x) => h * ((side ? .94 : .845) + k * .075 + (x / width) ** .78 * .16) + 4 * Math.sin(x * .06);
-            ctx.fillStyle = ink;
-            ctx.beginPath();
-            ctx.moveTo(0, h);
-            for (let x = 0; x < width; x++)
-                ctx.lineTo(x, shore(x) + random() * 3);
-            ctx.lineTo(width, h);
-            ctx.fill();
-            for (let x = 0; x < width; x += 3 + random() * 11) {
-                const height = (.05 + random() ** 2 * .23) * h * (1 - x / width) ** 1.4;
-                pine(x, shore(x) + 8, height, ink);
-            }
-        }
-        pine(width * .15, h * (side ? 1.03 : .945), h * (side ? .24 : .33), inks[5]);
-        ctx.restore();
-    }
-    // Fine paper grain.
-    const tile = document.createElement('canvas');
-    tile.width = tile.height = 160;
-    const brush = tile.getContext('2d');
-    const pixels = brush.createImageData(160, 160);
-    for (let j = 0; j < pixels.data.length; j += 4) {
-        pixels.data[j] = pixels.data[j + 1] = pixels.data[j + 2] = random() * 255;
-        pixels.data[j + 3] = 11;
-    }
-    brush.putImageData(pixels, 0, 0);
-    ctx.fillStyle = ctx.createPattern(tile, 'repeat');
-    ctx.fillRect(0, 0, w, h);
+    return mode;
 }
 function get(selector) {
     const element = document.querySelector(selector);
@@ -2316,11 +6026,39 @@ function save(key, value) {
 }
 const prefs = read('settings');
 let language = isObject(prefs) ? locales.find(x => x === prefs.language) ?? 'auto' : 'auto';
-let theme = isObject(prefs) ? themes.find(x => x === prefs.theme) ?? 'forest' : 'forest';
-let sound = !isObject(prefs) || prefs.sound !== false;
+const themePrefs = parseThemePrefs(prefs);
+let sound = isObject(prefs) && prefs.sound === true;
+let vibration = isObject(prefs) && prefs.vibration === true;
+function saveSettings() {
+    save('settings', {
+        mode: themePrefs.mode,
+        light: themePrefs.light,
+        dark: themePrefs.dark,
+        custom: themePrefs.custom,
+        language,
+        sound,
+        vibration,
+    });
+}
 let t = messages.en;
 let audio;
+function buzz(pattern) {
+    if (!vibration || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function')
+        return;
+    try {
+        navigator.vibrate(pattern);
+    }
+    catch { }
+}
+function vibrationPattern(frequency) {
+    if (frequency >= 800)
+        return [24, 40, 24, 40, 56];
+    if (frequency < 220)
+        return [45, 45, 65];
+    return frequency < 400 ? 12 : 16;
+}
 function tone(frequency, delay = 0) {
+    buzz(vibrationPattern(frequency));
     if (!sound || !window.AudioContext)
         return;
     audio ??= new AudioContext();
@@ -2352,8 +6090,20 @@ function toggleSound() {
     }
     else
         tone(660);
-    save('settings', { theme, language, sound });
+    saveSettings();
     renderSound();
+}
+function toggleVibration() {
+    vibration = !vibration;
+    if (vibration)
+        buzz(18);
+    else if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+            navigator.vibrate(0);
+        }
+        catch { }
+    }
+    saveSettings();
 }
 button('audio').onclick = toggleSound;
 document.addEventListener('keydown', event => {
@@ -2414,20 +6164,14 @@ function launch(games) {
             card.className = 'feature panel';
             const copy = document.createElement('div');
             copy.className = 'copy';
-            const category = document.createElement('div');
-            category.className = 'category';
-            category.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>';
-            category.append(game.category());
             const h2 = document.createElement('h2');
             h2.textContent = game.title();
-            const p = document.createElement('p');
-            p.textContent = game.description();
             const link = document.createElement('a');
             link.className = 'play';
             link.href = '#' + game.id;
             link.textContent = game.resumable() ? t.resume : t.play;
             link.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>');
-            copy.append(category, h2, p, link);
+            copy.append(h2, link);
             const art = document.createElement('a');
             art.className = 'art';
             art.href = link.href;
@@ -2438,21 +6182,36 @@ function launch(games) {
             lobby.append(card);
         }
     }
+    const colorScheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const systemDark = () => !!colorScheme?.matches;
+    const activeMode = () => resolveThemeMode(themePrefs.mode, systemDark(), themePrefs.custom);
+    function syncTheme() { applyTheme(themePrefs, systemDark()); }
+    function colorName(color) {
+        return isPaletteId(color) ? t[color] : color.toUpperCase();
+    }
+    function themeSummary() {
+        if (themePrefs.mode === 'custom')
+            return t.modeCustom;
+        const modeLabel = themePrefs.mode === 'auto' ? t.modeAuto : themePrefs.mode === 'light' ? t.modeLight : t.modeDark;
+        return modeLabel + ' · ' + colorName(themePrefs[activeMode()]);
+    }
     function render() {
         const locale = language === 'auto' ? detectLanguage(navigator.languages) : language;
         t = messages[locale];
         document.documentElement.lang = locale;
-        document.body.dataset.theme = theme;
-        document.title = current ? current.title() + ' · ' + t.brand : t.brand;
-        get('#brand').textContent = current?.title() ?? t.brand;
+        syncTheme();
+        document.title = current ? current.title() : t.brand;
+        get('#brand').textContent = current?.title() ?? '';
         get('#language span').textContent = languages[locale];
         renderSound();
         label('language', t.language);
         label('theme', t.theme);
         label('close', t.close);
-        label('home', t.home);
+        label('back', t.home);
         label('help', t.help);
-        button('help').hidden = get('#home').hidden = !current;
+        label('settings', t.settings);
+        button('help').hidden = get('#back').hidden = !current;
+        button('language').hidden = !!current;
         lobby.hidden = !!current;
         if (current)
             current.render();
@@ -2472,62 +6231,386 @@ function launch(games) {
         window.scrollTo(0, 0);
     }
     function preferences() {
-        save('settings', { theme, language, sound });
+        saveSettings();
         closeModal();
         render();
     }
-    function draw() { paint(get('#scene'), theme); }
-    let resizeId = 0;
-    window.addEventListener('resize', () => {
-        clearTimeout(resizeId);
-        resizeId = window.setTimeout(draw, 100);
-    });
-    button('language').onclick = () => {
+    function openLanguage() {
         modal(t.language);
         for (const lang of ['auto', ...locales]) {
             action(lang === 'auto' ? t.auto : languages[lang], () => { language = lang; preferences(); }, language === lang);
         }
-    };
-    button('theme').onclick = () => {
+    }
+    function openTheme() {
         modal(t.theme);
-        for (const name of themes) {
-            const el = action(t[name], () => { theme = name; preferences(); draw(); }, theme === name);
-            const swatch = document.createElement('span');
-            swatch.className = 'swatch';
-            const colors = landscapes[name];
-            swatch.style.background = 'linear-gradient(155deg,' + colors[0] + ' 25%,' + colors[2] + ' 45%,' + colors[7] + ' 46%,' + colors[10] + ')';
-            el.prepend(swatch);
+        let editing = themePrefs.mode === 'light' ? 'light'
+            : themePrefs.mode === 'dark' ? 'dark'
+                : activeMode();
+        const panel = document.createElement('div');
+        panel.className = 'theme-panel';
+        content.append(panel);
+        function createPreview(labelText, badgeText) {
+            const preview = document.createElement('div');
+            preview.className = 'theme-preview';
+            const card = document.createElement('div');
+            card.className = 'theme-preview-card';
+            const cells = document.createElement('div');
+            cells.className = 'theme-preview-cells';
+            const c1 = document.createElement('span');
+            c1.textContent = '5';
+            const c2 = document.createElement('span');
+            c2.textContent = '9';
+            const c3 = document.createElement('span');
+            c3.textContent = '3';
+            cells.append(c1, c2, c3);
+            const pvLabel = document.createElement('span');
+            pvLabel.textContent = labelText;
+            card.append(cells, pvLabel);
+            const pvBtn = document.createElement('span');
+            pvBtn.className = 'theme-preview-btn';
+            pvBtn.textContent = badgeText;
+            preview.append(card, pvBtn);
+            function applyPreview(tk, nextBadge) {
+                preview.style.setProperty('--pv-bg', tk['--bg']);
+                preview.style.setProperty('--pv-surface', tk['--surface']);
+                preview.style.setProperty('--pv-border', tk['--border']);
+                preview.style.setProperty('--pv-ink', tk['--ink']);
+                preview.style.setProperty('--pv-deep', tk['--deep']);
+                c1.style.background = tk['--wash'];
+                c1.style.color = tk['--ink'];
+                c2.style.background = tk['--selected'];
+                c2.style.color = tk['--entry'];
+                c2.style.boxShadow = 'inset 0 0 0 1.5px ' + tk['--accent'];
+                c3.style.background = tk['--match'];
+                c3.style.color = tk['--ink'];
+                if (nextBadge !== undefined)
+                    pvBtn.textContent = nextBadge;
+            }
+            return { preview, applyPreview };
         }
-    };
+        function renderThemeDialog() {
+            panel.replaceChildren();
+            // 1. Appearance mode selector
+            const modeSection = document.createElement('div');
+            modeSection.className = 'theme-section';
+            const modeTitle = document.createElement('div');
+            modeTitle.className = 'theme-label';
+            modeTitle.textContent = t.appearance;
+            const modes = document.createElement('div');
+            modes.className = 'theme-modes';
+            const modeItems = [
+                ['auto', t.modeAuto],
+                ['light', t.modeLight],
+                ['dark', t.modeDark],
+                ['custom', t.modeCustom],
+            ];
+            for (const [m, text] of modeItems) {
+                const el = document.createElement('button');
+                el.textContent = text;
+                el.setAttribute('aria-pressed', String(themePrefs.mode === m));
+                el.onclick = () => {
+                    themePrefs.mode = m;
+                    if (m === 'light' || m === 'dark')
+                        editing = m;
+                    else if (m === 'auto')
+                        editing = systemDark() ? 'dark' : 'light';
+                    saveSettings();
+                    syncTheme();
+                    renderThemeDialog();
+                };
+                modes.append(el);
+            }
+            modeSection.append(modeTitle, modes);
+            // 2a. Custom multi-color editor
+            if (themePrefs.mode === 'custom') {
+                const customSection = document.createElement('div');
+                customSection.className = 'theme-section';
+                const header = document.createElement('div');
+                header.className = 'theme-label-row';
+                const heading = document.createElement('span');
+                heading.className = 'theme-label';
+                heading.textContent = t.modeCustom;
+                const resetBtn = document.createElement('button');
+                resetBtn.className = 'theme-reset';
+                resetBtn.textContent = t.resetColors;
+                resetBtn.onclick = () => {
+                    themePrefs.custom = { ...defaultCustomColors };
+                    saveSettings();
+                    syncTheme();
+                    renderThemeDialog();
+                };
+                header.append(heading, resetBtn);
+                const { preview, applyPreview } = createPreview(t.modeCustom, t.theme);
+                const grid = document.createElement('div');
+                grid.className = 'custom-color-grid';
+                const customFields = [
+                    ['bg', t.customBg],
+                    ['surface', t.customSurface],
+                    ['ink', t.customInk],
+                    ['accent', t.customAccent],
+                    ['selected', t.customSelected],
+                    ['grid', t.customGrid],
+                ];
+                for (const [key, labelText] of customFields) {
+                    const item = document.createElement('label');
+                    item.className = 'custom-color-item';
+                    const chip = document.createElement('span');
+                    chip.className = 'custom-color-chip';
+                    chip.style.background = themePrefs.custom[key];
+                    const meta = document.createElement('span');
+                    meta.className = 'custom-color-meta';
+                    const name = document.createElement('b');
+                    name.textContent = labelText;
+                    const hex = document.createElement('small');
+                    hex.textContent = themePrefs.custom[key].toUpperCase();
+                    meta.append(name, hex);
+                    const input = document.createElement('input');
+                    input.type = 'color';
+                    input.value = themePrefs.custom[key];
+                    input.setAttribute('aria-label', labelText);
+                    input.oninput = () => {
+                        const next = input.value.toLowerCase();
+                        themePrefs.custom[key] = next;
+                        chip.style.background = next;
+                        hex.textContent = next.toUpperCase();
+                        saveSettings();
+                        syncTheme();
+                        applyPreview(customTokens(themePrefs.custom));
+                    };
+                    item.append(chip, meta, input);
+                    grid.append(item);
+                }
+                applyPreview(customTokens(themePrefs.custom));
+                customSection.append(header, grid, preview);
+                panel.append(modeSection, customSection);
+                return;
+            }
+            // 2b. Default palette picker (auto: Light/Dark tabs; light/dark: single Default color header)
+            const colorSection = document.createElement('div');
+            colorSection.className = 'theme-section';
+            let activeDot = null;
+            if (themePrefs.mode === 'auto') {
+                const tabs = document.createElement('div');
+                tabs.className = 'theme-tabs';
+                for (const target of ['light', 'dark']) {
+                    const tab = document.createElement('button');
+                    tab.setAttribute('aria-pressed', String(editing === target));
+                    const dot = document.createElement('span');
+                    dot.className = 'theme-dot';
+                    dot.style.background = resolveColorHex(themePrefs[target]);
+                    if (editing === target)
+                        activeDot = dot;
+                    tab.append(dot, target === 'light' ? t.lightDefault : t.darkDefault);
+                    tab.onclick = () => {
+                        editing = target;
+                        renderThemeDialog();
+                    };
+                    tabs.append(tab);
+                }
+                colorSection.append(tabs);
+            }
+            else {
+                editing = themePrefs.mode;
+                const header = document.createElement('div');
+                header.className = 'theme-label-row';
+                const title = document.createElement('span');
+                title.className = 'theme-label theme-label-with-dot';
+                const dot = document.createElement('span');
+                dot.className = 'theme-dot';
+                dot.style.background = resolveColorHex(themePrefs[editing]);
+                activeDot = dot;
+                title.append(dot, t.defaultColor);
+                header.append(title);
+                colorSection.append(header);
+            }
+            const grid = document.createElement('div');
+            grid.className = 'palette-grid';
+            const currentColor = themePrefs[editing];
+            for (const id of paletteIds) {
+                const selected = currentColor === id;
+                const item = document.createElement('button');
+                item.className = 'palette-item';
+                item.setAttribute('aria-pressed', String(selected));
+                const swatch = document.createElement('span');
+                swatch.className = 'palette-swatch';
+                swatch.style.background = paletteHex[id];
+                if (selected)
+                    swatch.innerHTML = '<svg><use href="#check"/></svg>';
+                const name = document.createElement('span');
+                name.textContent = t[id];
+                item.append(swatch, name);
+                item.onclick = () => {
+                    themePrefs[editing] = id;
+                    saveSettings();
+                    syncTheme();
+                    renderThemeDialog();
+                };
+                grid.append(item);
+            }
+            // Custom single-accent color picker item
+            const isCustom = !isPaletteId(currentColor);
+            const customItem = document.createElement('button');
+            customItem.className = 'palette-item palette-custom';
+            customItem.setAttribute('aria-pressed', String(isCustom));
+            const customSwatch = document.createElement('span');
+            customSwatch.className = isCustom ? 'palette-swatch' : 'palette-swatch rainbow';
+            if (isCustom) {
+                customSwatch.style.background = resolveColorHex(currentColor);
+                customSwatch.innerHTML = '<svg><use href="#check"/></svg>';
+            }
+            const customLabel = document.createElement('span');
+            customLabel.textContent = isCustom ? currentColor.toUpperCase() : t.customColor;
+            const picker = document.createElement('input');
+            picker.type = 'color';
+            picker.value = resolveColorHex(currentColor);
+            picker.setAttribute('aria-label', t.customColor);
+            const previewLabel = themePrefs.mode === 'auto'
+                ? (editing === 'light' ? t.lightDefault : t.darkDefault)
+                : t.defaultColor;
+            const { preview, applyPreview } = createPreview(previewLabel, colorName(themePrefs[editing]));
+            picker.oninput = () => {
+                themePrefs[editing] = picker.value.toLowerCase();
+                saveSettings();
+                syncTheme();
+                customItem.setAttribute('aria-pressed', 'true');
+                customSwatch.className = 'palette-swatch';
+                customSwatch.style.background = picker.value;
+                customSwatch.innerHTML = '<svg><use href="#check"/></svg>';
+                customLabel.textContent = picker.value.toUpperCase();
+                for (const el of grid.querySelectorAll('.palette-item:not(.palette-custom)')) {
+                    el.setAttribute('aria-pressed', 'false');
+                    el.querySelector('.palette-swatch')?.replaceChildren();
+                }
+                if (activeDot)
+                    activeDot.style.background = picker.value;
+                applyPreview(paletteTokens(themePrefs[editing], editing), colorName(themePrefs[editing]));
+            };
+            customItem.append(customSwatch, customLabel, picker);
+            grid.append(customItem);
+            applyPreview(paletteTokens(themePrefs[editing], editing), colorName(themePrefs[editing]));
+            colorSection.append(grid, preview);
+            panel.append(modeSection, colorSection);
+        }
+        renderThemeDialog();
+    }
+    function openSettings() {
+        modal(t.settings);
+        if (current?.settings) {
+            current.settings(content);
+            const divider = document.createElement('hr');
+            divider.className = 'settings-divider';
+            content.append(divider);
+        }
+        const menu = document.createElement('div');
+        menu.className = 'settings-menu';
+        function item(icon, text, handler, detail) {
+            const el = document.createElement('button');
+            el.className = 'choice';
+            el.innerHTML = '<svg><use href="#' + icon + '"/></svg>';
+            const name = document.createElement('span');
+            name.textContent = text;
+            el.append(name);
+            if (detail) {
+                const sub = document.createElement('small');
+                sub.textContent = detail;
+                el.append(sub);
+            }
+            el.onclick = handler;
+            menu.append(el);
+            return el;
+        }
+        if (current)
+            item('backIcon', t.home, () => { closeModal(); location.hash = ''; });
+        const soundBtn = item(sound ? 'volume' : 'mute', sound ? t.soundOff : t.soundOn, () => {
+            toggleSound();
+            soundBtn.querySelector('use').setAttribute('href', sound ? '#volume' : '#mute');
+            soundBtn.querySelector('span').textContent = sound ? t.soundOff : t.soundOn;
+        });
+        const vibBtn = item('vibrateIcon', t.vibration, () => {
+            toggleVibration();
+            vibBtn.setAttribute('aria-pressed', String(vibration));
+            vibBtn.querySelector('small').textContent = vibration ? t.on : t.off;
+        }, vibration ? t.on : t.off);
+        vibBtn.setAttribute('aria-pressed', String(vibration));
+        if (current)
+            item('question', t.help, () => current?.help());
+        const locale = language === 'auto' ? detectLanguage(navigator.languages) : language;
+        item('palette', t.theme, openTheme, themeSummary());
+        if (!current)
+            item('globe', t.language, openLanguage, languages[locale]);
+        content.append(menu);
+    }
+    button('language').onclick = openLanguage;
+    button('theme').onclick = openTheme;
+    button('settings').onclick = openSettings;
     button('help').onclick = () => current?.help();
     window.addEventListener('languagechange', () => { if (language === 'auto') {
         closeModal();
         render();
     } });
+    colorScheme?.addEventListener?.('change', () => { if (themePrefs.mode === 'auto')
+        syncTheme(); });
     window.addEventListener('hashchange', route);
-    draw();
     route();
 }
 function minesGame() {
     const key = 'mines.v1';
+    const prefsKey = 'mines.prefs.v1';
     const root = get('#mines');
     const board = get('#mineBoard');
     const viewport = get('#mineWindow');
-    const tiles = [];
+    const canvas = get('#mineCanvas');
+    const ctx = canvas.getContext('2d');
     const timer = get('#mines time');
     const progress = get('#mines progress');
     const text = () => mineText[document.documentElement.lang];
     const saved = read(key);
+    const savedPrefs = read(prefsKey);
+    let swapButtons = isObject(savedPrefs) && savedPrefs.swapButtons === true;
+    let tapFlag = isObject(savedPrefs) && typeof savedPrefs.tapFlag === 'boolean'
+        ? savedPrefs.tapFlag : swapButtons;
+    let animations = !isObject(savedPrefs) || savedPrefs.animations !== false;
+    const savePrefs = () => save(prefsKey, { swapButtons, tapFlag, animations });
+    const isMobileUI = () => window.matchMedia('(pointer: coarse), (max-width: 860px)').matches;
+    const isDesktopLayout = () => window.matchMedia('(min-width: 861px)').matches;
+    const defaultTile = 38;
+    const defaultMarking = () => tapFlag;
     const restored = isObject(saved) && Mines.Game.restore(saved.game);
-    let game = restored || new Mines.Game('normal');
+    let game = restored || Mines.create('normal');
     let elapsed = restored && typeof saved.elapsed === 'number' && Number.isFinite(saved.elapsed)
         ? Math.max(0, saved.elapsed) : 0;
     let last = performance.now();
-    let marking = false;
-    let focus = restored && typeof saved.focus === 'number' && game.board.cells.includes(saved.focus)
-        ? saved.focus : game.open.values().next().value ?? 0;
-    const resumable = () => !game.over && !!(game.open.size || game.flags.size);
+    let marking = defaultMarking();
+    let zoom = 1;
+    let targetZoom = 1;
+    let zoomFrame = 0;
+    let zoomLast = 0;
+    let zoomX;
+    let zoomY;
+    let canvasFrame = 0;
+    let hoverTile = -1;
+    let showFocus = false;
+    let tapTile = -1;
+    let tapX = 0;
+    let tapY = 0;
+    let suppressClickUntil = 0;
+    let suppressMouseUntil = 0;
+    let downTile = -1;
+    let downButton = -1;
+    let leftDown = false;
+    let rightDown = false;
+    let bothDragging = false;
+    let dragX = 0;
+    let dragY = 0;
+    const animItems = new Map();
+    let shakeStart = 0;
+    let winStart = 0;
+    let focus = restored && typeof saved.focus === 'number' && saved.focus >= 0 && saved.focus < game.cellCount
+        ? saved.focus : restored ? restored.open.values().next().value ?? 0 : 0;
+    const resumable = () => !game.over && !!(game.openCount || game.flagCount);
     function persist() {
+        if (!(game instanceof Mines.Game))
+            return;
         save(key, game.over ? { game: game.fresh(), elapsed: 0 } : { game, elapsed, focus });
     }
     function showTime() {
@@ -2536,7 +6619,7 @@ function minesGame() {
     }
     function tick() {
         const now = performance.now();
-        if (game.open.size && !game.over && !root.hidden && !document.hidden && !dialog.open) {
+        if (game.openCount && !game.over && !root.hidden && !document.hidden && !dialog.open) {
             elapsed += now - last;
             showTime();
         }
@@ -2550,59 +6633,267 @@ function minesGame() {
     });
     window.addEventListener('pagehide', () => { if (!root.hidden)
         persist(); });
+    function canAnimate() {
+        return animations && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
     function move(i, flag) {
-        if (game.over || dialog.open)
+        if (game.over || dialog.open || i < 0 || i >= game.cellCount)
             return;
         tick();
         focus = i;
-        const before = game.open.size, flags = game.flags.size;
+        const animate = canAnimate();
+        const domGame = game instanceof Mines.Game ? game : undefined;
+        const prevOpen = animate && domGame ? new Set(domGame.open) : undefined;
+        const prevFlagged = game.isFlag(i);
+        const prevWon = game.won;
+        const prevHit = game.hit;
+        const before = game.openCount, flags = game.flagCount;
         if (flag)
             game.flag(i);
         else
             game.reveal(i);
+        if (animate) {
+            const now = performance.now();
+            const { side } = game.board;
+            const ox = i % side, oy = Math.floor(i / side);
+            if (domGame && prevOpen) {
+                for (const cell of domGame.open) {
+                    if (!prevOpen.has(cell)) {
+                        const dist = Math.hypot((cell % side) - ox, Math.floor(cell / side) - oy);
+                        animItems.set(cell, { kind: 'reveal', start: now + Math.min(180, Math.round(dist * 16)), duration: 180 });
+                    }
+                }
+            }
+            else if (game instanceof Mines.LargeGame && game.lastOpened.length) {
+                for (const cell of game.lastOpened) {
+                    const dist = Math.hypot((cell % side) - ox, Math.floor(cell / side) - oy);
+                    animItems.set(cell, { kind: 'reveal', start: now + Math.min(180, Math.round(dist * 16)), duration: 180 });
+                }
+                game.lastOpened = [];
+            }
+            if (!prevFlagged && game.isFlag(i)) {
+                animItems.set(i, { kind: 'flag', start: now, duration: 200 });
+            }
+            if (prevHit < 0 && game.hit >= 0) {
+                shakeStart = now;
+                animItems.set(game.hit, { kind: 'hit', start: now, duration: 240 });
+            }
+            if (!prevWon && game.won)
+                winStart = now;
+        }
         if (game.hit >= 0)
             tone(135);
         else if (game.won) {
             tone(660);
             tone(880, .13);
         }
-        else if (game.open.size !== before)
+        else if (game.openCount !== before)
             tone(520);
-        else if (game.flags.size !== flags)
+        else if (game.flagCount !== flags)
             tone(360);
         render();
         persist();
     }
-    function createTile(i) {
-        const tile = document.createElement('button');
-        tile.onclick = () => move(i, marking);
-        tile.oncontextmenu = event => { event.preventDefault(); move(i, true); };
-        tile.onkeydown = event => {
-            if (event.altKey || event.metaKey || event.ctrlKey)
-                return;
-            const key = event.key.toLowerCase();
-            if (key === 'f')
-                move(i, true);
-            else {
-                const delta = { arrowleft: -1, arrowright: 1, arrowup: -game.board.side, arrowdown: game.board.side };
-                if (!Object.hasOwn(delta, key))
-                    return;
-                const next = (i + delta[key] + game.board.cells.length) % game.board.cells.length;
-                tiles[focus].tabIndex = -1;
-                focus = next;
-                tiles[next].tabIndex = 0;
-                tiles[next].focus();
-            }
-            event.preventDefault();
-        };
-        return tile;
+    function tileAtPoint(clientX, clientY) {
+        const bRect = board.getBoundingClientRect();
+        if (clientX < bRect.left || clientX >= bRect.right || clientY < bRect.top || clientY >= bRect.bottom)
+            return -1;
+        const { side } = game.board;
+        const col = Math.floor((clientX - bRect.left) / (bRect.width / side));
+        const row = Math.floor((clientY - bRect.top) / (bRect.height / side));
+        if (col < 0 || col >= side || row < 0 || row >= side)
+            return -1;
+        return row * side + col;
     }
+    function tileIndex(event) {
+        return tileAtPoint(event.clientX, event.clientY);
+    }
+    function resetMouseState() {
+        leftDown = rightDown = bothDragging = false;
+        downTile = downButton = -1;
+        viewport.classList.remove('dragging');
+    }
+    viewport.oncontextmenu = event => event.preventDefault();
+    document.addEventListener('contextmenu', event => {
+        if (!root.hidden)
+            event.preventDefault();
+    });
+    viewport.addEventListener('mousedown', event => {
+        if (performance.now() < suppressMouseUntil)
+            return;
+        if (event.button === 0)
+            leftDown = true;
+        else if (event.button === 2)
+            rightDown = true;
+        else
+            return;
+        if (leftDown && rightDown) {
+            bothDragging = true;
+            downTile = downButton = -1;
+            dragX = event.clientX;
+            dragY = event.clientY;
+            viewport.classList.add('dragging');
+            event.preventDefault();
+            return;
+        }
+        if (!bothDragging) {
+            downTile = tileIndex(event);
+            downButton = event.button;
+        }
+    });
+    window.addEventListener('mousemove', event => {
+        if (bothDragging) {
+            if ((event.buttons & 3) !== 3) {
+                viewport.classList.remove('dragging');
+                return;
+            }
+            viewport.scrollLeft -= event.clientX - dragX;
+            viewport.scrollTop -= event.clientY - dragY;
+            dragX = event.clientX;
+            dragY = event.clientY;
+            return;
+        }
+        if (!root.hidden && !dialog.open) {
+            const next = tileAtPoint(event.clientX, event.clientY);
+            if (next !== hoverTile) {
+                hoverTile = next;
+                scheduleCanvas();
+            }
+        }
+    });
+    viewport.addEventListener('mouseleave', () => {
+        if (hoverTile !== -1) {
+            hoverTile = -1;
+            scheduleCanvas();
+        }
+    });
+    window.addEventListener('mouseup', event => {
+        if (performance.now() < suppressMouseUntil)
+            return;
+        if (event.button !== 0 && event.button !== 2)
+            return;
+        const wasDragging = bothDragging;
+        const pressedTile = downTile;
+        const pressedButton = downButton;
+        if (event.button === 0)
+            leftDown = false;
+        else
+            rightDown = false;
+        downTile = downButton = -1;
+        viewport.classList.remove('dragging');
+        if (wasDragging) {
+            suppressClickUntil = performance.now() + 120;
+            if (!leftDown && !rightDown)
+                bothDragging = false;
+            return;
+        }
+        if (pressedTile >= 0 && pressedButton === event.button) {
+            suppressClickUntil = performance.now() + 120;
+            if (tileIndex(event) === pressedTile) {
+                showFocus = false;
+                move(pressedTile, pressedButton === 2 ? !swapButtons : marking);
+            }
+        }
+    });
+    const heldDirs = new Set();
+    let panFrame = 0;
+    let panLast = 0;
+    function stopPan() {
+        heldDirs.clear();
+        if (panFrame) {
+            cancelAnimationFrame(panFrame);
+            panFrame = 0;
+        }
+    }
+    function stepPan(now) {
+        if (!heldDirs.size || root.hidden || dialog.open) {
+            stopPan();
+            return;
+        }
+        const dt = Math.min(0.05, (now - panLast) / 1000);
+        panLast = now;
+        const dx = (heldDirs.has('right') ? 1 : 0) - (heldDirs.has('left') ? 1 : 0);
+        const dy = (heldDirs.has('down') ? 1 : 0) - (heldDirs.has('up') ? 1 : 0);
+        const speed = 560;
+        if (dx)
+            viewport.scrollLeft += dx * speed * dt;
+        if (dy)
+            viewport.scrollTop += dy * speed * dt;
+        panFrame = requestAnimationFrame(stepPan);
+    }
+    function moveFocus(dir) {
+        const delta = { left: -1, right: 1, up: -game.board.side, down: game.board.side }[dir];
+        focus = (focus + delta + game.cellCount) % game.cellCount;
+        showFocus = true;
+        scheduleCanvas();
+    }
+    const keyToDir = {
+        w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down',
+        a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right'
+    };
+    document.addEventListener('keydown', event => {
+        if (root.hidden || dialog.open || event.altKey || event.metaKey || event.ctrlKey || event.isComposing)
+            return;
+        if (event.target instanceof HTMLElement &&
+            (event.target.isContentEditable || event.target.matches('input, textarea, select')))
+            return;
+        const key = event.key.toLowerCase();
+        if (key === 'q') {
+            event.preventDefault();
+            applyZoom(targetZoom / 1.2);
+            return;
+        }
+        if (key === 'e') {
+            event.preventDefault();
+            applyZoom(targetZoom * 1.2);
+            return;
+        }
+        if (key === 'f') {
+            event.preventDefault();
+            move(focus, true);
+            return;
+        }
+        if ((key === 'enter' || key === ' ') && showFocus && event.target === board) {
+            event.preventDefault();
+            move(focus, marking);
+            return;
+        }
+        const dir = keyToDir[key];
+        if (!dir)
+            return;
+        event.preventDefault();
+        const canScroll = viewport.scrollWidth > viewport.clientWidth + 1 ||
+            viewport.scrollHeight > viewport.clientHeight + 1;
+        if (canScroll) {
+            heldDirs.add(dir);
+            if (!panFrame) {
+                panLast = performance.now();
+                panFrame = requestAnimationFrame(stepPan);
+            }
+        }
+        else {
+            moveFocus(dir);
+        }
+    });
+    document.addEventListener('keyup', event => {
+        const dir = keyToDir[event.key.toLowerCase()];
+        if (dir)
+            heldDirs.delete(dir);
+    });
+    window.addEventListener('blur', () => { resetMouseState(); stopPan(); });
     function reset(mode, side = game.board.side, level = game.board.level) {
         closeModal();
-        game = new Mines.Game(mode, side, level);
+        game = Mines.create(mode, side, level);
         elapsed = focus = 0;
-        marking = false;
+        hoverTile = -1;
+        showFocus = false;
+        animItems.clear();
+        shakeStart = winStart = 0;
+        marking = defaultMarking();
+        stopZoom();
+        zoom = targetZoom = 1;
         board.classList.remove('zoomed');
+        board.style.removeProperty('--zoom');
         viewport.scrollTo(0, 0);
         persist();
         render();
@@ -2640,12 +6931,39 @@ function minesGame() {
                 return el;
             });
         }
-        const sizes = options(m.size, m.sizes, i => { side = Mines.sizes[i]; });
+        const sizes = options(m.size, m.sizes, i => { side = Mines.sizes[i]; customInput.value = String(side); });
+        const customRow = document.createElement('label');
+        customRow.className = 'mine-custom-size';
+        const customInput = document.createElement('input');
+        customInput.type = 'number';
+        customInput.min = String(Mines.minSide);
+        customInput.max = String(Mines.maxSide);
+        customInput.step = '1';
+        customInput.inputMode = 'numeric';
+        customInput.value = String(side);
+        customInput.oninput = () => {
+            const n = Math.floor(customInput.valueAsNumber);
+            if (Number.isFinite(n) && n >= Mines.minSide && n <= Mines.maxSide) {
+                side = n;
+                update();
+            }
+        };
+        customInput.onblur = () => {
+            const n = Math.floor(customInput.valueAsNumber);
+            side = Number.isFinite(n) ? Math.min(Mines.maxSide, Math.max(Mines.minSide, n)) : game.board.side;
+            customInput.value = String(side);
+            update();
+        };
+        customRow.append(m.customSize, customInput);
+        content.append(customRow);
         const levels = options(t.difficulty, Mines.levels.map(l => t[l]), i => { level = Mines.levels[i]; });
         const summary = document.createElement('p');
         summary.className = 'mine-summary';
         summary.setAttribute('aria-live', 'polite');
-        content.append(summary);
+        const largeNote = document.createElement('p');
+        largeNote.className = 'mine-large-note';
+        largeNote.textContent = m.largeNote;
+        content.append(summary, largeNote);
         function update() {
             sizes.forEach((el, i) => {
                 const n = Mines.sizes[i];
@@ -2658,36 +6976,489 @@ function minesGame() {
                 el.querySelector('small').textContent = m.mines.replace('{n}', String(Mines.mineCount(side, l)));
             });
             summary.textContent = describe(side, level);
+            largeNote.hidden = side <= Mines.maxNoGuessSide;
         }
         update();
         if (resumable())
             paragraph(t.confirm);
-        action(t.start + ' · ' + m[game.mode], () => reset(game.mode, side, level));
+        action(t.start + ' · ' + m[game.mode], () => {
+            const n = Math.floor(customInput.valueAsNumber);
+            if (Number.isFinite(n))
+                side = Math.min(Mines.maxSide, Math.max(Mines.minSide, n));
+            reset(game.mode, side, level);
+        });
     }
-    button('mineSetup').onclick = button('mineNew').onclick = configure;
-    button('mineRating').onclick = () => {
-        const m = text();
-        modal(m.rating);
-        paragraph(describe(game.board.side, game.board.level));
-        paragraph('3BV  ' + (game.benchmark || '—'));
-        paragraph(m.benchmark);
-        paragraph(m.scale);
-    };
-    button('mineZoom').onclick = () => {
-        const zoomed = board.classList.toggle('zoomed');
-        if (zoomed) {
-            const { side } = game.board;
-            const pitch = board.offsetWidth / side;
-            const i = game.open.size || game.flags.size ? focus : Math.floor(side / 2) * (side + 1);
-            viewport.scrollTo((i % side + .5) * pitch - viewport.clientWidth / 2, (Math.floor(i / side) + .5) * pitch - viewport.clientHeight / 2);
+    button('mineNew').onclick = configure;
+    button('mineRestart').onclick = button('mineFloatRestart').onclick = () => reset(game.mode, game.board.side, game.board.level);
+    function minZoom() {
+        if (!isDesktopLayout())
+            return 1;
+        const fit = Math.min(viewport.clientWidth || 320, viewport.clientHeight || 320) / (game.board.side * defaultTile);
+        return Math.min(1, Math.max(game.board.side > Mines.maxNoGuessSide ? 0.12 : 0.35, fit));
+    }
+    function maxZoom() {
+        if (isDesktopLayout())
+            return 3;
+        const width = viewport.clientWidth || 320;
+        return Math.min(game.board.side > Mines.maxNoGuessSide ? 80 : 6, Math.max(3, (game.board.side * 48) / width));
+    }
+    function stopZoom() {
+        if (zoomFrame) {
+            cancelAnimationFrame(zoomFrame);
+            zoomFrame = 0;
         }
-        renderZoom();
-    };
-    function renderZoom() {
-        const zoomed = board.classList.contains('zoomed');
-        label('mineZoom', zoomed ? text().fit : text().zoom);
-        button('mineZoom').setAttribute('aria-pressed', String(zoomed));
     }
+    function setZoomImmediate(next, clientX, clientY) {
+        if (Math.abs(next - zoom) < 0.0005 && (next === 1) === (zoom === 1))
+            return;
+        const vRect = viewport.getBoundingClientRect();
+        const bRect = board.getBoundingClientRect();
+        const px = clientX !== undefined ? clientX : vRect.left + viewport.clientWidth / 2;
+        const py = clientY !== undefined ? clientY : vRect.top + viewport.clientHeight / 2;
+        const ox = px - vRect.left;
+        const oy = py - vRect.top;
+        const rx = bRect.width > 0 ? (px - bRect.left) / bRect.width : 0.5;
+        const ry = bRect.height > 0 ? (py - bRect.top) / bRect.height : 0.5;
+        zoom = next;
+        const zoomed = isDesktopLayout() ? Math.abs(zoom - 1) > 0.001 : zoom > 1;
+        board.classList.toggle('zoomed', zoomed);
+        if (zoom === 1)
+            board.style.removeProperty('--zoom');
+        else
+            board.style.setProperty('--zoom', zoom.toFixed(4));
+        if (!isDesktopLayout() && zoom === 1) {
+            viewport.scrollTo(0, 0);
+        }
+        else {
+            viewport.scrollLeft = rx * board.offsetWidth - ox;
+            viewport.scrollTop = ry * board.offsetHeight - oy;
+        }
+        scheduleCanvas();
+    }
+    function stepZoom(now) {
+        const dt = Math.min(0.05, (now - zoomLast) / 1000);
+        zoomLast = now;
+        const diff = targetZoom - zoom;
+        if (Math.abs(diff) < 0.002 || !animations || root.hidden) {
+            setZoomImmediate(targetZoom, zoomX, zoomY);
+            zoomFrame = 0;
+            return;
+        }
+        setZoomImmediate(zoom + diff * (1 - Math.exp(-18 * dt)), zoomX, zoomY);
+        zoomFrame = requestAnimationFrame(stepZoom);
+    }
+    function applyZoom(next, clientX, clientY, immediate = false) {
+        const low = minZoom();
+        const clamped = Math.min(maxZoom(), Math.max(low, next));
+        const target = Math.abs(clamped - 1) < 0.02 ? 1 : clamped;
+        targetZoom = target;
+        zoomX = clientX;
+        zoomY = clientY;
+        if (immediate || !animations || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            stopZoom();
+            setZoomImmediate(target, clientX, clientY);
+            return;
+        }
+        if (!zoomFrame) {
+            zoomLast = performance.now();
+            zoomFrame = requestAnimationFrame(stepZoom);
+        }
+    }
+    viewport.addEventListener('wheel', event => {
+        if (dialog.open)
+            return;
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+        const delta = event.deltaY * unit;
+        if (!delta)
+            return;
+        const factor = Math.min(1.35, Math.max(0.74, Math.exp(-delta * 0.002)));
+        applyZoom(targetZoom * factor, event.clientX, event.clientY);
+    }, { passive: false });
+    let pinchDist = 0;
+    let pinchZoom = 1;
+    const touchDist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    viewport.addEventListener('touchstart', event => {
+        suppressMouseUntil = performance.now() + 600;
+        if (event.touches.length === 2) {
+            stopZoom();
+            tapTile = -1;
+            pinchDist = touchDist(event.touches[0], event.touches[1]);
+            pinchZoom = zoom;
+        }
+        else if (event.touches.length === 1) {
+            const t0 = event.touches[0];
+            tapTile = tileAtPoint(t0.clientX, t0.clientY);
+            tapX = t0.clientX;
+            tapY = t0.clientY;
+        }
+    }, { passive: true });
+    viewport.addEventListener('touchmove', event => {
+        if (event.touches.length === 2 && pinchDist > 0) {
+            event.preventDefault();
+            const t0 = event.touches[0], t1 = event.touches[1];
+            const dist = touchDist(t0, t1);
+            applyZoom(pinchZoom * (dist / pinchDist), (t0.clientX + t1.clientX) / 2, (t0.clientY + t1.clientY) / 2, true);
+            suppressClickUntil = performance.now() + 300;
+        }
+        else if (tapTile >= 0 && event.touches.length === 1) {
+            const t0 = event.touches[0];
+            if (Math.hypot(t0.clientX - tapX, t0.clientY - tapY) > 10)
+                tapTile = -1;
+        }
+    }, { passive: false });
+    viewport.addEventListener('touchend', event => {
+        if (pinchDist > 0 && event.touches.length < 2) {
+            pinchDist = 0;
+            suppressClickUntil = performance.now() + 300;
+        }
+        else if (tapTile >= 0 && event.touches.length === 0) {
+            const i = tapTile;
+            tapTile = -1;
+            if (performance.now() >= suppressClickUntil) {
+                showFocus = false;
+                move(i, marking);
+            }
+        }
+    }, { passive: true });
+    viewport.addEventListener('touchcancel', () => { pinchDist = 0; tapTile = -1; }, { passive: true });
+    viewport.addEventListener('scroll', () => scheduleCanvas(), { passive: true });
+    window.addEventListener('resize', () => { if (!root.hidden)
+        scheduleCanvas(); });
+    function scheduleCanvas() {
+        if (canvasFrame || root.hidden)
+            return;
+        canvasFrame = requestAnimationFrame(now => {
+            canvasFrame = 0;
+            drawCanvas(now);
+        });
+    }
+    function fillRounded(c, x, y, w, h, r) {
+        if (r <= 0.5) {
+            c.fillRect(x, y, w, h);
+            return;
+        }
+        c.beginPath();
+        c.roundRect(x, y, w, h, r);
+        c.fill();
+    }
+    function drawCanvas(now = performance.now()) {
+        if (!ctx || root.hidden)
+            return;
+        const w = viewport.clientWidth;
+        const h = viewport.clientHeight;
+        if (!w || !h)
+            return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.style.left = viewport.offsetLeft + 'px';
+        canvas.style.top = viewport.offsetTop + 'px';
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+        if (canvas.width !== pw || canvas.height !== ph) {
+            canvas.width = pw;
+            canvas.height = ph;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        const vRect = viewport.getBoundingClientRect();
+        const bRect = board.getBoundingClientRect();
+        const { side } = game.board;
+        if (!bRect.width)
+            return;
+        const animate = canAnimate();
+        let shakeOffset = 0;
+        let needsMore = false;
+        if (animate && shakeStart > 0) {
+            const tShake = (now - shakeStart) / 280;
+            if (tShake < 1) {
+                shakeOffset = Math.sin(tShake * Math.PI * 5) * (1 - tShake) * 6;
+                needsMore = true;
+            }
+            else
+                shakeStart = 0;
+        }
+        else
+            shakeStart = 0;
+        const winElapsed = animate && winStart > 0 ? now - winStart : -1;
+        if (winElapsed >= 0 && winElapsed < 650)
+            needsMore = true;
+        else
+            winStart = 0;
+        const pitch = bRect.width / side;
+        const ox = bRect.left - vRect.left + shakeOffset;
+        const oy = bRect.top - vRect.top;
+        const c0 = Math.max(0, Math.floor(-ox / pitch));
+        const c1 = Math.min(side - 1, Math.ceil((w - ox) / pitch));
+        const r0 = Math.max(0, Math.floor(-oy / pitch));
+        const r1 = Math.min(side - 1, Math.ceil((h - oy) / pitch));
+        const style = getComputedStyle(document.body);
+        const cMatch = style.getPropertyValue('--match').trim() || '#c2e7d4';
+        const cSelected = style.getPropertyValue('--selected').trim() || '#99dbbe';
+        const cSurface = style.getPropertyValue('--surface').trim() || '#fffffc';
+        const cLine = style.getPropertyValue('--line').trim() || '#acc2b9';
+        const cPink = style.getPropertyValue('--pink').trim() || '#ffe4db';
+        const cRed = style.getPropertyValue('--red').trim() || '#d14e4a';
+        const cAccent = style.getPropertyValue('--accent').trim() || '#18765f';
+        const cInk = style.getPropertyValue('--ink').trim() || '#1a3934';
+        const dark = document.body.dataset.mode === 'dark';
+        const numColors = dark
+            ? ['', '#91caff', '#92edc3', '#ffa591', '#d8b6ff', '#ffbed4', '#7beaf5', cInk, cInk]
+            : ['', '#2866bd', '#137750', '#c14730', '#7351b5', '#973750', '#04748b', cInk, cInk];
+        const gap = pitch >= 10 ? 1 : 0;
+        const radius = pitch >= 14 ? Math.min(4, pitch * 0.09) : 0;
+        const lost = game.hit >= 0;
+        const bx = Math.max(0, ox), by = Math.max(0, oy);
+        const bx2 = Math.min(w, ox + bRect.width), by2 = Math.min(h, oy + bRect.height);
+        if (bx2 > bx && by2 > by) {
+            ctx.fillStyle = cLine;
+            ctx.globalAlpha = 0.55;
+            ctx.fillRect(bx, by, bx2 - bx, by2 - by);
+            ctx.globalAlpha = 1;
+        }
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const fontSize = Math.max(7, Math.floor(pitch * 0.52));
+        ctx.font = '700 ' + fontSize + 'px "Segoe UI",system-ui,sans-serif';
+        for (const [k, item] of animItems) {
+            if (!animate || now >= item.start + item.duration)
+                animItems.delete(k);
+        }
+        if (animItems.size > 0)
+            needsMore = true;
+        for (let r = r0; r <= r1; r++) {
+            const y = oy + r * pitch;
+            const row = r * side;
+            for (let c = c0; c <= c1; c++) {
+                const i = row + c;
+                const x = ox + c * pitch;
+                const open = game.isOpen(i);
+                const flag = game.isFlag(i);
+                const mine = lost && game.isMine(i);
+                const wrong = lost && flag && !mine;
+                const size = Math.max(1, pitch - gap);
+                const cx = x + size / 2, cy = y + size / 2;
+                const anim = animate ? animItems.get(i) : undefined;
+                let tileScale = 1, tileAlpha = 1, iconScale = 1;
+                if (anim) {
+                    const p = Math.min(1, Math.max(0, (now - anim.start) / anim.duration));
+                    if (anim.kind === 'reveal') {
+                        if (now < anim.start) {
+                            // Still waiting for wave delay: draw covered tile before popping open.
+                            ctx.fillStyle = cMatch;
+                            fillRounded(ctx, x, y, size, size, radius);
+                            continue;
+                        }
+                        const ease = 1 - Math.pow(1 - p, 3);
+                        tileScale = 0.84 + 0.16 * ease;
+                        tileAlpha = 0.4 + 0.6 * ease;
+                    }
+                    else if (anim.kind === 'flag') {
+                        iconScale = p < 0.65 ? 0.35 + (p / 0.65) * 0.8 : 1.15 - ((p - 0.65) / 0.35) * 0.15;
+                    }
+                    else if (anim.kind === 'hit') {
+                        tileScale = p < 0.45 ? 0.84 + (p / 0.45) * 0.24 : 1.08 - ((p - 0.45) / 0.55) * 0.08;
+                    }
+                }
+                if (winElapsed >= 0 && flag) {
+                    const delay = Math.min(260, (r + c) * 12);
+                    const p = (winElapsed - delay) / 340;
+                    if (p > 0 && p < 1)
+                        iconScale = 1 + Math.sin(p * Math.PI) * 0.18;
+                }
+                const isCovered = !open && !mine && !wrong;
+                if (tileScale !== 1 || tileAlpha !== 1) {
+                    ctx.save();
+                    ctx.globalAlpha = tileAlpha;
+                    ctx.translate(cx, cy);
+                    ctx.scale(tileScale, tileScale);
+                    ctx.translate(-cx, -cy);
+                }
+                if (i === game.hit)
+                    ctx.fillStyle = '#e45a45';
+                else if (wrong)
+                    ctx.fillStyle = cPink;
+                else if (open || mine)
+                    ctx.fillStyle = cSurface;
+                else
+                    ctx.fillStyle = i === hoverTile && !game.over ? cSelected : cMatch;
+                fillRounded(ctx, x, y, size, size, isCovered ? radius : 0);
+                if (pitch >= 7) {
+                    if (iconScale !== 1) {
+                        ctx.save();
+                        ctx.translate(cx, cy);
+                        ctx.scale(iconScale, iconScale);
+                        ctx.translate(-cx, -cy);
+                    }
+                    if (wrong) {
+                        const s = size * 0.24;
+                        ctx.strokeStyle = cRed;
+                        ctx.lineWidth = Math.max(1.5, size * 0.08);
+                        ctx.lineCap = 'round';
+                        ctx.beginPath();
+                        ctx.moveTo(cx - s, cy - s);
+                        ctx.lineTo(cx + s, cy + s);
+                        ctx.moveTo(cx + s, cy - s);
+                        ctx.lineTo(cx - s, cy + s);
+                        ctx.stroke();
+                    }
+                    else if (flag) {
+                        const s = size * 0.28;
+                        ctx.strokeStyle = cInk;
+                        ctx.lineWidth = Math.max(1.5, size * 0.08);
+                        ctx.lineCap = 'round';
+                        ctx.beginPath();
+                        ctx.moveTo(cx - s * 0.2, cy + s);
+                        ctx.lineTo(cx - s * 0.2, cy - s);
+                        ctx.moveTo(cx - s * 0.85, cy + s);
+                        ctx.lineTo(cx + s * 0.85, cy + s);
+                        ctx.stroke();
+                        ctx.fillStyle = '#f76145';
+                        ctx.beginPath();
+                        ctx.moveTo(cx - s * 0.1, cy - s);
+                        ctx.lineTo(cx + s, cy - s * 0.42);
+                        ctx.lineTo(cx - s * 0.1, cy + s * 0.16);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                    else if (mine) {
+                        const mColor = i === game.hit ? '#ffffff' : cInk;
+                        const mr = size * 0.22;
+                        const spike = size * 0.32;
+                        ctx.strokeStyle = mColor;
+                        ctx.lineWidth = Math.max(1.4, size * 0.075);
+                        ctx.lineCap = 'round';
+                        ctx.beginPath();
+                        ctx.moveTo(cx - spike, cy);
+                        ctx.lineTo(cx + spike, cy);
+                        ctx.moveTo(cx, cy - spike);
+                        ctx.lineTo(cx, cy + spike);
+                        const ds = spike * 0.72;
+                        ctx.moveTo(cx - ds, cy - ds);
+                        ctx.lineTo(cx + ds, cy + ds);
+                        ctx.moveTo(cx + ds, cy - ds);
+                        ctx.lineTo(cx - ds, cy + ds);
+                        ctx.stroke();
+                        ctx.fillStyle = mColor;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, mr, 0, Math.PI * 2);
+                        ctx.fill();
+                        if (size >= 16) {
+                            ctx.fillStyle = i === game.hit ? '#e45a45' : cSurface;
+                            ctx.beginPath();
+                            ctx.arc(cx - mr * 0.35, cy - mr * 0.35, mr * 0.24, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+                    else if (open) {
+                        const n = game.clue(i);
+                        if (n > 0) {
+                            ctx.fillStyle = numColors[n] || cInk;
+                            ctx.fillText(String(n), cx, cy + size * 0.03);
+                        }
+                    }
+                    if (iconScale !== 1)
+                        ctx.restore();
+                }
+                if (tileScale !== 1 || tileAlpha !== 1)
+                    ctx.restore();
+                if (showFocus && i === focus) {
+                    ctx.strokeStyle = cAccent;
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(x + 1, y + 1, Math.max(1, size - 2), Math.max(1, size - 2));
+                }
+            }
+        }
+        if (needsMore)
+            scheduleCanvas();
+    }
+    function renderSettings(container) {
+        const m = text();
+        const box = document.createElement('div');
+        box.className = 'mine-pref';
+        const modeHeading = document.createElement('div');
+        modeHeading.className = 'mine-pref-title';
+        modeHeading.textContent = m.modeTitle;
+        const modeGroup = document.createElement('div');
+        modeGroup.className = 'record-filter';
+        const normalBtn = document.createElement('button');
+        const expertBtn = document.createElement('button');
+        normalBtn.textContent = m.normal;
+        expertBtn.textContent = m.expert;
+        function syncMode() {
+            normalBtn.setAttribute('aria-pressed', String(game.mode === 'normal'));
+            expertBtn.setAttribute('aria-pressed', String(game.mode === 'expert'));
+        }
+        normalBtn.onclick = () => { if (game.mode !== 'normal')
+            start('normal'); };
+        expertBtn.onclick = () => { if (game.mode !== 'expert')
+            start('expert'); };
+        syncMode();
+        modeGroup.append(normalBtn, expertBtn);
+        const modeDivider = document.createElement('hr');
+        modeDivider.className = 'settings-divider';
+        box.append(modeHeading, modeGroup, modeDivider);
+        const heading = document.createElement('div');
+        heading.className = 'mine-pref-title';
+        heading.textContent = m.tapAction;
+        const group = document.createElement('div');
+        group.className = 'record-filter';
+        const digBtn = document.createElement('button');
+        const flagBtn = document.createElement('button');
+        digBtn.textContent = m.dig;
+        flagBtn.textContent = m.flag;
+        function sync() {
+            digBtn.setAttribute('aria-pressed', String(!tapFlag));
+            flagBtn.setAttribute('aria-pressed', String(tapFlag));
+        }
+        digBtn.onclick = () => { tapFlag = false; marking = false; savePrefs(); sync(); render(); };
+        flagBtn.onclick = () => { tapFlag = true; marking = true; savePrefs(); sync(); render(); };
+        sync();
+        group.append(digBtn, flagBtn);
+        const tapHelp = document.createElement('small');
+        tapHelp.textContent = m.tapHelp;
+        box.append(heading, group, tapHelp);
+        if (!isMobileUI()) {
+            const divider = document.createElement('hr');
+            divider.className = 'settings-divider';
+            const toggle = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = swapButtons;
+            input.onchange = () => {
+                swapButtons = input.checked;
+                tapFlag = swapButtons;
+                marking = swapButtons;
+                savePrefs();
+                sync();
+                render();
+            };
+            toggle.append(m.swapButtons, input);
+            const help = document.createElement('small');
+            help.textContent = m.swapHelp;
+            box.append(divider, toggle, help);
+        }
+        const animDivider = document.createElement('hr');
+        animDivider.className = 'settings-divider';
+        const animToggle = document.createElement('label');
+        const animInput = document.createElement('input');
+        animInput.type = 'checkbox';
+        animInput.checked = animations;
+        animInput.onchange = () => {
+            animations = animInput.checked;
+            savePrefs();
+            render();
+        };
+        animToggle.append(m.animations, animInput);
+        const animHelp = document.createElement('small');
+        animHelp.textContent = m.animHelp;
+        box.append(animDivider, animToggle, animHelp);
+        container.append(box);
+    }
+    button('mineOptions').onclick = () => {
+        modal(text().settings);
+        renderSettings(content);
+    };
     button('mineNormal').onclick = () => { if (game.mode !== 'normal')
         start('normal'); };
     button('mineExpert').onclick = () => { if (game.mode !== 'expert')
@@ -2713,25 +7484,20 @@ function minesGame() {
     }
     function render() {
         const m = text();
-        const { side, level, cells } = game.board;
-        if (tiles.length !== cells.length) {
-            tiles.length = 0;
-            tiles.push(...cells.map(createTile));
-            board.style.setProperty('--side', String(side));
-            board.replaceChildren(...tiles);
-        }
-        get('#mineSetup span').textContent = side + '×' + side + ' · ' + t[level];
-        button('mineSetup').title = m.setup;
-        get('#mineRating b').textContent = String(game.benchmark || '—');
-        button('mineRating').title = m.rating;
-        renderZoom();
+        const { side, level } = game.board;
+        root.classList.toggle('no-anim', !animations);
+        board.style.setProperty('--side', String(side));
+        const colon = document.documentElement.lang === 'en' ? ': ' : '：';
+        get('#mineSetup span').textContent = t.difficulty + colon + side + '×' + side + ' · ' + t[level];
+        label('mineRestart', m.restart);
+        label('mineOptions', m.settings);
         const lost = game.hit >= 0;
         const expert = game.mode === 'expert';
-        const remaining = game.board.total - game.flags.size;
+        const remaining = game.board.total - game.flagCount;
         showTime();
         label('mineBoard', m.title);
         label('minePause', t.pause);
-        button('minePause').disabled = !game.open.size || game.over;
+        button('minePause').disabled = !game.openCount || game.over;
         button('mineNormal').textContent = m.normal;
         button('mineExpert').textContent = m.expert;
         button('mineNormal').setAttribute('aria-pressed', String(!expert));
@@ -2739,13 +7505,19 @@ function minesGame() {
         get('.mine-count b').textContent = String(remaining);
         get('.mine-count span').textContent = m.flags;
         get('.mine-count').title = m.flags;
+        const statusText = game.won ? m.win : game.guessed ? m.guess : lost ? m.loss :
+            game.openCount ? m.playing : m.ready;
         get('.mine-message').classList.toggle('lost', lost);
-        get('.mine-message h2').textContent = game.won ? m.win : game.guessed ? m.guess : lost ? m.loss :
-            game.open.size ? m.playing : m.ready;
+        get('.mine-message h2').textContent = statusText;
         get('.mine-message p').textContent = game.won ? m.result : game.guessed ? m.changed : lost ? m.exploded :
             expert ? m.expertRule : m.normalRule;
-        progress.max = game.board.cells.length - game.board.total;
-        progress.value = game.open.size;
+        const overlay = get('#mineOverlay');
+        overlay.hidden = !game.over;
+        overlay.classList.toggle('lost', lost);
+        get('#mineOutcome').textContent = statusText;
+        get('#mineFloatRestart span').textContent = m.restart;
+        progress.max = game.cellCount - game.board.total;
+        progress.value = game.openCount;
         progress.setAttribute('aria-label', m.progress);
         get('.mine-progress span').textContent = m.progress;
         get('.mine-progress b').textContent = progress.value + ' / ' + progress.max;
@@ -2755,24 +7527,7 @@ function minesGame() {
         button('mineFlag').setAttribute('aria-pressed', String(marking));
         button('mineDig').disabled = button('mineFlag').disabled = game.over;
         get('#mineNew span').textContent = t.newGame;
-        tiles.forEach((tile, i) => {
-            const n = game.open.has(i) ? game.clue(i) : undefined;
-            const flag = game.flags.has(i);
-            const mine = lost && game.layout.has(i);
-            const wrong = lost && flag && !mine;
-            drawTile(tile, n, wrong ? 'cross' : flag ? 'pennant' : mine ? 'mineIcon' : undefined);
-            if (wrong || mine)
-                tile.classList.remove('covered');
-            if (wrong)
-                tile.classList.add('missed');
-            if (i === game.hit)
-                tile.classList.add('hit');
-            tile.disabled = game.over;
-            tile.tabIndex = i === focus ? 0 : -1;
-            const at = t.at.replace('{r}', String(Math.floor(i / side) + 1)).replace('{c}', String(i % side + 1));
-            const state = wrong ? m.wrong : flag ? m.marked : mine ? m.mine : n ?? m.closed;
-            tile.setAttribute('aria-label', at + ' · ' + state);
-        });
+        scheduleCanvas();
     }
     function preview() {
         const sample = document.createElement('div');
@@ -2789,14 +7544,1999 @@ function minesGame() {
         id: 'mines', title: () => text().title, category: () => t.category, description: () => text().intro,
         preview, resumable,
         render: () => { last = performance.now(); render(); },
-        leave: () => { tick(); persist(); if (game.over)
+        leave: () => { stopPan(); stopZoom(); resetMouseState(); tick(); persist(); if (game.over)
             start(game.mode); },
         help: () => {
             modal(t.help);
             const m = text();
-            [m.rules, m.controls, m.modes].forEach(paragraph);
-        }
+            function section(title, items) {
+                const wrap = document.createElement('div');
+                wrap.className = 'mine-help-section';
+                const h3 = document.createElement('h3');
+                h3.textContent = title;
+                wrap.append(h3);
+                for (const line of items) {
+                    const p = document.createElement('p');
+                    p.textContent = line;
+                    wrap.append(p);
+                }
+                content.append(wrap);
+            }
+            section(m.gameplayTitle, [m.rules, m.modes]);
+            section(m.controlsTitle, [m.controls, m.keyControls]);
+        },
+        settings: renderSettings
     };
+}
+function hexcellsGame() {
+    const key = 'hexcells.v1';
+    const prefsKey = 'hexcells.prefs.v1';
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const HEX_R = 34;
+    const HEX_DRAW_R = 31.2;
+    const root = get('#hexcells');
+    const board = get('#hexBoard');
+    const viewport = get('#hexWindow');
+    const timer = get('#hexcells time');
+    const progress = get('#hexcells progress');
+    const text = () => hexcellsText[document.documentElement.lang];
+    const saved = read(key);
+    const savedPrefs = read(prefsKey);
+    let swapButtons = isObject(savedPrefs) && savedPrefs.swapButtons === true;
+    let tapBlack = isObject(savedPrefs) && typeof savedPrefs.tapBlack === 'boolean'
+        ? savedPrefs.tapBlack : swapButtons;
+    let autoDim = !isObject(savedPrefs) || savedPrefs.autoDim !== false;
+    let animations = !isObject(savedPrefs) || savedPrefs.animations !== false;
+    const savePrefs = () => save(prefsKey, { swapButtons, tapBlack, autoDim, animations });
+    const isMobileUI = () => window.matchMedia('(pointer: coarse), (max-width: 860px)').matches;
+    const isDesktopLayout = () => window.matchMedia('(min-width: 861px)').matches;
+    const savedObj = isObject(saved) ? saved : null;
+    const restored = savedObj ? Hexcells.Game.restore(savedObj.game) : null;
+    let game = restored ?? new Hexcells.Game('easy');
+    let elapsed = restored && savedObj && typeof savedObj.elapsed === 'number' && Number.isFinite(savedObj.elapsed)
+        ? Math.max(0, savedObj.elapsed) : 0;
+    let last = performance.now();
+    let modeBlack = tapBlack;
+    let zoom = 1;
+    // Interactive highlight & hint state
+    let activeFlowerCell = -1;
+    let activeLineId = -1;
+    let activeHint = null;
+    let wrongFlashCell = -1;
+    let wrongFlashTimer = 0;
+    let animRevealCell = -1;
+    let animWin = false;
+    let focusCell = 0;
+    // Mouse & touch gesture state (mirrors mines-ui.ts)
+    let suppressClickUntil = 0;
+    let suppressMouseUntil = 0;
+    let downKind = '';
+    let downId = -1;
+    let downButton = -1;
+    let leftDown = false;
+    let rightDown = false;
+    let bothDragging = false;
+    let dragX = 0;
+    let dragY = 0;
+    let svgEl = null;
+    let cellEls = [];
+    let lineEls = [];
+    let guideLayer = null;
+    let renderedPuzzleKey = '';
+    let cellCenters = [];
+    const resumable = () => !game.won && game.started;
+    function persist() {
+        save(key, { game: game.toJSON(), elapsed });
+    }
+    function showTime() {
+        const seconds = Math.floor(elapsed / 1000);
+        timer.textContent = [Math.floor(seconds / 60), seconds % 60]
+            .map(n => String(n).padStart(2, '0')).join(':');
+    }
+    function tick() {
+        const now = performance.now();
+        if (game.started && !game.won && !root.hidden && !document.hidden && !dialog.open) {
+            elapsed += now - last;
+            showTime();
+        }
+        last = now;
+    }
+    window.setInterval(tick, 500);
+    document.addEventListener('visibilitychange', () => {
+        last = performance.now();
+        if (!root.hidden)
+            persist();
+    });
+    window.addEventListener('pagehide', () => { if (!root.hidden)
+        persist(); });
+    function svgCreate(tag) {
+        return document.createElementNS(SVG_NS, tag);
+    }
+    function hexPoints(cx, cy, r) {
+        const pts = [];
+        for (let i = 0; i < 6; i++) {
+            const a = (Math.PI / 3) * i;
+            pts.push((cx + r * Math.cos(a)).toFixed(2) + ',' + (cy + r * Math.sin(a)).toFixed(2));
+        }
+        return pts.join(' ');
+    }
+    function clearFeedback() {
+        activeHint = null;
+        if (wrongFlashTimer) {
+            window.clearTimeout(wrongFlashTimer);
+            wrongFlashTimer = 0;
+        }
+        wrongFlashCell = -1;
+    }
+    function actOnCell(id, asBlack) {
+        if (game.won || dialog.open)
+            return;
+        tick();
+        focusCell = id;
+        const cell = game.puzzle.cells[id];
+        if (!cell)
+            return;
+        // Clicking an already-revealed cell: handle flower highlight / dim toggle
+        if (game.revealed.has(id)) {
+            if (asBlack) {
+                // Secondary action on a revealed clue cell toggles manual dim
+                if ((!cell.isBlue && cell.neighborClue) || (cell.isBlue && cell.flowerClue !== null)) {
+                    game.toggleDimCell(id);
+                    tone(320);
+                    renderBoardState();
+                    persist();
+                }
+            }
+            else if (cell.isBlue && cell.flowerClue !== null) {
+                activeLineId = -1;
+                activeFlowerCell = activeFlowerCell === id ? -1 : id;
+                tone(440);
+                renderBoardState();
+            }
+            return;
+        }
+        clearFeedback();
+        const prevWon = game.won;
+        const res = game.act(id, asBlack ? 'black' : 'blue');
+        if (res === 'ok') {
+            animRevealCell = animations ? id : -1;
+            animWin = animations && !prevWon && game.won;
+            if (game.won) {
+                activeFlowerCell = -1;
+                activeLineId = -1;
+                tone(660);
+                tone(880, 0.13);
+            }
+            else {
+                tone(asBlack ? 420 : 560);
+            }
+        }
+        else if (res === 'wrong') {
+            wrongFlashCell = id;
+            tone(160);
+            if (wrongFlashTimer)
+                window.clearTimeout(wrongFlashTimer);
+            wrongFlashTimer = window.setTimeout(() => {
+                wrongFlashCell = -1;
+                wrongFlashTimer = 0;
+                renderBoardState();
+            }, 650);
+        }
+        render();
+        persist();
+    }
+    function actOnLine(lineId, secondary) {
+        if (dialog.open)
+            return;
+        const line = game.puzzle.lines[lineId];
+        if (!line)
+            return;
+        if (secondary) {
+            game.toggleDimLine(lineId);
+            tone(320);
+            renderBoardState();
+            persist();
+        }
+        else {
+            activeFlowerCell = -1;
+            activeLineId = activeLineId === lineId ? -1 : lineId;
+            tone(440);
+            renderBoardState();
+        }
+    }
+    // ---- Mouse & Touch Controls (mirrors mines-ui.ts) ----
+    function hitTarget(target) {
+        if (!(target instanceof Element))
+            return { kind: '', id: -1 };
+        const cellEl = target.closest('.hex-cell');
+        if (cellEl && cellEl.dataset.id !== undefined) {
+            return { kind: 'cell', id: Number(cellEl.dataset.id) };
+        }
+        const lineEl = target.closest('.hex-line-clue');
+        if (lineEl && lineEl.dataset.line !== undefined) {
+            return { kind: 'line', id: Number(lineEl.dataset.line) };
+        }
+        return { kind: '', id: -1 };
+    }
+    function resetMouseState() {
+        leftDown = rightDown = bothDragging = false;
+        downKind = '';
+        downId = downButton = -1;
+        viewport.classList.remove('dragging');
+    }
+    viewport.oncontextmenu = event => event.preventDefault();
+    viewport.addEventListener('mousedown', event => {
+        if (performance.now() < suppressMouseUntil)
+            return;
+        if (event.button === 0)
+            leftDown = true;
+        else if (event.button === 2)
+            rightDown = true;
+        else
+            return;
+        if (leftDown && rightDown) {
+            bothDragging = true;
+            downKind = '';
+            downId = downButton = -1;
+            dragX = event.clientX;
+            dragY = event.clientY;
+            viewport.classList.add('dragging');
+            event.preventDefault();
+            return;
+        }
+        if (!bothDragging) {
+            const hit = hitTarget(event.target);
+            downKind = hit.kind;
+            downId = hit.id;
+            downButton = event.button;
+        }
+    });
+    window.addEventListener('mousemove', event => {
+        if (!bothDragging)
+            return;
+        if ((event.buttons & 3) !== 3) {
+            viewport.classList.remove('dragging');
+            return;
+        }
+        viewport.scrollLeft -= event.clientX - dragX;
+        viewport.scrollTop -= event.clientY - dragY;
+        dragX = event.clientX;
+        dragY = event.clientY;
+    });
+    window.addEventListener('mouseup', event => {
+        if (performance.now() < suppressMouseUntil)
+            return;
+        if (event.button !== 0 && event.button !== 2)
+            return;
+        const wasDragging = bothDragging;
+        const pressedKind = downKind;
+        const pressedId = downId;
+        const pressedButton = downButton;
+        if (event.button === 0)
+            leftDown = false;
+        else
+            rightDown = false;
+        downKind = '';
+        downId = downButton = -1;
+        viewport.classList.remove('dragging');
+        if (wasDragging) {
+            suppressClickUntil = performance.now() + 120;
+            if (!leftDown && !rightDown)
+                bothDragging = false;
+            return;
+        }
+        if (pressedId >= 0 && pressedButton === event.button) {
+            suppressClickUntil = performance.now() + 120;
+            const nowHit = hitTarget(event.target);
+            if (nowHit.kind === pressedKind && nowHit.id === pressedId) {
+                if (pressedKind === 'cell') {
+                    const isRight = pressedButton === 2;
+                    const cell = game.puzzle.cells[pressedId];
+                    if (cell && game.revealed.has(pressedId)) {
+                        actOnCell(pressedId, isRight);
+                    }
+                    else {
+                        const asBlack = isRight ? !swapButtons : modeBlack;
+                        actOnCell(pressedId, asBlack);
+                    }
+                }
+                else if (pressedKind === 'line') {
+                    actOnLine(pressedId, pressedButton === 2);
+                }
+            }
+        }
+    });
+    // Tap/click fallback for touch screens
+    viewport.addEventListener('click', event => {
+        if (performance.now() < suppressClickUntil)
+            return;
+        const hit = hitTarget(event.target);
+        if (hit.kind === 'cell') {
+            const cell = game.puzzle.cells[hit.id];
+            if (cell && game.revealed.has(hit.id))
+                actOnCell(hit.id, false);
+            else
+                actOnCell(hit.id, modeBlack);
+        }
+        else if (hit.kind === 'line') {
+            actOnLine(hit.id, false);
+        }
+        else if (activeFlowerCell >= 0 || activeLineId >= 0) {
+            activeFlowerCell = -1;
+            activeLineId = -1;
+            renderBoardState();
+        }
+    });
+    // ---- Keyboard Pan & Focus (mirrors mines-ui.ts) ----
+    const heldDirs = new Set();
+    let panFrame = 0;
+    let panLast = 0;
+    function stopPan() {
+        heldDirs.clear();
+        if (panFrame) {
+            cancelAnimationFrame(panFrame);
+            panFrame = 0;
+        }
+    }
+    function stepPan(now) {
+        if (!heldDirs.size || root.hidden || dialog.open) {
+            stopPan();
+            return;
+        }
+        const dt = Math.min(0.05, (now - panLast) / 1000);
+        panLast = now;
+        const dx = (heldDirs.has('right') ? 1 : 0) - (heldDirs.has('left') ? 1 : 0);
+        const dy = (heldDirs.has('down') ? 1 : 0) - (heldDirs.has('up') ? 1 : 0);
+        const speed = 560;
+        if (dx)
+            viewport.scrollLeft += dx * speed * dt;
+        if (dy)
+            viewport.scrollTop += dy * speed * dt;
+        panFrame = requestAnimationFrame(stepPan);
+    }
+    function moveFocus(dir) {
+        if (!cellCenters.length)
+            return;
+        const cur = cellCenters[focusCell] ?? cellCenters[0];
+        const vx = dir === 'right' ? 1 : dir === 'left' ? -1 : 0;
+        const vy = dir === 'down' ? 1 : dir === 'up' ? -1 : 0;
+        let best = -1;
+        let bestScore = Infinity;
+        for (let i = 0; i < cellCenters.length; i++) {
+            if (i === focusCell)
+                continue;
+            const p = cellCenters[i];
+            const dx = p.x - cur.x;
+            const dy = p.y - cur.y;
+            const proj = dx * vx + dy * vy;
+            if (proj <= 5)
+                continue;
+            const perp = Math.abs(dx * vy - dy * vx);
+            const score = proj + perp * 2.2;
+            if (score < bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+        if (best >= 0) {
+            if (cellEls[focusCell])
+                cellEls[focusCell].tabIndex = -1;
+            focusCell = best;
+            if (cellEls[best]) {
+                cellEls[best].tabIndex = 0;
+                cellEls[best].focus();
+            }
+        }
+    }
+    const keyToDir = {
+        w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down',
+        a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right',
+    };
+    document.addEventListener('keydown', event => {
+        if (root.hidden || dialog.open || event.altKey || event.metaKey || event.ctrlKey || event.isComposing)
+            return;
+        if (event.target instanceof HTMLElement &&
+            (event.target.isContentEditable || event.target.matches('input, textarea, select')))
+            return;
+        const k = event.key.toLowerCase();
+        if (k === 'q') {
+            event.preventDefault();
+            applyZoom(zoom / 1.2);
+            return;
+        }
+        if (k === 'e') {
+            event.preventDefault();
+            applyZoom(zoom * 1.2);
+            return;
+        }
+        if (k === 'h') {
+            event.preventDefault();
+            triggerHint();
+            return;
+        }
+        if (k === 'enter' && focusCell >= 0) {
+            event.preventDefault();
+            actOnCell(focusCell, modeBlack);
+            return;
+        }
+        if (k === 'f' && focusCell >= 0) {
+            event.preventDefault();
+            actOnCell(focusCell, !modeBlack);
+            return;
+        }
+        const dir = keyToDir[k];
+        if (!dir)
+            return;
+        event.preventDefault();
+        const canScroll = viewport.scrollWidth > viewport.clientWidth + 1 ||
+            viewport.scrollHeight > viewport.clientHeight + 1;
+        if (canScroll) {
+            heldDirs.add(dir);
+            if (!panFrame) {
+                panLast = performance.now();
+                panFrame = requestAnimationFrame(stepPan);
+            }
+        }
+        else {
+            moveFocus(dir);
+        }
+    });
+    document.addEventListener('keyup', event => {
+        const dir = keyToDir[event.key.toLowerCase()];
+        if (dir)
+            heldDirs.delete(dir);
+    });
+    window.addEventListener('blur', () => { resetMouseState(); stopPan(); });
+    // ---- Zoom & Pinch (mirrors mines-ui.ts) ----
+    function minZoom() {
+        return isDesktopLayout() ? 0.6 : 1;
+    }
+    function maxZoom() {
+        return isDesktopLayout() ? 2.8 : 3.2;
+    }
+    function defaultZoom() {
+        return isDesktopLayout() ? 1.55 : 1.75;
+    }
+    function applyZoom(next, clientX, clientY) {
+        const clamped = Math.min(maxZoom(), Math.max(minZoom(), next));
+        const target = Math.abs(clamped - 1) < 0.02 ? 1 : clamped;
+        if (Math.abs(target - zoom) < 0.001 && (target === 1) === (zoom === 1))
+            return;
+        const vRect = viewport.getBoundingClientRect();
+        const bRect = board.getBoundingClientRect();
+        const px = clientX !== undefined ? clientX : vRect.left + viewport.clientWidth / 2;
+        const py = clientY !== undefined ? clientY : vRect.top + viewport.clientHeight / 2;
+        const ox = px - vRect.left;
+        const oy = py - vRect.top;
+        const rx = bRect.width > 0 ? (px - bRect.left) / bRect.width : 0.5;
+        const ry = bRect.height > 0 ? (py - bRect.top) / bRect.height : 0.5;
+        zoom = target;
+        const zoomed = isDesktopLayout() ? Math.abs(zoom - 1) > 0.001 : zoom > 1;
+        board.classList.toggle('zoomed', zoomed);
+        if (zoom === 1)
+            board.style.removeProperty('--zoom');
+        else
+            board.style.setProperty('--zoom', zoom.toFixed(4));
+        if (!isDesktopLayout() && zoom === 1) {
+            viewport.scrollTo(0, 0);
+        }
+        else {
+            viewport.scrollLeft = rx * board.offsetWidth - ox;
+            viewport.scrollTop = ry * board.offsetHeight - oy;
+        }
+        renderZoom();
+    }
+    button('hexZoom').onclick = () => {
+        if (Math.abs(zoom - 1) > 0.01)
+            applyZoom(1);
+        else
+            applyZoom(defaultZoom());
+    };
+    viewport.addEventListener('wheel', event => {
+        if (dialog.open)
+            return;
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+        const delta = event.deltaY * unit;
+        if (!delta)
+            return;
+        const factor = Math.min(1.35, Math.max(0.74, Math.exp(-delta * 0.002)));
+        applyZoom(zoom * factor, event.clientX, event.clientY);
+    }, { passive: false });
+    let pinchDist = 0;
+    let pinchZoom = 1;
+    const touchDist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    viewport.addEventListener('touchstart', event => {
+        suppressMouseUntil = performance.now() + 600;
+        if (event.touches.length === 2) {
+            pinchDist = touchDist(event.touches[0], event.touches[1]);
+            pinchZoom = zoom;
+        }
+    }, { passive: true });
+    viewport.addEventListener('touchmove', event => {
+        if (event.touches.length === 2 && pinchDist > 0) {
+            event.preventDefault();
+            const t0 = event.touches[0], t1 = event.touches[1];
+            const dist = touchDist(t0, t1);
+            applyZoom(pinchZoom * (dist / pinchDist), (t0.clientX + t1.clientX) / 2, (t0.clientY + t1.clientY) / 2);
+            suppressClickUntil = performance.now() + 300;
+        }
+    }, { passive: false });
+    viewport.addEventListener('touchend', event => {
+        if (pinchDist > 0 && event.touches.length < 2) {
+            pinchDist = 0;
+            suppressClickUntil = performance.now() + 300;
+        }
+    }, { passive: true });
+    viewport.addEventListener('touchcancel', () => { pinchDist = 0; }, { passive: true });
+    function renderZoom() {
+        const zoomed = zoom > 1;
+        label('hexZoom', zoomed ? text().fit : text().zoom);
+        button('hexZoom').setAttribute('aria-pressed', String(zoomed));
+    }
+    // ---- Hint, Setup, Settings & Help Dialogs ----
+    function triggerHint() {
+        if (game.won || dialog.open)
+            return;
+        tick();
+        const d = game.hint();
+        if (!d)
+            return;
+        activeHint = d;
+        activeFlowerCell = -1;
+        activeLineId = -1;
+        focusCell = d.cellId;
+        tone(620);
+        render();
+        persist();
+    }
+    function startNew(difficulty, seed) {
+        closeModal();
+        clearFeedback();
+        activeFlowerCell = -1;
+        activeLineId = -1;
+        animRevealCell = -1;
+        animWin = false;
+        game = new Hexcells.Game(difficulty, seed);
+        elapsed = 0;
+        focusCell = 0;
+        modeBlack = tapBlack;
+        zoom = 1;
+        board.classList.remove('zoomed');
+        board.style.removeProperty('--zoom');
+        viewport.scrollTo(0, 0);
+        persist();
+        render();
+    }
+    function configure() {
+        const h = text();
+        let chosenDiff = game.puzzle.difficulty;
+        let chosenSeed = Hexcells.randomSeed();
+        modal(h.setup);
+        const group = document.createElement('fieldset');
+        const legend = document.createElement('legend');
+        legend.textContent = t.difficulty;
+        group.className = 'mine-options';
+        group.append(legend);
+        content.append(group);
+        const diffBtns = Hexcells.DIFFICULTIES.map(d => {
+            const el = document.createElement('button');
+            el.textContent = t[d];
+            el.onclick = () => { chosenDiff = d; sync(); };
+            group.append(el);
+            return el;
+        });
+        const seedLabel = document.createElement('div');
+        seedLabel.className = 'mine-pref-title';
+        seedLabel.textContent = h.seed;
+        const seedRow = document.createElement('div');
+        seedRow.className = 'hex-seed-row';
+        const seedInput = document.createElement('input');
+        seedInput.type = 'text';
+        seedInput.maxLength = 16;
+        seedInput.value = chosenSeed;
+        seedInput.setAttribute('aria-label', h.seed);
+        seedInput.oninput = () => { chosenSeed = seedInput.value; };
+        const shuffleBtn = document.createElement('button');
+        shuffleBtn.type = 'button';
+        shuffleBtn.textContent = h.randomSeed;
+        shuffleBtn.onclick = () => {
+            chosenSeed = Hexcells.randomSeed();
+            seedInput.value = chosenSeed;
+        };
+        seedRow.append(seedInput, shuffleBtn);
+        content.append(seedLabel, seedRow);
+        const summary = document.createElement('p');
+        summary.className = 'mine-summary';
+        summary.textContent = h.summary
+            .replace('{cells}', String(game.puzzle.cells.length))
+            .replace('{blue}', String(game.puzzle.totalBlue))
+            .replace('{lines}', String(game.puzzle.lines.length));
+        content.append(summary);
+        function sync() {
+            diffBtns.forEach((el, idx) => {
+                el.setAttribute('aria-pressed', String(Hexcells.DIFFICULTIES[idx] === chosenDiff));
+            });
+        }
+        sync();
+        if (resumable())
+            paragraph(t.confirm);
+        action(t.start, () => startNew(chosenDiff, chosenSeed));
+        if (game.started) {
+            action(h.reset, () => {
+                closeModal();
+                clearFeedback();
+                activeFlowerCell = -1;
+                activeLineId = -1;
+                game.reset();
+                elapsed = 0;
+                persist();
+                render();
+            }, false);
+        }
+    }
+    function renderSettings(container) {
+        const h = text();
+        const box = document.createElement('div');
+        box.className = 'mine-pref';
+        const heading = document.createElement('div');
+        heading.className = 'mine-pref-title';
+        heading.textContent = h.tapAction;
+        const group = document.createElement('div');
+        group.className = 'record-filter';
+        const blueBtn = document.createElement('button');
+        const blackBtn = document.createElement('button');
+        blueBtn.textContent = h.blue;
+        blackBtn.textContent = h.black;
+        function syncTap() {
+            blueBtn.setAttribute('aria-pressed', String(!tapBlack));
+            blackBtn.setAttribute('aria-pressed', String(tapBlack));
+        }
+        blueBtn.onclick = () => { tapBlack = false; modeBlack = false; savePrefs(); syncTap(); render(); };
+        blackBtn.onclick = () => { tapBlack = true; modeBlack = true; savePrefs(); syncTap(); render(); };
+        syncTap();
+        group.append(blueBtn, blackBtn);
+        const tapHelp = document.createElement('small');
+        tapHelp.textContent = h.tapHelp;
+        box.append(heading, group, tapHelp);
+        if (!isMobileUI()) {
+            const divider = document.createElement('hr');
+            divider.className = 'settings-divider';
+            const toggle = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = swapButtons;
+            input.onchange = () => {
+                swapButtons = input.checked;
+                tapBlack = swapButtons;
+                modeBlack = swapButtons;
+                savePrefs();
+                syncTap();
+                render();
+            };
+            toggle.append(h.swapButtons, input);
+            const help = document.createElement('small');
+            help.textContent = h.swapHelp;
+            box.append(divider, toggle, help);
+        }
+        const dimDivider = document.createElement('hr');
+        dimDivider.className = 'settings-divider';
+        const dimToggle = document.createElement('label');
+        const dimInput = document.createElement('input');
+        dimInput.type = 'checkbox';
+        dimInput.checked = autoDim;
+        dimInput.onchange = () => {
+            autoDim = dimInput.checked;
+            savePrefs();
+            renderBoardState();
+        };
+        dimToggle.append(h.autoDim, dimInput);
+        const dimHelp = document.createElement('small');
+        dimHelp.textContent = h.autoDimHelp;
+        box.append(dimDivider, dimToggle, dimHelp);
+        const animDivider = document.createElement('hr');
+        animDivider.className = 'settings-divider';
+        const animToggle = document.createElement('label');
+        const animInput = document.createElement('input');
+        animInput.type = 'checkbox';
+        animInput.checked = animations;
+        animInput.onchange = () => {
+            animations = animInput.checked;
+            savePrefs();
+            render();
+        };
+        animToggle.append(h.animations, animInput);
+        const animHelp = document.createElement('small');
+        animHelp.textContent = h.animHelp;
+        box.append(animDivider, animToggle, animHelp);
+        container.append(box);
+    }
+    button('hexSetup').onclick = button('hexNew').onclick = configure;
+    button('hexHint').onclick = triggerHint;
+    button('hexOptions').onclick = () => {
+        modal(text().settings);
+        renderSettings(content);
+    };
+    button('hexBlue').onclick = () => { modeBlack = false; render(); };
+    button('hexBlack').onclick = () => { modeBlack = true; render(); };
+    button('hexPause').onclick = () => {
+        tick();
+        modal(t.paused, true);
+        paragraph(t.time + '  ' + timer.textContent);
+        action(t.resume, closeModal);
+    };
+    // ---- SVG Board Construction & Update ----
+    function rebuildSvg() {
+        const puzzle = game.puzzle;
+        const pKey = puzzle.difficulty + ':' + puzzle.seed;
+        if (renderedPuzzleKey === pKey && svgEl)
+            return;
+        renderedPuzzleKey = pKey;
+        board.replaceChildren();
+        cellEls = [];
+        lineEls = [];
+        cellCenters = [];
+        const svg = svgCreate('svg');
+        svg.id = 'hexSvg';
+        svg.setAttribute('role', 'group');
+        svgEl = svg;
+        // Compute pixel bounds across all cells and line clue anchors
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const c of puzzle.cells) {
+            const p = Hexcells.axialToPixel(c.q, c.r, HEX_R);
+            cellCenters.push(p);
+            if (p.x - HEX_R < minX)
+                minX = p.x - HEX_R;
+            if (p.x + HEX_R > maxX)
+                maxX = p.x + HEX_R;
+            if (p.y - HEX_R < minY)
+                minY = p.y - HEX_R;
+            if (p.y + HEX_R > maxY)
+                maxY = p.y + HEX_R;
+        }
+        const linePositions = puzzle.lines.map(line => {
+            const p = Hexcells.axialToPixel(line.q, line.r, HEX_R);
+            const first = cellCenters[line.cells[0]];
+            // Pull anchor slightly closer to the first cell so it reads crisply
+            const lx = first.x + (p.x - first.x) * 0.84;
+            const ly = first.y + (p.y - first.y) * 0.84;
+            const pad = 26;
+            if (lx - pad < minX)
+                minX = lx - pad;
+            if (lx + pad > maxX)
+                maxX = lx + pad;
+            if (ly - pad < minY)
+                minY = ly - pad;
+            if (ly + pad > maxY)
+                maxY = ly + pad;
+            return { x: lx, y: ly, first };
+        });
+        const margin = 18;
+        const vbX = minX - margin;
+        const vbY = minY - margin;
+        const vbW = maxX - minX + margin * 2;
+        const vbH = maxY - minY + margin * 2;
+        svg.setAttribute('viewBox', `${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`);
+        // Guide layer (behind cells) for active line highlight
+        guideLayer = svgCreate('g');
+        svg.append(guideLayer);
+        // Cells layer
+        const cellsLayer = svgCreate('g');
+        for (const c of puzzle.cells) {
+            const p = cellCenters[c.id];
+            const g = svgCreate('g');
+            g.classList.add('hex-cell');
+            g.dataset.id = String(c.id);
+            g.tabIndex = c.id === focusCell ? 0 : -1;
+            g.setAttribute('role', 'button');
+            const poly = svgCreate('polygon');
+            poly.classList.add('hex-poly');
+            poly.setAttribute('points', hexPoints(p.x, p.y, HEX_DRAW_R));
+            g.append(poly);
+            const ring = svgCreate('polygon');
+            ring.classList.add('hex-flower-ring');
+            ring.setAttribute('points', hexPoints(p.x, p.y, HEX_DRAW_R - 6));
+            ring.style.display = 'none';
+            g.append(ring);
+            const lbl = svgCreate('text');
+            lbl.classList.add('hex-label');
+            lbl.setAttribute('x', p.x.toFixed(1));
+            lbl.setAttribute('y', p.y.toFixed(1));
+            g.append(lbl);
+            cellsLayer.append(g);
+            cellEls.push(g);
+        }
+        svg.append(cellsLayer);
+        // Line clues layer
+        const linesLayer = svgCreate('g');
+        for (let i = 0; i < puzzle.lines.length; i++) {
+            const line = puzzle.lines[i];
+            const pos = linePositions[i];
+            const g = svgCreate('g');
+            g.classList.add('hex-line-clue');
+            g.dataset.line = String(line.id);
+            g.setAttribute('role', 'button');
+            // Invisible hit target
+            const hit = svgCreate('circle');
+            hit.classList.add('hex-line-bg');
+            hit.setAttribute('cx', pos.x.toFixed(1));
+            hit.setAttribute('cy', pos.y.toFixed(1));
+            hit.setAttribute('r', '22');
+            g.append(hit);
+            // Direction arrow pointing toward first cell
+            const dx = pos.first.x - pos.x;
+            const dy = pos.first.y - pos.y;
+            const angle = Math.atan2(dy, dx);
+            const ax = pos.x + Math.cos(angle) * 18;
+            const ay = pos.y + Math.sin(angle) * 18;
+            const arrow = svgCreate('polygon');
+            arrow.classList.add('hex-line-arrow');
+            const tipX = ax + Math.cos(angle) * 5;
+            const tipY = ay + Math.sin(angle) * 5;
+            const baseX = ax - Math.cos(angle) * 3;
+            const baseY = ay - Math.sin(angle) * 3;
+            const px = -Math.sin(angle) * 4.5;
+            const py = Math.cos(angle) * 4.5;
+            arrow.setAttribute('points', `${tipX.toFixed(1)},${tipY.toFixed(1)} ${(baseX + px).toFixed(1)},${(baseY + py).toFixed(1)} ${(baseX - px).toFixed(1)},${(baseY - py).toFixed(1)}`);
+            g.append(arrow);
+            const txt = svgCreate('text');
+            txt.classList.add('hex-line-text');
+            txt.setAttribute('x', pos.x.toFixed(1));
+            txt.setAttribute('y', pos.y.toFixed(1));
+            txt.textContent = Hexcells.formatClue(line.count, line.kind);
+            g.append(txt);
+            linesLayer.append(g);
+            lineEls.push(g);
+        }
+        svg.append(linesLayer);
+        board.append(svg);
+    }
+    function renderBoardState() {
+        rebuildSvg();
+        const h = text();
+        const puzzle = game.puzzle;
+        if (svgEl)
+            svgEl.setAttribute('aria-label', h.board);
+        // Compute highlighted region set
+        const regionSet = new Set();
+        if (activeFlowerCell >= 0) {
+            for (const id of game.topo.flowers[activeFlowerCell])
+                regionSet.add(id);
+        }
+        if (activeLineId >= 0) {
+            const line = puzzle.lines[activeLineId];
+            if (line)
+                for (const id of line.cells)
+                    regionSet.add(id);
+        }
+        const hintSourceCells = new Set(activeHint?.sourceCells ?? []);
+        const hintSourceLines = new Set(activeHint?.sourceLines ?? []);
+        // Render active line guide ray
+        if (guideLayer) {
+            guideLayer.replaceChildren();
+            const guideLineIds = [];
+            if (activeLineId >= 0)
+                guideLineIds.push(activeLineId);
+            for (const lid of hintSourceLines) {
+                if (!guideLineIds.includes(lid))
+                    guideLineIds.push(lid);
+            }
+            for (const lid of guideLineIds) {
+                const line = puzzle.lines[lid];
+                if (!line || line.cells.length === 0)
+                    continue;
+                const p0 = cellCenters[line.cells[0]];
+                const p1 = cellCenters[line.cells[line.cells.length - 1]];
+                const seg = svgCreate('line');
+                seg.classList.add('hex-line-guide');
+                seg.setAttribute('x1', p0.x.toFixed(1));
+                seg.setAttribute('y1', p0.y.toFixed(1));
+                seg.setAttribute('x2', p1.x.toFixed(1));
+                seg.setAttribute('y2', p1.y.toFixed(1));
+                guideLayer.append(seg);
+            }
+        }
+        for (const c of puzzle.cells) {
+            const g = cellEls[c.id];
+            const state = game.stateOf(c.id);
+            const ring = g.children[1];
+            const lbl = g.children[2];
+            const isDimmed = game.dimmedCells.has(c.id) || (autoDim && game.isCellClueComplete(c.id));
+            const classes = ['hex-cell', 'state-' + state];
+            if (isDimmed)
+                classes.push('dimmed');
+            if (regionSet.has(c.id))
+                classes.push('hl-region');
+            if (activeFlowerCell === c.id)
+                classes.push('hl-active');
+            if (hintSourceCells.has(c.id))
+                classes.push('hl-source');
+            if (activeHint && activeHint.cellId === c.id) {
+                classes.push(activeHint.action === 'blue' ? 'hl-target-blue' : 'hl-target-black');
+            }
+            if (wrongFlashCell === c.id) {
+                classes.push('wrong-flash');
+                if (animations)
+                    classes.push('anim-wrong');
+            }
+            if (animRevealCell === c.id)
+                classes.push('anim-reveal');
+            if (animWin) {
+                classes.push('anim-win');
+                g.style.setProperty('--delay', `${(c.id % 12) * 28}ms`);
+            }
+            else {
+                g.style.removeProperty('--delay');
+            }
+            g.setAttribute('class', classes.join(' '));
+            g.tabIndex = c.id === focusCell ? 0 : -1;
+            if (state === 'hidden') {
+                lbl.textContent = '';
+                ring.style.display = 'none';
+                g.setAttribute('aria-label', h.hiddenCell);
+            }
+            else if (state === 'blue') {
+                if (c.flowerClue !== null) {
+                    lbl.textContent = String(c.flowerClue);
+                    lbl.setAttribute('class', 'hex-label');
+                    ring.style.display = '';
+                    g.setAttribute('aria-label', h.blueCell + ' · ' + h.flowerClue.replace('{n}', String(c.flowerClue)));
+                }
+                else {
+                    lbl.textContent = '';
+                    ring.style.display = 'none';
+                    g.setAttribute('aria-label', h.blueCell);
+                }
+            }
+            else {
+                ring.style.display = 'none';
+                if (c.neighborClue) {
+                    const txt = Hexcells.formatClue(c.neighborClue.count, c.neighborClue.kind);
+                    lbl.textContent = txt;
+                    lbl.setAttribute('class', 'hex-label' + (c.neighborClue.kind !== 'plain' ? ' kind-special' : ''));
+                    g.setAttribute('aria-label', h.blackCell + ' ' + txt);
+                }
+                else {
+                    lbl.textContent = '?';
+                    lbl.setAttribute('class', 'hex-label is-blank');
+                    g.setAttribute('aria-label', h.blackCell);
+                }
+            }
+        }
+        for (const line of puzzle.lines) {
+            const g = lineEls[line.id];
+            const isDimmed = game.dimmedLines.has(line.id) || (autoDim && game.isLineComplete(line.id));
+            const classes = ['hex-line-clue'];
+            if (isDimmed)
+                classes.push('dimmed');
+            if (activeLineId === line.id)
+                classes.push('hl-active');
+            if (hintSourceLines.has(line.id))
+                classes.push('hl-source');
+            g.setAttribute('class', classes.join(' '));
+            g.setAttribute('aria-label', h.lineClue.replace('{clue}', Hexcells.formatClue(line.count, line.kind)));
+        }
+        animRevealCell = -1;
+        animWin = false;
+    }
+    function hintMessage(d) {
+        const h = text();
+        const act = d.action === 'blue' ? h.actionBlue : h.actionBlack;
+        const tpl = d.source === 'neighbor' ? h.hintNeighbor
+            : d.source === 'flower' ? h.hintFlower
+                : d.source === 'line' ? h.hintLine
+                    : d.source === 'remaining' ? h.hintRemaining
+                        : h.hintCoupled;
+        return tpl.replace('{action}', act);
+    }
+    function render() {
+        const h = text();
+        root.classList.toggle('no-anim', !animations);
+        get('#hexSetup span').textContent = t[game.puzzle.difficulty] + ' · ' + game.puzzle.seed;
+        label('hexSetup', h.setup);
+        get('#hexHint span').textContent = h.hint;
+        label('hexHint', h.hint + ' (H)');
+        button('hexHint').disabled = game.won;
+        get('#hexOptions span').textContent = t.settings;
+        label('hexOptions', h.settings);
+        get('#hexRemaining').textContent = String(game.remainingBlue);
+        get('#hexRemainingLabel').textContent = h.remaining;
+        const errEl = get('#hexMistakes');
+        errEl.textContent = String(game.mistakes);
+        errEl.classList.toggle('has-err', game.mistakes > 0);
+        get('#hexMistakesLabel').textContent = h.mistakes;
+        get('#hexBlue span').textContent = h.blue;
+        get('#hexBlack span').textContent = h.black;
+        button('hexBlue').setAttribute('aria-pressed', String(!modeBlack));
+        button('hexBlack').setAttribute('aria-pressed', String(modeBlack));
+        get('#hexNew span').textContent = t.newGame;
+        label('hexPause', t.pause);
+        button('hexPause').disabled = !game.started || game.won;
+        const msg = get('.hex-message');
+        const heading = get('.hex-message h2');
+        const note = get('.hex-message p');
+        msg.classList.toggle('err', wrongFlashCell >= 0);
+        if (game.won) {
+            heading.textContent = game.mistakes === 0
+                ? h.win
+                : h.winWithMistakes.replace('{n}', String(game.mistakes));
+            note.textContent = h.summary
+                .replace('{cells}', String(game.puzzle.cells.length))
+                .replace('{blue}', String(game.puzzle.totalBlue))
+                .replace('{lines}', String(game.puzzle.lines.length));
+        }
+        else if (wrongFlashCell >= 0) {
+            heading.textContent = h.wrongMove;
+            note.textContent = h.rules;
+        }
+        else if (activeHint) {
+            heading.textContent = h.hint;
+            note.textContent = hintMessage(activeHint);
+        }
+        else if (!game.started) {
+            heading.textContent = h.ready;
+            note.textContent = h.rules;
+        }
+        else {
+            heading.textContent = h.playing;
+            note.textContent = h.summary
+                .replace('{cells}', String(game.puzzle.cells.length))
+                .replace('{blue}', String(game.puzzle.totalBlue))
+                .replace('{lines}', String(game.puzzle.lines.length));
+        }
+        get('.hex-progress span').textContent = h.progress;
+        get('.hex-progress b').textContent = game.progressCount + ' / ' + game.progressTotal;
+        progress.max = game.progressTotal;
+        progress.value = game.progressCount;
+        showTime();
+        renderZoom();
+        renderBoardState();
+    }
+    function preview() {
+        const wrap = document.createElement('div');
+        wrap.className = 'preview hex-preview';
+        wrap.setAttribute('aria-hidden', 'true');
+        const svg = svgCreate('svg');
+        svg.setAttribute('viewBox', '-105 -95 210 190');
+        const cells = [
+            { q: 0, r: 0, fill: '#34434b', stroke: '#243036', text: '{3}' },
+            { q: 1, r: -1, fill: '#189ee6', stroke: '#0d7bb8' },
+            { q: 1, r: 0, fill: '#189ee6', stroke: '#0d7bb8', text: '2' },
+            { q: 0, r: 1, fill: '#189ee6', stroke: '#0d7bb8' },
+            { q: -1, r: 1, fill: '#f0a524', stroke: '#c78110' },
+            { q: -1, r: 0, fill: '#34434b', stroke: '#243036', text: '1' },
+            { q: 0, r: -1, fill: '#f0a524', stroke: '#c78110' },
+        ];
+        for (const c of cells) {
+            const p = Hexcells.axialToPixel(c.q, c.r, 32);
+            const poly = svgCreate('polygon');
+            poly.setAttribute('points', hexPoints(p.x, p.y, 29));
+            poly.setAttribute('fill', c.fill);
+            poly.setAttribute('stroke', c.stroke);
+            poly.setAttribute('stroke-width', '2.5');
+            poly.setAttribute('stroke-linejoin', 'round');
+            svg.append(poly);
+            if (c.text) {
+                const txt = svgCreate('text');
+                txt.setAttribute('x', p.x.toFixed(1));
+                txt.setAttribute('y', p.y.toFixed(1));
+                txt.setAttribute('fill', '#ffffff');
+                txt.setAttribute('font-size', c.text.length > 1 ? '16' : '19');
+                txt.setAttribute('font-weight', '700');
+                txt.setAttribute('font-family', 'Segoe UI, system-ui, sans-serif');
+                txt.setAttribute('text-anchor', 'middle');
+                txt.setAttribute('dominant-baseline', 'central');
+                txt.textContent = c.text;
+                svg.append(txt);
+            }
+        }
+        wrap.append(svg);
+        return wrap;
+    }
+    return {
+        id: 'hexcells',
+        title: () => text().title,
+        category: () => t.category,
+        description: () => text().intro,
+        preview,
+        resumable,
+        render() {
+            last = performance.now();
+            render();
+        },
+        leave() {
+            tick();
+            resetMouseState();
+            stopPan();
+            persist();
+        },
+        help() {
+            const h = text();
+            modal(t.help);
+            const sec1 = document.createElement('section');
+            sec1.className = 'mine-help-section';
+            const h1 = document.createElement('h3');
+            h1.textContent = h.gameplayTitle;
+            const p1 = document.createElement('p');
+            p1.textContent = h.rules;
+            const p2 = document.createElement('p');
+            p2.textContent = h.clueTypes;
+            sec1.append(h1, p1, p2);
+            const sec2 = document.createElement('section');
+            sec2.className = 'mine-help-section';
+            const h2 = document.createElement('h3');
+            h2.textContent = h.controlsTitle;
+            const p3 = document.createElement('p');
+            p3.textContent = h.controls;
+            const p4 = document.createElement('p');
+            p4.textContent = h.keyControls;
+            sec2.append(h2, p3, p4);
+            content.append(sec1, sec2);
+        },
+        settings: renderSettings,
+    };
+}
+function nonogramGames() {
+    const modeKeys = {
+        mono: 'nonogram.mono.v1',
+        color: 'nonogram.color.v1',
+    };
+    const legacyKey = 'nonogram.v1';
+    const prefsKey = 'nonogram.prefs.v1';
+    const solvedKey = 'nonogram.solved.v1';
+    const root = get('#nonogram');
+    const board = get('#nonoBoard');
+    const viewport = get('#nonoWindow');
+    const colCluesEl = get('#nonoColClues');
+    const rowCluesEl = get('#nonoRowClues');
+    const gridEl = get('#nonoGrid');
+    const timer = get('#nonogram time');
+    const progress = get('#nonogram progress');
+    const paletteWrap = get('#nonoPaletteWrap');
+    const paletteEl = get('#nonoPalette');
+    const locale = () => document.documentElement.lang;
+    const text = () => nonogramText[locale()];
+    const savedPrefs = read(prefsKey);
+    let autoCross = !isObject(savedPrefs) || savedPrefs.autoCross !== false;
+    let dragLock = !isObject(savedPrefs) || savedPrefs.dragLock !== false;
+    const savePrefs = () => save(prefsKey, { autoCross, dragLock });
+    const savedSolved = read(solvedKey);
+    const solvedIds = new Set(Array.isArray(savedSolved) ? savedSolved.filter((x) => typeof x === 'string') : []);
+    const saveSolved = () => save(solvedKey, [...solvedIds]);
+    const puzzlesOf = (mode) => Nonogram.PUZZLES.filter(p => p.mode === mode);
+    function loadSlot(mode) {
+        const raw = read(modeKeys[mode]) ?? read(legacyKey);
+        const restored = isObject(raw) ? Nonogram.Game.restore(raw.game, Nonogram.findPuzzle) : null;
+        const valid = restored && restored.puzzle.mode === mode ? restored : null;
+        const game = valid ?? new Nonogram.Game(puzzlesOf(mode)[0]);
+        const elapsed = valid && isObject(raw) && typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed)
+            ? Math.max(0, raw.elapsed) : 0;
+        return {
+            game,
+            elapsed,
+            randSize: game.puzzle.size,
+            randColors: mode === 'color' ? Math.max(2, game.puzzle.palette.length) : 1,
+            randDensity: Nonogram.parseRandomId(game.puzzle.id)?.density ?? 'medium',
+        };
+    }
+    const slots = {
+        mono: loadSlot('mono'),
+        color: loadSlot('color'),
+    };
+    let currentMode = 'mono';
+    let game = slots.mono.game;
+    let last = performance.now();
+    let tool = 'fill';
+    let activeColor = 1;
+    let zoom = 1;
+    let focus = 0;
+    let hoverRow = -1;
+    let hoverCol = -1;
+    // DOM caches rebuilt when puzzle changes
+    let renderedPuzzleId = '';
+    const cellEls = [];
+    const rowClueEls = [];
+    const colClueEls = [];
+    // Drag painting state
+    let dragging = false;
+    let dragPointerId = -1;
+    let dragValue = 0;
+    let dragStartR = -1;
+    let dragStartC = -1;
+    let dragAxis = 'none';
+    let dragEdits = new Map();
+    let dragOriginCells = [];
+    const slot = () => slots[currentMode];
+    function contrastInk(hex) {
+        const clean = hex.replace('#', '');
+        const r = parseInt(clean.slice(0, 2), 16) || 0;
+        const g = parseInt(clean.slice(2, 4), 16) || 0;
+        const b = parseInt(clean.slice(4, 6), 16) || 0;
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return lum > 0.62 ? '#16201d' : '#ffffff';
+    }
+    function persist(mode = currentMode) {
+        const s = slots[mode];
+        save(modeKeys[mode], { game: s.game.toJSON(), elapsed: s.elapsed });
+    }
+    function showTime() {
+        const seconds = Math.floor(slot().elapsed / 1000);
+        timer.textContent = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
+    }
+    function tick() {
+        const now = performance.now();
+        if (game.hasProgress() && !game.won && !root.hidden && !document.hidden && !dialog.open) {
+            slot().elapsed += now - last;
+            showTime();
+        }
+        last = now;
+    }
+    window.setInterval(tick, 500);
+    document.addEventListener('visibilitychange', () => {
+        last = performance.now();
+        if (!root.hidden)
+            persist();
+    });
+    window.addEventListener('pagehide', () => { if (!root.hidden)
+        persist(); });
+    function selectPuzzle(puzzle) {
+        closeModal();
+        const s = slot();
+        game = s.game = new Nonogram.Game(puzzle);
+        s.elapsed = 0;
+        activeColor = 1;
+        tool = 'fill';
+        focus = 0;
+        hoverRow = hoverCol = -1;
+        zoom = 1;
+        board.classList.remove('zoomed');
+        board.style.removeProperty('--zoom');
+        viewport.scrollTo(0, 0);
+        persist();
+        render();
+    }
+    function nextPuzzleInMode(mode) {
+        const list = puzzlesOf(mode);
+        const curIdx = list.findIndex(p => p.id === slots[mode].game.puzzle.id);
+        for (let offset = 1; offset <= list.length; offset++) {
+            const candidate = list[(curIdx + offset) % list.length];
+            if (!solvedIds.has(candidate.id))
+                return candidate;
+        }
+        return list[(curIdx + 1) % list.length];
+    }
+    function setHighlight(r, c) {
+        if (hoverRow === r && hoverCol === c)
+            return;
+        hoverRow = r;
+        hoverCol = c;
+        updateHighlights();
+    }
+    function updateHighlights() {
+        const w = game.width;
+        const h = game.height;
+        for (let r = 0; r < h; r++)
+            rowClueEls[r]?.classList.toggle('active', r === hoverRow && !game.won);
+        for (let c = 0; c < w; c++)
+            colClueEls[c]?.classList.toggle('active', c === hoverCol && !game.won);
+        for (let i = 0; i < cellEls.length; i++) {
+            const r = Math.floor(i / w);
+            const c = i % w;
+            cellEls[i].classList.toggle('active', !game.won && (r === hoverRow || c === hoverCol));
+        }
+    }
+    function commitDrag() {
+        if (!dragging)
+            return;
+        dragging = false;
+        dragPointerId = -1;
+        if (dragEdits.size === 0)
+            return;
+        for (let i = 0; i < dragOriginCells.length; i++)
+            game.cells[i] = dragOriginCells[i];
+        const batch = [...dragEdits.entries()].map(([index, value]) => ({ index, value }));
+        dragEdits.clear();
+        const wasWon = game.won;
+        const changes = game.applyBatch(batch, autoCross);
+        if (changes.length > 0) {
+            if (game.won && !wasWon)
+                onWin();
+            else
+                tone(dragValue === Nonogram.CROSS ? 340 : dragValue === Nonogram.EMPTY ? 280 : 520);
+            persist();
+        }
+        render();
+    }
+    function onWin() {
+        if (!Nonogram.isRandomPuzzle(game.puzzle.id)) {
+            solvedIds.add(game.puzzle.id);
+            saveSolved();
+        }
+        tone(523.25, 0);
+        tone(659.25, 0.1);
+        tone(783.99, 0.2);
+        tone(1046.5, 0.32);
+    }
+    function paintCellDuringDrag(r, c) {
+        if (dragLock && dragAxis === 'none' && (r !== dragStartR || c !== dragStartC)) {
+            dragAxis = Math.abs(r - dragStartR) >= Math.abs(c - dragStartC) ? 'col' : 'row';
+        }
+        const targetR = dragAxis === 'row' ? dragStartR : r;
+        const targetC = dragAxis === 'col' ? dragStartC : c;
+        const idx = game.index(targetR, targetC);
+        if (dragEdits.get(idx) === dragValue)
+            return;
+        dragEdits.set(idx, dragValue);
+        game.cells[idx] = dragValue;
+        paintSingleCell(idx);
+        setHighlight(targetR, targetC);
+    }
+    function startDrag(r, c, isCrossAction, pointerId) {
+        if (game.won || dialog.open)
+            return;
+        tick();
+        const idx = game.index(r, c);
+        focus = idx;
+        const cur = game.cells[idx];
+        if (isCrossAction) {
+            dragValue = cur === Nonogram.CROSS ? Nonogram.EMPTY : Nonogram.CROSS;
+        }
+        else {
+            const targetColor = currentMode === 'mono' ? 1 : activeColor;
+            dragValue = cur === targetColor ? Nonogram.EMPTY : targetColor;
+        }
+        dragging = true;
+        dragPointerId = pointerId;
+        dragStartR = r;
+        dragStartC = c;
+        dragAxis = 'none';
+        dragOriginCells = [...game.cells];
+        dragEdits.clear();
+        paintCellDuringDrag(r, c);
+    }
+    function paintSingleCell(idx) {
+        const el = cellEls[idx];
+        if (!el)
+            return;
+        const val = game.cells[idx];
+        el.classList.toggle('filled', val > 0);
+        el.classList.toggle('mono-filled', val > 0 && currentMode === 'mono');
+        el.classList.toggle('crossed', val === Nonogram.CROSS);
+        if (val > 0 && currentMode === 'color') {
+            const hex = game.puzzle.palette[val - 1]?.hex ?? '#2c3e50';
+            el.style.setProperty('--cell-color', hex);
+        }
+        else {
+            el.style.removeProperty('--cell-color');
+        }
+    }
+    function buildBoardDom() {
+        renderedPuzzleId = game.puzzle.id;
+        const size = game.width;
+        board.style.setProperty('--nono-size', String(size));
+        const maxRowClues = Math.max(1, ...game.rowClues.map(c => c.length));
+        const maxColClues = Math.max(1, ...game.colClues.map(c => c.length));
+        const rowW = size === 5 ? 26 : Math.min(36, Math.max(22, maxRowClues * (size === 15 ? 5.2 : 6.4) + 6));
+        const colH = size === 5 ? 26 : Math.min(36, Math.max(22, maxColClues * (size === 15 ? 5.2 : 6.4) + 6));
+        board.style.setProperty('--nono-row-w', rowW + '%');
+        board.style.setProperty('--nono-col-h', colH + '%');
+        // Column clues
+        colClueEls.length = 0;
+        colCluesEl.replaceChildren();
+        for (let c = 0; c < game.width; c++) {
+            const col = document.createElement('div');
+            col.className = 'nono-clue-col' + ((c + 1) % 5 === 0 && c + 1 < game.width ? ' major' : '');
+            const clues = game.colClues[c];
+            if (clues.length === 0) {
+                const span = document.createElement('span');
+                span.className = 'nono-num zero';
+                span.textContent = '0';
+                col.append(span);
+            }
+            else {
+                for (const clue of clues) {
+                    const span = document.createElement('span');
+                    span.className = 'nono-num' + (currentMode === 'color' ? ' colored' : '');
+                    span.textContent = String(clue.count);
+                    if (currentMode === 'color') {
+                        const hex = game.puzzle.palette[clue.color - 1].hex;
+                        span.style.background = hex;
+                        span.style.color = contrastInk(hex);
+                    }
+                    col.append(span);
+                }
+            }
+            colClueEls.push(col);
+            colCluesEl.append(col);
+        }
+        // Row clues
+        rowClueEls.length = 0;
+        rowCluesEl.replaceChildren();
+        for (let r = 0; r < game.height; r++) {
+            const row = document.createElement('div');
+            row.className = 'nono-clue-row' + ((r + 1) % 5 === 0 && r + 1 < game.height ? ' major' : '');
+            const clues = game.rowClues[r];
+            if (clues.length === 0) {
+                const span = document.createElement('span');
+                span.className = 'nono-num zero';
+                span.textContent = '0';
+                row.append(span);
+            }
+            else {
+                for (const clue of clues) {
+                    const span = document.createElement('span');
+                    span.className = 'nono-num' + (currentMode === 'color' ? ' colored' : '');
+                    span.textContent = String(clue.count);
+                    if (currentMode === 'color') {
+                        const hex = game.puzzle.palette[clue.color - 1].hex;
+                        span.style.background = hex;
+                        span.style.color = contrastInk(hex);
+                    }
+                    row.append(span);
+                }
+            }
+            rowClueEls.push(row);
+            rowCluesEl.append(row);
+        }
+        // Cells
+        cellEls.length = 0;
+        gridEl.replaceChildren();
+        for (let r = 0; r < game.height; r++) {
+            for (let c = 0; c < game.width; c++) {
+                const idx = game.index(r, c);
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'nono-cell'
+                    + ((c + 1) % 5 === 0 && c + 1 < game.width ? ' major-c' : '')
+                    + ((r + 1) % 5 === 0 && r + 1 < game.height ? ' major-r' : '')
+                    + (c + 1 === game.width ? ' last-c' : '')
+                    + (r + 1 === game.height ? ' last-r' : '');
+                btn.dataset.r = String(r);
+                btn.dataset.c = String(c);
+                btn.oncontextmenu = e => e.preventDefault();
+                btn.onpointerdown = e => {
+                    if (e.button === 2) {
+                        e.preventDefault();
+                        startDrag(r, c, true, e.pointerId);
+                    }
+                    else if (e.button === 0) {
+                        e.preventDefault();
+                        startDrag(r, c, tool === 'cross', e.pointerId);
+                    }
+                };
+                btn.onpointerenter = () => setHighlight(r, c);
+                btn.onfocus = () => { focus = idx; setHighlight(r, c); };
+                btn.onkeydown = e => handleCellKeydown(e, r, c);
+                cellEls.push(btn);
+                gridEl.append(btn);
+            }
+        }
+    }
+    function handleCellKeydown(e, r, c) {
+        if (e.altKey || e.metaKey || e.ctrlKey)
+            return;
+        const key = e.key.toLowerCase();
+        const w = game.width;
+        const h = game.height;
+        let nr = r, nc = c;
+        if (key === 'arrowleft')
+            nc = (c - 1 + w) % w;
+        else if (key === 'arrowright')
+            nc = (c + 1) % w;
+        else if (key === 'arrowup')
+            nr = (r - 1 + h) % h;
+        else if (key === 'arrowdown')
+            nr = (r + 1) % h;
+        else if (key === ' ' || key === 'enter') {
+            e.preventDefault();
+            if (game.won)
+                return;
+            const idx = game.index(r, c);
+            const target = tool === 'cross' ? Nonogram.CROSS : (currentMode === 'mono' ? 1 : activeColor);
+            const next = game.cells[idx] === target ? Nonogram.EMPTY : target;
+            const wasWon = game.won;
+            if (game.setCell(idx, next, autoCross).length > 0) {
+                if (game.won && !wasWon)
+                    onWin();
+                else
+                    tone(next === Nonogram.CROSS ? 340 : 520);
+                persist();
+                render();
+            }
+            return;
+        }
+        else if (key === 'x') {
+            e.preventDefault();
+            if (game.won)
+                return;
+            const idx = game.index(r, c);
+            const next = game.cells[idx] === Nonogram.CROSS ? Nonogram.EMPTY : Nonogram.CROSS;
+            if (game.setCell(idx, next, autoCross).length > 0) {
+                tone(340);
+                persist();
+                render();
+            }
+            return;
+        }
+        else if (key === 'z') {
+            e.preventDefault();
+            doUndo();
+            return;
+        }
+        else if (key >= '1' && key <= '9') {
+            const colorIdx = Number(key);
+            if (currentMode === 'color' && colorIdx <= game.puzzle.palette.length) {
+                e.preventDefault();
+                activeColor = colorIdx;
+                tool = 'fill';
+                render();
+            }
+            return;
+        }
+        else {
+            return;
+        }
+        e.preventDefault();
+        const nextIdx = game.index(nr, nc);
+        cellEls[focus].tabIndex = -1;
+        focus = nextIdx;
+        cellEls[nextIdx].tabIndex = 0;
+        cellEls[nextIdx].focus();
+    }
+    window.addEventListener('pointermove', e => {
+        if (!dragging || e.pointerId !== dragPointerId)
+            return;
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        if (el instanceof HTMLElement && el.classList.contains('nono-cell')) {
+            const r = Number(el.dataset.r);
+            const c = Number(el.dataset.c);
+            if (Number.isInteger(r) && Number.isInteger(c))
+                paintCellDuringDrag(r, c);
+        }
+    });
+    window.addEventListener('pointerup', e => {
+        if (dragging && e.pointerId === dragPointerId)
+            commitDrag();
+    });
+    window.addEventListener('pointercancel', e => {
+        if (dragging && e.pointerId === dragPointerId)
+            commitDrag();
+    });
+    gridEl.addEventListener('pointerleave', () => {
+        if (!dragging)
+            setHighlight(-1, -1);
+    });
+    function doUndo() {
+        if (game.undo()) {
+            tone(300);
+            persist();
+            render();
+        }
+    }
+    function doHint() {
+        if (game.won)
+            return;
+        tick();
+        const wasWon = game.won;
+        const res = game.hint(autoCross);
+        if (!res)
+            return;
+        if (game.won && !wasWon)
+            onWin();
+        else
+            tone(680);
+        persist();
+        render();
+        const el = cellEls[res.index];
+        if (el) {
+            el.classList.remove('hint-flash');
+            void el.offsetWidth;
+            el.classList.add('hint-flash');
+        }
+    }
+    function doReset() {
+        if (!game.hasProgress())
+            return;
+        modal(text().reset);
+        paragraph(text().confirmReset);
+        action(text().reset, () => {
+            closeModal();
+            game.reset();
+            slot().elapsed = 0;
+            persist();
+            render();
+        });
+        action(t.cancel, closeModal, false);
+    }
+    function renderPalette() {
+        const isColor = currentMode === 'color';
+        paletteWrap.hidden = !isColor;
+        if (!isColor)
+            return;
+        get('#nonoPaletteLabel').textContent = text().palette;
+        paletteEl.replaceChildren();
+        game.puzzle.palette.forEach((c, idx) => {
+            const colorNum = idx + 1;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'nono-swatch';
+            btn.style.background = c.hex;
+            btn.style.color = contrastInk(c.hex);
+            btn.textContent = String(colorNum);
+            btn.setAttribute('aria-pressed', String(tool === 'fill' && activeColor === colorNum));
+            btn.setAttribute('aria-label', text().colorN.replace('{n}', String(colorNum)));
+            btn.onclick = () => {
+                activeColor = colorNum;
+                tool = 'fill';
+                render();
+            };
+            paletteEl.append(btn);
+        });
+    }
+    function buildMiniArt(puzzle) {
+        const box = document.createElement('div');
+        box.className = 'nono-thumb';
+        if (!solvedIds.has(puzzle.id)) {
+            const q = document.createElement('span');
+            q.className = 'nono-thumb-q';
+            q.textContent = '?';
+            box.append(q);
+            return box;
+        }
+        const grid = document.createElement('div');
+        grid.className = 'nono-thumb-grid';
+        grid.style.setProperty('--n', String(puzzle.size));
+        const decoded = Nonogram.decodeGrid(puzzle);
+        for (const v of decoded) {
+            const px = document.createElement('span');
+            if (v > 0) {
+                px.style.background = puzzle.mode === 'mono' ? 'var(--deep)' : puzzle.palette[v - 1].hex;
+            }
+            grid.append(px);
+        }
+        box.append(grid);
+        return box;
+    }
+    function openGallery() {
+        const m = text();
+        const modePuzzles = puzzlesOf(currentMode);
+        const modeSolvedCount = modePuzzles.filter(p => solvedIds.has(p.id)).length;
+        modal(m.gallery + ' · ' + (currentMode === 'color' ? m.colorTitle : m.title));
+        let filterSize = 0;
+        const wrap = document.createElement('div');
+        wrap.className = 'nono-gallery';
+        content.append(wrap);
+        function drawGallery() {
+            wrap.replaceChildren();
+            const top = document.createElement('div');
+            top.className = 'nono-gallery-top';
+            const sizeFilters = document.createElement('div');
+            sizeFilters.className = 'nono-filters';
+            const sizes = [0, 5, 10, 15];
+            for (const sz of sizes) {
+                const b = document.createElement('button');
+                b.textContent = sz === 0 ? m.allSizes : `${sz}×${sz}`;
+                b.setAttribute('aria-pressed', String(filterSize === sz));
+                b.onclick = () => { filterSize = sz; drawGallery(); };
+                sizeFilters.append(b);
+            }
+            const stats = document.createElement('span');
+            stats.className = 'nono-gallery-stats';
+            stats.textContent = `${m.solved} ${modeSolvedCount} / ${modePuzzles.length}`;
+            top.append(sizeFilters, stats);
+            const grid = document.createElement('div');
+            grid.className = 'nono-gallery-grid';
+            const list = modePuzzles.filter(p => filterSize === 0 || p.size === filterSize);
+            const loc = locale();
+            for (const p of list) {
+                const solved = solvedIds.has(p.id);
+                const card = document.createElement('button');
+                card.className = 'nono-card' + (p.id === game.puzzle.id ? ' current' : '') + (solved ? ' solved' : '');
+                card.append(buildMiniArt(p));
+                const name = document.createElement('span');
+                name.className = 'nono-card-name';
+                name.textContent = solved ? p.names[loc] : `${m.mystery} #${modePuzzles.indexOf(p) + 1}`;
+                const meta = document.createElement('span');
+                meta.className = 'nono-card-meta';
+                meta.textContent = `${p.size}×${p.size}`;
+                if (p.mode === 'color') {
+                    const dots = document.createElement('span');
+                    dots.className = 'nono-dots';
+                    for (const col of p.palette) {
+                        const dot = document.createElement('i');
+                        dot.style.background = col.hex;
+                        dots.append(dot);
+                    }
+                    meta.append(dots);
+                }
+                card.append(name, meta);
+                if (solved) {
+                    const badge = document.createElement('span');
+                    badge.className = 'nono-solved-badge';
+                    badge.innerHTML = '<svg><use href="#check"/></svg>';
+                    card.append(badge);
+                }
+                card.onclick = () => selectPuzzle(p);
+                grid.append(card);
+            }
+            wrap.append(top, grid);
+        }
+        drawGallery();
+    }
+    function renderSettings(container) {
+        const m = text();
+        const box = document.createElement('div');
+        box.className = 'mine-pref';
+        const makeToggle = (labelText, helpText, checked, onChange) => {
+            const row = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = checked;
+            input.onchange = () => { onChange(input.checked); savePrefs(); };
+            row.append(labelText, input);
+            const help = document.createElement('small');
+            help.textContent = helpText;
+            box.append(row, help);
+        };
+        makeToggle(m.autoCross, m.autoCrossHelp, autoCross, v => { autoCross = v; });
+        makeToggle(m.dragLock, m.dragLockHelp, dragLock, v => { dragLock = v; });
+        container.append(box);
+    }
+    function renderZoom() {
+        const canZoom = game.width >= 15;
+        button('nonoZoom').hidden = !canZoom;
+        button('nonoZoom').setAttribute('aria-pressed', String(zoom > 1));
+        label('nonoZoom', zoom > 1 ? mineText[locale()].fit : mineText[locale()].zoom);
+    }
+    function startRandom(size = slot().randSize, colorCount = slot().randColors, density = slot().randDensity) {
+        const s = slot();
+        s.randSize = size;
+        if (currentMode === 'color')
+            s.randColors = colorCount;
+        s.randDensity = density;
+        const puzzle = Nonogram.generateRandomPuzzle({
+            mode: currentMode,
+            size,
+            colorCount: currentMode === 'color' ? colorCount : 1,
+            density,
+        });
+        selectPuzzle(puzzle);
+    }
+    function openRandomDialog() {
+        const m = text();
+        const s = slot();
+        modal(m.randomTitle);
+        let pickSize = s.randSize;
+        let pickColors = s.randColors;
+        let pickDensity = s.randDensity;
+        const form = document.createElement('div');
+        form.className = 'nono-rand-form';
+        content.append(form);
+        function drawForm() {
+            form.replaceChildren();
+            const addGroup = (labelText, items, current, onPick) => {
+                const group = document.createElement('div');
+                group.className = 'nono-rand-group';
+                const lbl = document.createElement('div');
+                lbl.className = 'nono-rand-label';
+                lbl.textContent = labelText;
+                const row = document.createElement('div');
+                row.className = 'nono-rand-options';
+                for (const it of items) {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.textContent = it.label;
+                    b.setAttribute('aria-pressed', String(it.value === current));
+                    b.onclick = () => { onPick(it.value); drawForm(); };
+                    row.append(b);
+                }
+                group.append(lbl, row);
+                form.append(group);
+            };
+            addGroup(m.randomSize, [
+                { value: 5, label: '5×5' },
+                { value: 10, label: '10×10' },
+                { value: 15, label: '15×15' },
+            ], pickSize, v => { pickSize = v; });
+            if (currentMode === 'color') {
+                addGroup(m.randomColors, [2, 3, 4, 5].map(n => ({ value: n, label: m.colorCountLabel.replace('{n}', String(n)) })), pickColors, v => { pickColors = v; });
+            }
+            addGroup(m.randomDensity, [
+                { value: 'light', label: m.densityLight },
+                { value: 'medium', label: m.densityMedium },
+                { value: 'dense', label: m.densityDense },
+            ], pickDensity, v => { pickDensity = v; });
+            const go = document.createElement('button');
+            go.type = 'button';
+            go.className = 'primary';
+            go.textContent = m.generateNow;
+            go.onclick = () => startRandom(pickSize, pickColors, pickDensity);
+            form.append(go);
+        }
+        drawForm();
+    }
+    button('nonoPicker').onclick = openGallery;
+    button('nonoGalleryBtn').onclick = openGallery;
+    button('nonoRandomBtn').onclick = openRandomDialog;
+    button('nonoNext').onclick = () => {
+        if (Nonogram.isRandomPuzzle(game.puzzle.id))
+            startRandom();
+        else
+            selectPuzzle(nextPuzzleInMode(currentMode));
+    };
+    button('nonoFill').onclick = () => { tool = 'fill'; render(); };
+    button('nonoCross').onclick = () => { tool = 'cross'; render(); };
+    button('nonoUndo').onclick = doUndo;
+    button('nonoHint').onclick = doHint;
+    button('nonoReset').onclick = doReset;
+    button('nonoOptions').onclick = () => {
+        modal(text().settings);
+        renderSettings(content);
+    };
+    button('nonoZoom').onclick = () => {
+        zoom = zoom > 1 ? 1 : 1.45;
+        board.classList.toggle('zoomed', zoom > 1);
+        if (zoom > 1)
+            board.style.setProperty('--zoom', String(zoom));
+        else
+            board.style.removeProperty('--zoom');
+        renderZoom();
+    };
+    button('nonoPause').onclick = () => {
+        tick();
+        modal(t.paused, true);
+        paragraph(t.time + '  ' + timer.textContent);
+        action(t.resume, closeModal);
+    };
+    function render() {
+        const m = text();
+        const loc = locale();
+        if (renderedPuzzleId !== game.puzzle.id)
+            buildBoardDom();
+        const p = game.puzzle;
+        const isColor = currentMode === 'color';
+        const isRandom = Nonogram.isRandomPuzzle(p.id);
+        const modePuzzles = puzzlesOf(currentMode);
+        const modeSolvedCount = modePuzzles.filter(item => solvedIds.has(item.id)).length;
+        const puzzleIndex = modePuzzles.indexOf(p) + 1;
+        const isSolved = game.won || solvedIds.has(p.id);
+        board.classList.toggle('won', game.won);
+        get('#nonoCornerSize').textContent = `${p.size}×${p.size}`;
+        get('#nonoCornerMode').textContent = isColor ? m.color : m.mono;
+        get('#nonoPicker span').textContent = `${m.gallery} · ${modeSolvedCount}/${modePuzzles.length}`;
+        get('#nonoPuzzleTitle').textContent = (isRandom || isSolved) ? p.names[loc] : `${m.mystery} #${puzzleIndex}`;
+        label('nonoBoard', isColor ? m.colorTitle : m.title);
+        label('nonoPause', t.pause);
+        label('nonoOptions', m.settings);
+        button('nonoPause').disabled = !game.hasProgress() || game.won;
+        renderZoom();
+        showTime();
+        get('.nono-message h2').textContent = game.won ? m.winTitle : (isColor ? m.color : m.mono) + ` · ${p.size}×${p.size}`;
+        get('.nono-message p').textContent = game.won
+            ? m.winDesc.replace('{name}', p.names[loc])
+            : (isColor ? m.colorRule : m.monoRule);
+        const filled = game.filledCount();
+        progress.max = Math.max(1, game.totalColored);
+        progress.value = Math.min(game.totalColored, filled);
+        get('.nono-progress span').textContent = m.progress;
+        get('.nono-progress b').textContent = `${filled} / ${game.totalColored}`;
+        get('#nonoFill span').textContent = m.fill;
+        get('#nonoCross span').textContent = m.cross;
+        button('nonoFill').setAttribute('aria-pressed', String(tool === 'fill'));
+        button('nonoCross').setAttribute('aria-pressed', String(tool === 'cross'));
+        button('nonoFill').disabled = button('nonoCross').disabled = game.won;
+        get('#nonoUndo span').textContent = m.undo;
+        get('#nonoHint span').textContent = m.hint;
+        get('#nonoReset span').textContent = m.reset;
+        button('nonoUndo').disabled = game.history.length === 0;
+        button('nonoHint').disabled = game.won;
+        button('nonoReset').disabled = !game.hasProgress();
+        get('#nonoGalleryBtn span').textContent = m.gallery;
+        get('#nonoRandomBtn span').textContent = m.random;
+        get('#nonoNext span').textContent = isRandom ? m.randomAnother : m.nextPuzzle;
+        renderPalette();
+        for (let r = 0; r < game.height; r++) {
+            const status = game.rowStatus(r);
+            const rowEl = rowClueEls[r];
+            rowEl.classList.toggle('done', status.complete);
+            const spans = rowEl.querySelectorAll('.nono-num');
+            if (game.rowClues[r].length > 0) {
+                status.flags.forEach((ok, idx) => spans[idx]?.classList.toggle('matched', ok));
+            }
+        }
+        for (let c = 0; c < game.width; c++) {
+            const status = game.colStatus(c);
+            const colEl = colClueEls[c];
+            colEl.classList.toggle('done', status.complete);
+            const spans = colEl.querySelectorAll('.nono-num');
+            if (game.colClues[c].length > 0) {
+                status.flags.forEach((ok, idx) => spans[idx]?.classList.toggle('matched', ok));
+            }
+        }
+        for (let i = 0; i < cellEls.length; i++) {
+            paintSingleCell(i);
+            const el = cellEls[i];
+            el.tabIndex = i === focus ? 0 : -1;
+            const r = Math.floor(i / game.width) + 1;
+            const c = (i % game.width) + 1;
+            const at = t.at.replace('{r}', String(r)).replace('{c}', String(c));
+            const v = game.cells[i];
+            const st = v === Nonogram.CROSS ? m.crossed : v > 0 ? m.filled : m.blank;
+            el.setAttribute('aria-label', `${at} · ${st}`);
+        }
+        updateHighlights();
+    }
+    function preview(mode) {
+        const sample = document.createElement('div');
+        sample.className = 'preview nono-preview';
+        sample.setAttribute('aria-hidden', 'true');
+        if (mode === 'mono') {
+            const art = [
+                '.#.#.',
+                '#####',
+                '#####',
+                '.###.',
+                '..#..',
+            ].join('');
+            for (const ch of art) {
+                const cell = document.createElement('span');
+                if (ch === '#')
+                    cell.className = 'mono-px';
+                sample.append(cell);
+            }
+        }
+        else {
+            const art = [
+                '.R.R.',
+                'RRRRR',
+                'YYYYY',
+                '.BBB.',
+                '..P..',
+            ].join('');
+            const colors = { R: '#e5484d', Y: '#f5c418', B: '#2b7de9', P: '#8e4ec6' };
+            for (const ch of art) {
+                const cell = document.createElement('span');
+                if (colors[ch])
+                    cell.style.background = colors[ch];
+                sample.append(cell);
+            }
+        }
+        return sample;
+    }
+    const variants = [
+        { id: 'nonogram', mode: 'mono' },
+        { id: 'nonogram-color', mode: 'color' },
+    ];
+    return variants.map(({ id, mode }) => ({
+        id,
+        view: 'nonogram',
+        title: () => mode === 'color' ? text().colorTitle : text().title,
+        category: () => t.category,
+        description: () => mode === 'color' ? text().colorIntro : text().intro,
+        preview: () => preview(mode),
+        resumable: () => !slots[mode].game.won && slots[mode].game.hasProgress(),
+        render: () => {
+            currentMode = mode;
+            game = slots[mode].game;
+            activeColor = 1;
+            tool = 'fill';
+            focus = 0;
+            hoverRow = hoverCol = -1;
+            zoom = 1;
+            board.classList.remove('zoomed');
+            board.style.removeProperty('--zoom');
+            viewport.scrollTo(0, 0);
+            last = performance.now();
+            render();
+        },
+        leave: () => { tick(); persist(mode); },
+        help: () => {
+            modal(t.help);
+            const m = text();
+            [m.helpRules, m.helpColor, m.helpControls].forEach(paragraph);
+        },
+        settings: renderSettings,
+    }));
 }
 function sudokuStandings() {
     const storageKey = 'sudoku.records.v1';
@@ -2944,6 +9684,7 @@ function sudokuGames() {
     const root = get('#sudoku');
     const board = get('#board');
     const pad = get('#pad');
+    const colorsBar = get('#colors');
     const reason = get('#reason');
     const timer = get('#sudoku time');
     const variants = ['sudoku', 'jigsaw'];
@@ -2956,6 +9697,7 @@ function sudokuGames() {
     let suggestion = null;
     let alternatives = [];
     let stage = 0;
+    let highlightedNote = 0;
     function selectedCell() {
         return suggestion && suggestion.type !== 'elimination' && stage === 2 ? suggestion.i : game.step.selected;
     }
@@ -2987,7 +9729,11 @@ function sudokuGames() {
     }
     const cells = Array.from({ length: 81 }, (_, i) => {
         const cell = document.createElement('button');
-        cell.onclick = () => select(i);
+        cell.onclick = event => {
+            const noteEl = event.target?.closest('[data-note]');
+            const note = noteEl ? Number(noteEl.dataset.note) : 0;
+            select(i, note);
+        };
         board.append(cell);
         return cell;
     });
@@ -2998,9 +9744,46 @@ function sudokuGames() {
         pad.append(el);
         return el;
     });
-    function select(i) {
+    const colorKeys = ['colorAmber', 'colorBlue', 'colorPink', 'colorGreen', 'colorPurple', 'colorOrange'];
+    const colorSwatches = colorKeys.map((_, idx) => {
+        const color = idx + 1;
+        const el = document.createElement('button');
+        el.className = 'color-swatch mark-' + color;
+        el.onclick = () => paintCell(game.colorAt(selectedCell()) === color ? 0 : color);
+        colorsBar.append(el);
+        return el;
+    });
+    const clearColorBtn = document.createElement('button');
+    clearColorBtn.className = 'color-clear';
+    clearColorBtn.innerHTML = '<svg><use href="#cross"/></svg>';
+    clearColorBtn.onclick = () => paintCell(0);
+    const clearAllColorsBtn = document.createElement('button');
+    clearAllColorsBtn.className = 'color-clear-all';
+    clearAllColorsBtn.onclick = () => {
         tick();
+        if (!game.clearColors())
+            return;
         suggestion = null;
+        tone(310);
+        render();
+        persist();
+    };
+    colorsBar.append(clearColorBtn, clearAllColorsBtn);
+    function paintCell(color) {
+        tick();
+        if (!game.setColor(color, selectedCell()))
+            return;
+        suggestion = null;
+        tone(color ? 520 : 310);
+        render();
+        persist();
+    }
+    function select(i, note = 0) {
+        tick();
+        const hadHint = !!suggestion;
+        suggestion = null;
+        const validNote = note && !game.step.values[i] && (game.step.notes[i] & (1 << note)) ? note : 0;
+        highlightedNote = !hadHint && game.step.selected === i && validNote && highlightedNote === validNote ? 0 : validNote;
         game.step.selected = i;
         game.started = true;
         render();
@@ -3051,6 +9834,10 @@ function sudokuGames() {
     function render() {
         const { notes, values } = game.step;
         const selected = selectedCell();
+        if (highlightedNote && (values[selected] || !(notes[selected] & (1 << highlightedNote)))) {
+            highlightedNote = 0;
+        }
+        const activeDigit = values[selected] || highlightedNote;
         const frame = suggestion && hintFrame(suggestion, stage, t, locationText);
         const pattern = frame?.pattern;
         drawRegions(board, game.entry[4]);
@@ -3095,9 +9882,12 @@ function sudokuGames() {
                 if (game.rules.box(i) === game.rules.box(selected))
                     classes.push('same-region');
             }
+            const markColor = game.colorAt(i);
+            if (!pattern && markColor)
+                classes.push('cell-marked', 'mark-' + markColor);
             if (!pattern && game.rules.peers[selected].includes(i))
                 classes.push('peer');
-            if (!pattern && n && values[selected] === n)
+            if (!pattern && n && activeDigit === n)
                 classes.push('match');
             if (!pattern && selected === i)
                 classes.push('selected');
@@ -3112,8 +9902,9 @@ function sudokuGames() {
                 const marked = Sudoku.bits[display];
                 cell.innerHTML = '<span class="pencil">' + marked.map(num => {
                     const mark = removed.includes(num) ? 'strike' :
-                        (main || other) && pattern?.digits.includes(num) ? 'focus-digit' : '';
-                    return '<span class="' + mark + '" style="grid-area:' + (1 + Math.floor((num - 1) / 3)) + '/' + (1 + (num - 1) % 3) + '">' + num + '</span>';
+                        (main || other) && pattern?.digits.includes(num) ? 'focus-digit' :
+                            !pattern && activeDigit === num ? 'match-digit' : '';
+                    return '<span class="' + mark + '" data-note="' + num + '" style="grid-area:' + (1 + Math.floor((num - 1) / 3)) + '/' + (1 + (num - 1) % 3) + '">' + num + '</span>';
                 }).join('') + '</span>';
                 description = t.notes + ' ' + marked.join(', ');
                 if (removed.length)
@@ -3131,6 +9922,24 @@ function sudokuGames() {
             el.classList.toggle('marked', game.pencil && !!(notes[selected] & (1 << n)));
             el.disabled = game.won || (!count && !game.pencil);
         }
+        const selectedColor = game.colorAt(selected);
+        colorsBar.setAttribute('aria-label', t.cellColor);
+        colorSwatches.forEach((el, idx) => {
+            const color = idx + 1;
+            const name = t[colorKeys[idx]];
+            el.setAttribute('aria-label', name);
+            el.title = name;
+            el.setAttribute('aria-pressed', String(selectedColor === color));
+            el.disabled = game.won;
+        });
+        clearColorBtn.setAttribute('aria-label', t.clearCellColor);
+        clearColorBtn.title = t.clearCellColor;
+        clearColorBtn.disabled = game.won || !selectedColor;
+        clearAllColorsBtn.textContent = t.clearAllColors;
+        clearAllColorsBtn.setAttribute('aria-label', t.clearAllColors);
+        clearAllColorsBtn.title = t.clearAllColors;
+        clearAllColorsBtn.disabled = game.won || !game.hasColors();
+        colorsBar.hidden = !!suggestion;
         pad.classList.toggle('notes', game.pencil);
         button('undo').disabled = !game.history.length;
         button('erase').disabled = !!game.clues[selected] || !(values[selected] || notes[selected]) || game.won;
@@ -3163,6 +9972,7 @@ function sudokuGames() {
     function startPuzzle(next) {
         game = sessions[variant] = next;
         suggestion = null;
+        highlightedNote = 0;
         last = performance.now();
         closeModal();
         render();
@@ -3392,6 +10202,7 @@ function sudokuGames() {
         render: () => {
             variant = id;
             game = sessions[id];
+            highlightedNote = 0;
             if (!active && game.won) {
                 game = sessions[id] = Session.fresh(level(), game.entry);
                 persist();
@@ -3400,7 +10211,7 @@ function sudokuGames() {
             last = performance.now();
             render();
         },
-        leave: () => { tick(); active = false; suggestion = null; persist(); },
+        leave: () => { tick(); active = false; suggestion = null; highlightedNote = 0; persist(); },
         help: () => {
             modal(t.help);
             const jigsaw = id === 'jigsaw';
@@ -3412,5 +10223,7 @@ function sudokuGames() {
 const games = [
     ...sudokuGames(),
     minesGame(),
+    hexcellsGame(),
+    ...nonogramGames(),
 ];
 launch(games);

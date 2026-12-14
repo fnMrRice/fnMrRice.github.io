@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>山间游戏</title>
+  <title>逻辑游戏</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="mines.css">
+  <link rel="stylesheet" href="hexcells.css">
+  <link rel="stylesheet" href="nonogram.css">
   <script src="dist/game.js" defer></script>
 </head>
-<body data-theme="forest">
-  <canvas aria-hidden="true" id="scene"></canvas>
+<body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
     <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 12h18"/></symbol>
     <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
     <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
+    <symbol id="vibrateIcon" viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M5 8v8M2 10v4M19 8v8M22 10v4"/></symbol>
     <symbol id="palette" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20c4 0-1-6 3-6h2a5 5 0 0 0 5-5c0-5-5-9-10-9Z"/><g fill="currentColor" stroke="none"><circle cx="6.8" cy="13" r="1.4"/><circle cx="8.5" cy="8" r="1.4"/><circle cx="13.5" cy="6.7" r="1.4"/><circle cx="17.4" cy="10" r="1.4"/></g></symbol>
     <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1-1.5 2.4M12 17h.01"/></symbol>
     <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -43,24 +45,25 @@
     <symbol id="digIcon" viewBox="0 0 24 24">
       <path d="M3 3l16 7-7 2-2 7zM13 13l7 7" stroke-width="2"/>
     </symbol>
+    <symbol id="backIcon" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+    <symbol id="gridIcon" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+    <symbol id="diceIcon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><g fill="currentColor" stroke="none"><circle cx="8.5" cy="8.5" r="1.4"/><circle cx="15.5" cy="8.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="8.5" cy="15.5" r="1.4"/><circle cx="15.5" cy="15.5" r="1.4"/></g></symbol>
+    <symbol id="gear" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
+    </symbol>
   </svg>
   <header>
-    <a class="brand" href="#">
-      <svg viewBox="0 0 48 48" aria-hidden="true">
-        <circle cx="24" cy="24" r="23" fill="currentColor"/>
-        <circle cx="30.5" cy="14" r="5.5" fill="#ffd38c"/>
-        <path fill="#afdbbf" d="M7 33 18 14l9 13 6-6 10 12z"/>
-        <path fill="#fffcec" d="m4 31 14-17 5 7-5-3-7 12 11-6 3 2 8-5 11 11Q33 25 31 26L13 38Z"/>
-        <path d="M11 37Q20 30 40 33M17 40Q24 35 35 37" fill="none" stroke="currentColor" stroke-width="2.5"/>
-      </svg>
+    <a class="brand" id="back" href="#" hidden>
+      <span class="back-btn" aria-hidden="true"><svg><use href="#backIcon"/></svg></span>
       <h1 id="brand"></h1>
     </a>
     <nav>
-      <a id="home" href="#" hidden><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3Z"/></svg></a>
       <button id="audio" aria-keyshortcuts="M"><svg><use href="#volume"/></svg></button>
       <button id="help" hidden><svg><use href="#question"/></svg></button>
       <button id="theme"><svg><use href="#palette"/></svg></button>
       <button id="language"><svg><use href="#globe"/></svg><span></span><svg class="down"><use href="#chevron"/></svg></button>
+      <button id="settings"><svg><use href="#gear"/></svg></button>
     </nav>
   </header>
   <main id="lobby"></main>
@@ -81,6 +84,7 @@
         <button id="autoNotes"><svg><use href="#autoPen"/></svg><span></span></button>
         <button id="hint"><svg><use href="#bulb"/></svg><span></span></button>
       </div>
+      <div id="colors" class="color-bar" role="group"></div>
       <div id="pad"></div>
       <aside id="reason" hidden aria-live="polite" aria-atomic="true">
         <div class="row"><b></b><small></small><button id="dismiss"><svg><use href="#cross"/></svg></button></div>
@@ -100,40 +104,153 @@
     </section>
   </main>
   <main id="mines" hidden>
-    <div class="panel paper"><div id="mineWindow"><div id="mineBoard" role="group"></div></div></div>
-    <section class="panel mine-settings">
-      <div class="mine-switch">
-        <button id="mineNormal"></button>
-        <button id="mineExpert"></button>
+    <div class="panel paper">
+      <div id="mineWindow">
+        <div id="mineBoard" role="group" tabindex="0"></div>
       </div>
-      <div class="mine-config">
-        <button id="mineSetup"><span></span><svg class="down"><use href="#chevron"/></svg></button>
-        <button id="mineRating">3BV <b>—</b></button>
-        <button id="mineZoom" aria-pressed="false">
-          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="zoom-plus" d="M10 7v6"/></svg>
-        </button>
+      <canvas id="mineCanvas"></canvas>
+      <div id="mineOverlay" hidden>
+        <span id="mineOutcome"></span>
+        <button class="primary" id="mineFloatRestart"><svg><use href="#restart"/></svg><span></span></button>
       </div>
-      <div class="row">
-        <div class="mine-count"><svg><use href="#mineIcon"/></svg><b></b><span></span></div>
+    </div>
+    <div class="mine-bar">
+      <section class="panel mine-settings">
+        <div class="mine-switch">
+          <button id="mineNormal"></button>
+          <button id="mineExpert"></button>
+        </div>
+        <div class="mine-config">
+          <div id="mineSetup"><span></span></div>
+          <div class="mine-tools">
+            <button id="mineRestart"><svg><use href="#restart"/></svg></button>
+            <button id="mineOptions"><svg><use href="#gear"/></svg></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="mine-count"><svg><use href="#mineIcon"/></svg><b></b><span></span></div>
+          <button class="timer" id="minePause">
+            <svg class="clock-icon"><use href="#clock"/></svg>
+            <svg class="pause-icon"><use href="#pauseIcon"/></svg>
+            <time>00:00</time>
+          </button>
+        </div>
+      </section>
+      <section class="panel mine-controls">
+        <div class="mine-message" role="status">
+          <h2></h2>
+          <p></p>
+        </div>
+        <div class="mine-progress">
+          <div class="row"><span></span><b></b></div>
+          <progress></progress>
+        </div>
+        <div class="mine-actions">
+          <button id="mineDig"><svg><use href="#digIcon"/></svg><span></span></button>
+          <button id="mineFlag"><svg><use href="#pennant"/></svg><span></span></button>
+        </div>
+        <button class="primary" id="mineNew"><svg><use href="#plus"/></svg><span></span></button>
+      </section>
+    </div>
+  </main>
+  <main id="hexcells" hidden>
+    <div class="panel paper"><div id="hexWindow"><div id="hexBoard"></div></div></div>
+    <div class="hex-bar">
+      <section class="panel hex-settings">
+        <div class="hex-config">
+          <button id="hexSetup"><span></span><svg class="down"><use href="#chevron"/></svg></button>
+          <div class="hex-tools">
+            <button id="hexHint"><svg><use href="#bulb"/></svg><span></span></button>
+            <button id="hexZoom" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="zoom-plus" d="M10 7v6"/></svg>
+            </button>
+            <button id="hexOptions"><svg><use href="#gear"/></svg><span></span></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="hex-count">
+            <div class="hex-stat"><span class="hex-badge-blue" aria-hidden="true"></span><b id="hexRemaining"></b><span class="hex-stat-label" id="hexRemainingLabel"></span></div>
+            <div class="hex-stat hex-mistakes"><svg style="width:17px;height:17px;color:var(--red)"><use href="#cross"/></svg><b id="hexMistakes"></b><span class="hex-stat-label" id="hexMistakesLabel"></span></div>
+          </div>
+          <div class="timer"><svg><use href="#clock"/></svg><time>00:00</time>
+            <button id="hexPause"><svg><use href="#pauseIcon"/></svg></button>
+          </div>
+        </div>
+      </section>
+      <section class="panel hex-controls">
+        <div class="hex-message" role="status">
+          <h2></h2>
+          <p></p>
+        </div>
+        <div class="hex-progress">
+          <div class="row"><span></span><b></b></div>
+          <progress></progress>
+        </div>
+        <div class="hex-actions">
+          <button id="hexBlue"><span class="hex-badge-blue" aria-hidden="true"></span><span></span></button>
+          <button id="hexBlack"><span class="hex-badge-black" aria-hidden="true"></span><span></span></button>
+        </div>
+        <button class="primary" id="hexNew"><svg><use href="#plus"/></svg><span></span></button>
+      </section>
+    </div>
+  </main>
+  <main id="nonogram" hidden>
+    <div class="panel paper" id="nonoPaper">
+      <div id="nonoWindow">
+        <div id="nonoBoard" role="group">
+          <div class="nono-corner"><b id="nonoCornerSize"></b><span id="nonoCornerMode"></span></div>
+          <div class="nono-col-clues" id="nonoColClues"></div>
+          <div class="nono-row-clues" id="nonoRowClues"></div>
+          <div class="nono-grid" id="nonoGrid"></div>
+        </div>
+      </div>
+    </div>
+    <section class="panel nono-settings">
+      <div class="nono-config">
+        <button id="nonoPicker"><span></span><svg class="down"><use href="#chevron"/></svg></button>
+        <div class="nono-tools-top">
+          <button id="nonoZoom" aria-pressed="false">
+            <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="zoom-plus" d="M10 7v6"/></svg>
+          </button>
+          <button id="nonoOptions"><svg><use href="#gear"/></svg></button>
+        </div>
+      </div>
+      <div class="nono-meta">
+        <div class="nono-badge"><b id="nonoPuzzleTitle"></b></div>
         <div class="timer"><svg><use href="#clock"/></svg><time>00:00</time>
-          <button id="minePause"><svg><use href="#pauseIcon"/></svg></button>
+          <button id="nonoPause"><svg><use href="#pauseIcon"/></svg></button>
         </div>
       </div>
     </section>
-    <section class="panel mine-controls">
-      <div class="mine-message" role="status">
+    <section class="panel nono-controls">
+      <div class="nono-message" role="status">
         <h2></h2>
         <p></p>
       </div>
-      <div class="mine-progress">
+      <div class="nono-progress">
         <div class="row"><span></span><b></b></div>
         <progress></progress>
       </div>
-      <div class="mine-actions">
-        <button id="mineDig"><svg><use href="#digIcon"/></svg><span></span></button>
-        <button id="mineFlag"><svg><use href="#pennant"/></svg><span></span></button>
+      <div class="nono-palette-wrap" id="nonoPaletteWrap">
+        <span class="nono-palette-label" id="nonoPaletteLabel"></span>
+        <div class="nono-palette" id="nonoPalette"></div>
       </div>
-      <button class="primary" id="mineNew"><svg><use href="#plus"/></svg><span></span></button>
+      <div style="display:grid;gap:8px">
+        <div class="nono-mode-row">
+          <button id="nonoFill"><svg><use href="#pen"/></svg><span></span></button>
+          <button id="nonoCross"><svg><use href="#cross"/></svg><span></span></button>
+        </div>
+        <div class="nono-tool-row">
+          <button id="nonoUndo"><svg><use href="#undoIcon"/></svg><span></span></button>
+          <button id="nonoHint"><svg><use href="#bulb"/></svg><span></span></button>
+          <button id="nonoReset"><svg><use href="#restart"/></svg><span></span></button>
+        </div>
+        <div class="nono-bottom-actions">
+          <button id="nonoGalleryBtn"><svg><use href="#gridIcon"/></svg><span></span></button>
+          <button id="nonoRandomBtn"><svg><use href="#diceIcon"/></svg><span></span></button>
+          <button class="primary" id="nonoNext"><svg><use href="#plus"/></svg><span></span></button>
+        </div>
+      </div>
     </section>
   </main>
   <div id="notice" role="status" hidden></div>
