@@ -1,9 +1,17 @@
-#cluesView {
-  width: min(100%, 1040px);
+#cluesView,
+#knightsView,
+#zebraView,
+#cryptarithmView {
+  width: 94vw;
+  margin-inline: auto;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
   gap: 16px;
   align-items: start;
+}
+
+#cluesView {
+  max-width: 1040px;
+  grid-template-columns: minmax(0, 1fr) 260px;
 }
 
 #cluesView[hidden] {

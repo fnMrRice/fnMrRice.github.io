@@ -949,7 +949,9 @@ function findEliminations(rules, masks) {
             return;
         const removals = targets.flatMap(i => bits[masks[i] & remove].map(n => ({ i, n })));
         if (removals.length)
-            results.set(method, { type: 'elimination', method, digits, primary, secondary, removals });
+            results.set(method, {
+                type: 'elimination', method, digits, primary, secondary, candidates: masks, removals
+            });
     }
     for (const n of digits) {
         for (let g = 0; g < 27; g++) {
@@ -1290,17 +1292,33 @@ class Session {
         return this.rules.candidateMask(this.step.values, i) & ~(this.step.excluded?.[i] ?? 0);
     }
     hints(alternatives = true) {
-        const { values, selected } = this.step;
+        const { values, selected, notes } = this.step;
         const masks = values.map((_, i) => this.candidateMask(i));
-        const possible = masks.map(mask => this.rules.bits[mask]);
-        const basic = this.rules.placements(values, this.solution, selected, possible);
-        if (basic[0]?.type === 'error' || (!alternatives && basic.length))
-            return basic;
-        const hints = [...basic, ...findEliminations(this.rules, masks)];
-        if (hints.length)
-            return hints;
-        const trial = this.rules.trialHint(values, this.solution, selected, possible);
-        return trial ? [trial] : [];
+        for (;;) {
+            const possible = masks.map(mask => this.rules.bits[mask]);
+            const basic = this.rules.placements(values, this.solution, selected, possible);
+            if (basic[0]?.type === 'error' || (!alternatives && basic.length))
+                return basic;
+            const patterns = findEliminations(this.rules, masks);
+            // Replay only deductions the solver can prove independently. A blank
+            // cell without notes still needs hints. Each retry removes at least one bit.
+            let advanced = false;
+            for (const pattern of patterns) {
+                for (const { i, n } of pattern.removals) {
+                    const bit = 1 << n;
+                    if (notes[i] && !(notes[i] & bit)) {
+                        masks[i] &= ~bit;
+                        advanced = true;
+                    }
+                }
+            }
+            if (advanced)
+                continue;
+            if (basic.length || patterns.length)
+                return [...basic, ...patterns];
+            const trial = this.rules.trialHint(values, this.solution, selected, possible);
+            return trial ? [trial] : [];
+        }
     }
     requestHints() {
         const choices = this.hints();
@@ -2126,7 +2144,7 @@ function sudokuGames() {
             cell.tabIndex = i === selected ? 0 : -1;
             cell.setAttribute('aria-pressed', String(i === selected));
             let description = n ? String(n) + (fixed ? ' ' + t.fixed : n === game.solution[i] ? '' : ' ' + t.error) : t.blank;
-            const display = main || other || removed.length ? game.candidateMask(i) : notes[i];
+            const display = pattern && (main || other || removed.length) ? pattern.candidates[i] : notes[i];
             if (display) {
                 const marked = Sudoku.bits[display];
                 cell.innerHTML = '<span class="pencil">' + marked.map(num => {

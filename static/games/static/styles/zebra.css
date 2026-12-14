@@ -1,9 +1,6 @@
 #zebraView {
-  width: min(100%, 1040px);
-  display: grid;
+  max-width: 1040px;
   grid-template-columns: minmax(0, 1fr) 310px;
-  gap: 16px;
-  align-items: start;
 }
 
 #zebraView[hidden] {

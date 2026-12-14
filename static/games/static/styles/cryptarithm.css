@@ -1,9 +1,6 @@
 #cryptarithmView {
-  width: min(100%, 920px);
-  display: grid;
+  max-width: 920px;
   grid-template-columns: minmax(0, 1fr) 270px;
-  gap: 16px;
-  align-items: start;
 }
 
 #cryptarithmView[hidden] {
@@ -191,8 +188,11 @@
     grid-template-columns: 1fr;
   }
   .cr-tile {
-    width: 44px;
+    width: min(44px, 11vw);
     height: 56px;
+  }
+  .cr-equation {
+    padding-inline: 0;
   }
   .cr-digit {
     font-size: 21px;
