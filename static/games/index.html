@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>山间游戏</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mines.css">
+  <script src="dist/game.js" defer></script>
+</head>
+<body data-theme="forest">
+  <canvas aria-hidden="true" id="scene"></canvas>
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 12h18"/></symbol>
+    <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
+    <symbol id="palette" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20c4 0-1-6 3-6h2a5 5 0 0 0 5-5c0-5-5-9-10-9Z"/><g fill="currentColor" stroke="none"><circle cx="6.8" cy="13" r="1.4"/><circle cx="8.5" cy="8" r="1.4"/><circle cx="13.5" cy="6.7" r="1.4"/><circle cx="17.4" cy="10" r="1.4"/></g></symbol>
+    <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1-1.5 2.4M12 17h.01"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="bars" viewBox="0 0 24 24"><path stroke-width="3.6" d="M5 19v-4m7 4V9m7 10V4"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="trophy" viewBox="0 0 24 24"><path d="M6 3h12v5a6 7 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 3v5m-4 1h8"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+    <symbol id="pauseIcon" viewBox="0 0 24 24"><path stroke-width="4.5" d="M8 6v12m8-12v12"/></symbol>
+    <symbol id="undoIcon" viewBox="0 0 24 24"><path d="M9 4 3 10l6 6m-6-6h11a6 6 0 0 1 0 12h-2" transform="translate(0 -1)"/></symbol>
+    <symbol id="eraser" viewBox="0 0 24 24"><path d="m4 17-1-1q-1-1 0-2L14 3q1-1 2 0l5 5q1 1 0 2L10 21H8zm4-8 7 7m-5 5h11"/></symbol>
+    <symbol id="pen" viewBox="0 0 24 24"><path d="m3 21 1-5L17 3q1-1 2 0l2 2q1 1 0 2L8 20zm11-15 4 4M13 21h8"/></symbol>
+    <symbol id="bulb" viewBox="0 0 24 24"><path d="M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8ZM10 21h4m-2-4v-6m-2-2 2 2 2-2"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="restart" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1.8 7"/></symbol>
+    <symbol id="autoPen" viewBox="0 0 24 24"><path d="m3 21 1-4L14 7l3 3L7 20ZM11 10l3 3M5 3v6M2 6h6m11 8v7m-3.5-3.5h7M19 2v4m-2-2h4"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="pennant" viewBox="0 0 24 24">
+      <path d="M5 21h14M10 20V3" stroke-width="2.4"/>
+      <path d="M10 3 21 7.5 10 12Z" fill="#f76145" stroke="#d84934"/>
+    </symbol>
+    <symbol id="mineIcon" viewBox="0 0 24 24">
+      <path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5" stroke-width="2.4"/>
+      <circle cx="12" cy="12" r="7" fill="currentColor"/>
+      <circle cx="9.5" cy="9.5" r="1.8" fill="white" stroke="none"/>
+    </symbol>
+    <symbol id="digIcon" viewBox="0 0 24 24">
+      <path d="M3 3l16 7-7 2-2 7zM13 13l7 7" stroke-width="2"/>
+    </symbol>
+  </svg>
+  <header>
+    <a class="brand" href="#">
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="23" fill="currentColor"/>
+        <circle cx="30.5" cy="14" r="5.5" fill="#ffd38c"/>
+        <path fill="#afdbbf" d="M7 33 18 14l9 13 6-6 10 12z"/>
+        <path fill="#fffcec" d="m4 31 14-17 5 7-5-3-7 12 11-6 3 2 8-5 11 11Q33 25 31 26L13 38Z"/>
+        <path d="M11 37Q20 30 40 33M17 40Q24 35 35 37" fill="none" stroke="currentColor" stroke-width="2.5"/>
+      </svg>
+      <h1 id="brand"></h1>
+    </a>
+    <nav>
+      <a id="home" href="#" hidden><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3Z"/></svg></a>
+      <button id="audio" aria-keyshortcuts="M"><svg><use href="#volume"/></svg></button>
+      <button id="help" hidden><svg><use href="#question"/></svg></button>
+      <button id="theme"><svg><use href="#palette"/></svg></button>
+      <button id="language"><svg><use href="#globe"/></svg><span></span><svg class="down"><use href="#chevron"/></svg></button>
+    </nav>
+  </header>
+  <main id="lobby"></main>
+  <main id="sudoku" hidden>
+    <div class="panel paper"><div id="board" role="group"></div></div>
+    <section class="panel status">
+      <div class="row">
+        <button id="difficulty"><svg><use href="#bars"/></svg><span></span><svg class="down"><use href="#chevron"/></svg></button>
+        <div class="timer"><svg><use href="#clock"/></svg><time>00:00</time><button id="pause"><svg><use href="#pauseIcon"/></svg></button></div>
+      </div>
+      <button class="row stats" id="ratings"></button>
+    </section>
+    <section class="panel controls">
+      <div class="tools">
+        <button id="undo"><svg><use href="#undoIcon"/></svg><span></span></button>
+        <button id="erase"><svg><use href="#eraser"/></svg><span></span></button>
+        <button id="notes"><svg><use href="#pen"/></svg><span></span></button>
+        <button id="autoNotes"><svg><use href="#autoPen"/></svg><span></span></button>
+        <button id="hint"><svg><use href="#bulb"/></svg><span></span></button>
+      </div>
+      <div id="pad"></div>
+      <aside id="reason" hidden aria-live="polite" aria-atomic="true">
+        <div class="row"><b></b><small></small><button id="dismiss"><svg><use href="#cross"/></svg></button></div>
+        <div class="hint-detail"><strong></strong><p></p></div>
+        <div class="row">
+          <button id="apply"></button>
+          <button id="switchHint"></button>
+          <button id="hintBack"></button>
+          <button id="advance"></button>
+        </div>
+      </aside>
+      <div class="sudoku-actions">
+        <button id="records"><svg><use href="#trophy"/></svg><span></span></button>
+        <button id="reset"><svg><use href="#restart"/></svg><span></span></button>
+        <button class="primary" id="newGame"><svg><use href="#plus"/></svg><span></span></button>
+      </div>
+    </section>
+  </main>
+  <main id="mines" hidden>
+    <div class="panel paper"><div id="mineWindow"><div id="mineBoard" role="group"></div></div></div>
+    <section class="panel mine-settings">
+      <div class="mine-switch">
+        <button id="mineNormal"></button>
+        <button id="mineExpert"></button>
+      </div>
+      <div class="mine-config">
+        <button id="mineSetup"><span></span><svg class="down"><use href="#chevron"/></svg></button>
+        <button id="mineRating">3BV <b>—</b></button>
+        <button id="mineZoom" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="zoom-plus" d="M10 7v6"/></svg>
+        </button>
+      </div>
+      <div class="row">
+        <div class="mine-count"><svg><use href="#mineIcon"/></svg><b></b><span></span></div>
+        <div class="timer"><svg><use href="#clock"/></svg><time>00:00</time>
+          <button id="minePause"><svg><use href="#pauseIcon"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <section class="panel mine-controls">
+      <div class="mine-message" role="status">
+        <h2></h2>
+        <p></p>
+      </div>
+      <div class="mine-progress">
+        <div class="row"><span></span><b></b></div>
+        <progress></progress>
+      </div>
+      <div class="mine-actions">
+        <button id="mineDig"><svg><use href="#digIcon"/></svg><span></span></button>
+        <button id="mineFlag"><svg><use href="#pennant"/></svg><span></span></button>
+      </div>
+      <button class="primary" id="mineNew"><svg><use href="#plus"/></svg><span></span></button>
+    </section>
+  </main>
+  <div id="notice" role="status" hidden></div>
+  <dialog aria-labelledby="heading">
+    <div class="row"><h2 id="heading"></h2><button id="close"><svg><use href="#cross"/></svg></button></div>
+    <div id="content"></div>
+  </dialog>
+</body>
+</html>
