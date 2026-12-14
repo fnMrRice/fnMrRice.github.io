@@ -1,0 +1,162 @@
+#knightsView {
+  width: min(100%, 960px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+  align-items: start;
+}
+
+#knightsView[hidden] {
+  display: none;
+}
+
+.kn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kn-card {
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.kn-card.knight {
+  background: color-mix(in srgb, #3b82f6 10%, var(--surface));
+  border-color: color-mix(in srgb, #3b82f6 55%, var(--line));
+}
+
+.kn-card.knave {
+  background: color-mix(in srgb, #ef4444 10%, var(--surface));
+  border-color: color-mix(in srgb, #ef4444 55%, var(--line));
+}
+
+.kn-card.bad {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25);
+}
+
+.kn-card.hinted {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35);
+}
+
+.kn-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kn-speaker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--key);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kn-card.knight .kn-avatar {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+.kn-card.knave .kn-avatar {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.kn-name {
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.kn-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.kn-status.ok {
+  color: #10b981;
+}
+
+.kn-status.bad {
+  color: #ef4444;
+}
+
+.kn-quote {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.kn-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.kn-role-btn {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1.5px solid var(--line);
+  background: var(--key);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.kn-role-btn.active-knight {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.kn-role-btn.active-knave {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.kn-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kn-side .panel {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 820px) {
+  #knightsView {
+    grid-template-columns: 1fr;
+  }
+}

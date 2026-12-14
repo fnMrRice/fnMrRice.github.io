@@ -1,0 +1,190 @@
+#zebraView {
+  width: min(100%, 1040px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 16px;
+  align-items: start;
+}
+
+#zebraView[hidden] {
+  display: none;
+}
+
+.zb-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.zb-main .panel {
+  padding: 16px;
+}
+
+.zb-summary {
+  display: grid;
+  gap: 10px;
+}
+
+.zb-house-card {
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zb-house-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.zb-house-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  gap: 6px;
+}
+
+.zb-house-cat {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.zb-house-val {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.zb-house-val.empty {
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.zb-section-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.zb-matrix-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-x: auto;
+}
+
+.zb-cat-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.zb-cat-table th,
+.zb-cat-table td {
+  border: 1px solid var(--line);
+  text-align: center;
+  padding: 6px 4px;
+  font-size: 12.5px;
+}
+
+.zb-cat-table th {
+  background: var(--key);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.zb-cat-table th.zb-cat-head {
+  color: var(--accent);
+  width: 82px;
+}
+
+.zb-cell {
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 15px;
+  height: 36px;
+  user-select: none;
+  background: var(--surface);
+  transition: background 0.12s ease;
+}
+
+.zb-cell:hover {
+  background: var(--wash);
+}
+
+.zb-cell.yes {
+  background: rgba(16, 185, 129, 0.2);
+  color: #059669;
+}
+
+.zb-cell.no {
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+.zb-cell.hinted {
+  outline: 2.5px solid #f59e0b;
+  outline-offset: -2px;
+}
+
+body[data-mode='dark'] .zb-cell.yes {
+  color: #34d399;
+}
+
+.zb-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.zb-side .panel {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.zb-clues-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+.zb-clue-item {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.42;
+  color: var(--ink);
+  cursor: pointer;
+  transition: opacity 0.14s ease, border-color 0.14s ease;
+}
+
+.zb-clue-item.done {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.zb-clue-item.bad {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+
+@media (max-width: 860px) {
+  #zebraView {
+    grid-template-columns: 1fr;
+  }
+}

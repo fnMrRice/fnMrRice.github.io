@@ -39,6 +39,19 @@ body.cover #hexBoard { visibility:hidden }
 #hexcells.paused #hexPause .clock-icon { display:none }
 #hexcells.paused #hexPause .pause-icon { display:block }
 
+/* Hover tooltip for clues */
+#hexTooltip {
+  position:absolute; z-index:7; pointer-events:none;
+  padding:7px 11px; border-radius:10px; max-width:min(300px, 86vw);
+  font-size:13px; font-weight:500; line-height:1.45; color:var(--ink);
+  background:color-mix(in srgb,var(--surface) 95%,transparent);
+  border:1px solid color-mix(in srgb,var(--line) 75%,transparent);
+  box-shadow:0 8px 22px rgb(0 0 0 / .16); backdrop-filter:blur(8px);
+  transform:translate(-50%, -100%);
+  white-space:normal; text-wrap:pretty;
+}
+#hexTooltip.below { transform:translate(-50%, 0) }
+
 /* Bottom floating overlay — mirrors #mineOverlay */
 #hexOverlay {
   position:absolute; left:50%; bottom:20px; transform:translateX(-50%); z-index:6;

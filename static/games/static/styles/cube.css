@@ -1,0 +1,114 @@
+#cube {
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,36vw,390px);
+  width:min(94vw,1060px);gap:var(--gap);margin:auto;align-items:stretch
+}
+.cube-stage {
+  position:relative;overflow:hidden;min-height:clamp(490px,70svh,635px);
+  background:radial-gradient(ellipse 34% 5% at 50% 90%,rgb(20 33 44 / .18),transparent),
+    radial-gradient(ellipse at 50% 35%,var(--surface) 25%,var(--wash) 115%);
+}
+#cubeCanvas { position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab }
+#cubeCanvas:active { cursor:grabbing }
+#cubeView { position:absolute;left:16px;top:16px;background:var(--surface);box-shadow:var(--shadow-sm);border:1px solid var(--border) }
+#cubeHistory {
+  position:absolute;bottom:13px;left:8px;right:8px;text-align:center;pointer-events:none;
+  color:var(--muted);font:600 14px/1.4 Consolas,monospace;word-spacing:5px
+}
+.cube-side,.cube-controls,.cube-editor,.cube-editor>div[id$=Pane] { display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr) }
+.cube-side { grid-template-rows:auto 1fr }
+.cube-status { padding:16px 20px }
+.cube-status span { font-size:14px;color:var(--muted) }
+#cubeCount { font-size:22px;font-variant-numeric:tabular-nums }
+.cube-status button,#cubeView,#cubeClose {
+  width:36px;height:36px;border-radius:50%;color:var(--accent)
+}
+.cube-status button,#cubeClose { background:var(--key) }
+.cube-status svg,#cubeClose svg,#cube .cube-controls svg { width:18px;height:18px }
+.cube-controls { padding:20px;align-content:space-between }
+#cubeMessage h2 { font-size:19px;line-height:1.3;margin-bottom:6px }
+#cubeMessage p,#cubeFallback p { color:var(--muted);font-size:14px;line-height:1.55 }
+#cubeMessage small:not(:empty) {
+  display:block;margin-top:8px;max-height:3.1em;overflow:auto;overflow-wrap:anywhere;user-select:text;
+  color:var(--accent);font:600 13px/1.5 Consolas,monospace
+}
+.cube-row { display:flex;gap:8px;min-width:0 }
+.cube-row>* { flex:1;min-width:0 }
+.cube-controls button:not(#cubeClose),#content .cube-editor button {
+  height:42px;padding:0 6px;gap:6px;font-size:14px;border-radius:11px;font-weight:600
+}
+.cube-controls button:not(.primary),#content .cube-editor button:not(.primary) {
+  color:var(--accent);background:var(--key)
+}
+#cubeTurns {
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;
+  border-top:1px solid var(--border);padding-top:16px
+}
+#cube #cubeTurns button {
+  position:relative;font:600 17px/1 "Segoe UI",sans-serif;height:44px;
+  color:var(--ink);border:1px solid var(--border);border-radius:9px
+}
+#cubeTurns button:nth-child(-n+6)::before {
+  content:"";position:absolute;top:4px;width:52%;height:4px;border-radius:4px;background:var(--face);
+  box-shadow:0 0 0 1px rgb(0 0 0 / .10)
+}
+#cubeForm button { flex:0 0 22% }
+#cubeCommand,.cube-editor textarea {
+  font:16px/1.35 Consolas,monospace;color:var(--ink);background:var(--surface);
+  border:1px solid var(--line);outline-color:var(--accent);border-radius:11px;padding:9px 12px;user-select:text
+}
+#cubeSolve { background:var(--wash);color:var(--accent);border:1px solid var(--match) }
+.cube-error { font-size:14px;color:var(--red);overflow-wrap:anywhere }
+.cube-error:empty { display:none }
+#cubeSolution { display:grid;gap:9px;border-top:1px solid var(--border);padding-top:10px }
+#cubeSteps { display:flex;gap:3px;flex-wrap:wrap;color:var(--muted);user-select:text;font-size:14px }
+#cubeSteps span { padding:4px;font:600 15px/1.2 Consolas,monospace;border-radius:4px;color:var(--ink) }
+#cubeSteps .next { background:var(--deep);color:white }
+#cubeSteps .past { opacity:.46 }
+dialog:has(.cube-editor) { width:min(94vw,486px);padding:clamp(14px,4vw,22px);max-height:94svh }
+#content:has(.cube-editor) { grid-template-columns:minmax(0,1fr);margin-top:10px }
+#content .cube-editor p,.cube-editor label { font-size:13px;color:var(--muted);line-height:1.5 }
+#content .cube-editor button[aria-pressed=true] { color:white;background:var(--deep) }
+.cube-editor textarea { width:100%;resize:vertical;overflow-wrap:anywhere }
+.cube-editor,.cube-editor>div[id$=Pane] { gap:10px }
+#content #cubePalette button { border:1px solid rgb(0 0 0 / .14);height:36px }
+#content #cubePalette button[aria-pressed=true] { outline:2px solid var(--accent);outline-offset:2px }
+#content #cubePaintPane button { font-size:13px }
+.cube-net {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));
+  gap:5px;width:min(100%,355px);aspect-ratio:4/3;margin:auto;touch-action:none;user-select:none
+}
+.cube-net>div {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));
+  gap:2px;padding:2px;background:#1a2230;border-radius:6px
+}
+.cube-net span,#content #cubePaint button {
+  display:grid;place-items:center;min-width:0;min-height:0;border-radius:4px;height:auto;padding:0;font:700 13px/1 sans-serif
+}
+#cubeFallback { width:100%;padding:30px 12px;text-align:center;margin:auto }
+#cubeFallback p { margin-top:12px }
+.cube-stage:has(#cubeCanvas[hidden]) { display:flex }
+@media(hover:hover) {
+  #cube button:not(:disabled,.primary):hover,#cube #cubeTurns button:hover:not(:disabled) { background:var(--match) }
+  #cube button.primary:hover { filter:brightness(1.12) }
+}
+@media(max-width:860px) {
+  #cube { width:min(94vw,530px);grid-template-columns:minmax(0,1fr);gap:10px }
+  .cube-stage { min-height:0;height:clamp(265px,min(92vw,43svh),450px);border-radius:16px }
+  #cubeView { top:9px;left:9px }
+  #cubeHistory { bottom:5px;font-size:12px;word-spacing:2px }
+  .cube-side { display:contents }
+  .cube-status { padding:9px 13px;grid-row:1;border-radius:14px }
+  .cube-status .row { gap:5px }
+  .cube-controls { padding:14px;gap:10px;border-radius:16px }
+  #cubeMessage h2 { font-size:16px;margin-bottom:3px }
+  #cubeMessage p { font-size:13px }
+  #cubeTurns { padding-top:10px;gap:5px }
+  #cube #cubeTurns button { height:38px;font-size:16px }
+  .cube-stage:has(#cubeCanvas[hidden]) { height:auto }
+  #cubeSolution { grid-row:1;border:none;padding-top:0 }
+}
+@media(max-width:375px) {
+  .cube-status button { width:31px;height:31px }
+  .cube-controls button:not(#cubeClose) { font-size:13px }
+  #cubeCustom svg,#cubeScramble svg { display:none }
+}

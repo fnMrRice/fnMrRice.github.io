@@ -1,0 +1,303 @@
+#cluesView {
+  width: min(100%, 1040px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+  align-items: start;
+}
+
+#cluesView[hidden] {
+  display: none;
+}
+
+.cl-board-panel {
+  padding: 16px;
+}
+
+.cl-col-headers {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding-left: 24px;
+}
+
+.cl-col-label {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+
+.cl-grid-wrap {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 6px;
+  align-items: stretch;
+}
+
+.cl-row-headers {
+  display: grid;
+  gap: 10px;
+}
+
+.cl-row-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.cl-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.cl-card {
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  padding: 10px;
+  min-height: 122px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+  position: relative;
+}
+
+.cl-card.revealed {
+  cursor: pointer;
+}
+
+.cl-card.innocent {
+  background: color-mix(in srgb, #10b981 12%, var(--surface));
+  border-color: color-mix(in srgb, #10b981 55%, var(--line));
+}
+
+.cl-card.criminal {
+  background: color-mix(in srgb, #ef4444 12%, var(--surface));
+  border-color: color-mix(in srgb, #ef4444 55%, var(--line));
+}
+
+.cl-card.dimmed {
+  opacity: 0.52;
+}
+
+.cl-card.dimmed .cl-clue {
+  text-decoration: line-through;
+}
+
+.cl-card.hinted {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35);
+}
+
+.cl-card.shake {
+  animation: clShake 0.32s ease;
+}
+
+@keyframes clShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
+  75% { transform: translateX(-3px); }
+}
+
+.cl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cl-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cl-coord {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--key);
+  padding: 2px 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.cl-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  width: fit-content;
+}
+
+.cl-card.innocent .cl-badge {
+  background: rgba(16, 185, 129, 0.2);
+  color: #059669;
+}
+
+.cl-card.criminal .cl-badge {
+  background: rgba(239, 68, 68, 0.2);
+  color: #dc2626;
+}
+
+body[data-mode='dark'] .cl-card.innocent .cl-badge {
+  color: #34d399;
+}
+
+body[data-mode='dark'] .cl-card.criminal .cl-badge {
+  color: #f87171;
+}
+
+.cl-clue {
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: var(--ink);
+  margin: 0;
+  flex: 1;
+}
+
+.cl-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.cl-btn {
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1.5px solid var(--line);
+  background: var(--key);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.cl-btn:hover {
+  transform: translateY(-1px);
+}
+
+.cl-btn-inn:hover {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: #10b981;
+  color: #059669;
+}
+
+.cl-btn-crim:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: #ef4444;
+  color: #dc2626;
+}
+
+body[data-mode='dark'] .cl-btn-inn:hover {
+  color: #34d399;
+}
+
+body[data-mode='dark'] .cl-btn-crim:hover {
+  color: #f87171;
+}
+
+.cl-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cl-side .panel {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cl-config {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cl-tools {
+  display: flex;
+  gap: 6px;
+}
+
+.cl-stats {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cl-stat-item b {
+  font-size: 18px;
+  margin-right: 4px;
+}
+
+.cl-msg h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.cl-msg p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.cl-feedback {
+  padding: 9px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.cl-feedback.warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.cl-feedback.err {
+  background: rgba(239, 68, 68, 0.18);
+  color: #dc2626;
+}
+
+body[data-mode='dark'] .cl-feedback.warn {
+  color: #fbbf24;
+}
+
+body[data-mode='dark'] .cl-feedback.err {
+  color: #f87171;
+}
+
+@media (max-width: 820px) {
+  #cluesView {
+    grid-template-columns: 1fr;
+  }
+  .cl-card {
+    min-height: 108px;
+    padding: 8px;
+  }
+  .cl-clue {
+    font-size: 11.5px;
+  }
+}
