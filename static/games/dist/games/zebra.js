@@ -714,20 +714,20 @@ const zebraGame = () => {
             th0.className = 'zb-cat-head';
             th0.textContent = Zebra.catName(c, m);
             hr.appendChild(th0);
-            for (let item = 0; item < puzzle.houses; item++) {
+            for (let h = 0; h < puzzle.houses; h++) {
                 const th = document.createElement('th');
-                th.textContent = Zebra.itemName(c, item, m);
+                th.textContent = m.houseLabel.replace('{h}', String(h + 1));
                 hr.appendChild(th);
             }
             thead.appendChild(hr);
             table.appendChild(thead);
             const tbody = document.createElement('tbody');
-            for (let h = 0; h < puzzle.houses; h++) {
+            for (let item = 0; item < puzzle.houses; item++) {
                 const tr = document.createElement('tr');
                 const rowTh = document.createElement('th');
-                rowTh.textContent = m.houseLabel.replace('{h}', String(h + 1));
+                rowTh.textContent = Zebra.itemName(c, item, m);
                 tr.appendChild(rowTh);
-                for (let item = 0; item < puzzle.houses; item++) {
+                for (let h = 0; h < puzzle.houses; h++) {
                     const td = document.createElement('td');
                     const mark = grid[c][h * puzzle.houses + item];
                     td.className = 'zb-cell';
