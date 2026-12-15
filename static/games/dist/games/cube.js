@@ -3314,7 +3314,7 @@ var Twisty;
                     if (isEdge) {
                         // Recessed gear wheel core along the shaft axis; twisty-view adds 6 protruding 3D gear teeth!
                         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
-                        const chamfer = 0.215;
+                        const chamfer = 0.24;
                         const dirs = ix === 0
                             ? [[0, 1, 1], [0, 1, -1], [0, -1, 1], [0, -1, -1]]
                             : iy === 0
@@ -5702,44 +5702,90 @@ var Twisty;
                     const sl = Twisty.GEAR_SLOTS[spec.id];
                     if (sl) {
                         const absSum = Math.abs(sl.ix) + Math.abs(sl.iy) + Math.abs(sl.iz);
-                        if (absSum === 2) {
-                            // Build 6 protruding trapezoidal 3D gear teeth around the edge's shaft axis
-                            const shaft = sl.ix === 0 ? [1, 0, 0] : sl.iy === 0 ? [0, 1, 0] : [0, 0, 1];
-                            const uAx = sl.ix === 0 ? [0, 1, 0] : [1, 0, 0];
-                            const vAx = Twisty.vCross(shaft, uAx);
-                            const halfW = 0.295, rIn = 0.195, rOut = 0.355;
-                            const baseAng = 0.25, tipAng = 0.125;
-                            const toothFaces = [];
+                        if (absSum === 2 && spec.stickers.length >= 2) {
+                            // Build 6 protruding trapezoidal 3D gear teeth around the edge's shaft axis,
+                            // aligned to the edge's two outward sticker normals so outward tooth tips carry bright sticker colors!
+                            const st0 = spec.stickers[0], st1 = spec.stickers[1];
+                            const n0 = st0.normal, n1 = st1.normal;
+                            const shaft = Twisty.vNorm(Twisty.vCross(n0, n1));
+                            const halfW = 0.30, rIn = 0.20, rOut = 0.352;
+                            const baseAng = 0.27, tipAng = 0.145;
+                            const toothBody = [];
+                            const toothCaps = new Map();
                             const pt = (r, ang, w) => [
-                                shift[0] + shaft[0] * w + (uAx[0] * Math.cos(ang) + vAx[0] * Math.sin(ang)) * r,
-                                shift[1] + shaft[1] * w + (uAx[1] * Math.cos(ang) + vAx[1] * Math.sin(ang)) * r,
-                                shift[2] + shaft[2] * w + (uAx[2] * Math.cos(ang) + vAx[2] * Math.sin(ang)) * r,
+                                shift[0] + shaft[0] * w + (n0[0] * Math.cos(ang) + n1[0] * Math.sin(ang)) * r,
+                                shift[1] + shaft[1] * w + (n0[1] * Math.cos(ang) + n1[1] * Math.sin(ang)) * r,
+                                shift[2] + shaft[2] * w + (n0[2] * Math.cos(ang) + n1[2] * Math.sin(ang)) * r,
                             ];
-                            const addQuad = (a, b, c, d) => {
-                                const n = Twisty.vNorm(Twisty.vCross(Twisty.vSub(b, a), Twisty.vSub(c, a)));
-                                toothFaces.push({ verts: [a, b, c, d], normal: n });
+                            const pushOriented = (dst, a, b, c, d, outRef) => {
+                                let n = Twisty.vNorm(Twisty.vCross(Twisty.vSub(b, a), Twisty.vSub(c, a)));
+                                if (Twisty.vDot(n, outRef) < 0) {
+                                    n = Twisty.vScale(n, -1);
+                                    dst.push({ verts: [a, d, c, b], normal: n });
+                                }
+                                else {
+                                    dst.push({ verts: [a, b, c, d], normal: n });
+                                }
                             };
                             for (let t = 0; t < 6; t++) {
-                                const a = t * (Math.PI / 3);
+                                // 15° offset places two teeth cleanly facing n0 (-45°, +15°) and two facing n1 (+75°, +135°)
+                                const a = Math.PI / 12 + t * (Math.PI / 3);
+                                const radDir = [
+                                    n0[0] * Math.cos(a) + n1[0] * Math.sin(a),
+                                    n0[1] * Math.cos(a) + n1[1] * Math.sin(a),
+                                    n0[2] * Math.cos(a) + n1[2] * Math.sin(a),
+                                ];
+                                const tanLow = [
+                                    -n0[0] * Math.sin(a - baseAng) + n1[0] * Math.cos(a - baseAng),
+                                    -n0[1] * Math.sin(a - baseAng) + n1[1] * Math.cos(a - baseAng),
+                                    -n0[2] * Math.sin(a - baseAng) + n1[2] * Math.cos(a - baseAng),
+                                ];
+                                const tanHigh = [
+                                    -n0[0] * Math.sin(a + baseAng) + n1[0] * Math.cos(a + baseAng),
+                                    -n0[1] * Math.sin(a + baseAng) + n1[1] * Math.cos(a + baseAng),
+                                    -n0[2] * Math.sin(a + baseAng) + n1[2] * Math.cos(a + baseAng),
+                                ];
                                 const p0 = pt(rIn, a - baseAng, -halfW), p1 = pt(rOut, a - tipAng, -halfW);
                                 const p2 = pt(rOut, a + tipAng, -halfW), p3 = pt(rIn, a + baseAng, -halfW);
                                 const q0 = pt(rIn, a - baseAng, halfW), q1 = pt(rOut, a - tipAng, halfW);
                                 const q2 = pt(rOut, a + tipAng, halfW), q3 = pt(rIn, a + baseAng, halfW);
-                                addQuad(p1, q1, q2, p2); // outer tooth tip
-                                addQuad(p0, q0, q1, p1); // flank 1
-                                addQuad(p2, q2, q3, p3); // flank 2
-                                addQuad(p0, p1, p2, p3); // end cap -w
-                                addQuad(q3, q2, q1, q0); // end cap +w
+                                pushOriented(toothBody, p1, q1, q2, p2, radDir);
+                                pushOriented(toothBody, p0, q0, q1, p1, Twisty.vScale(tanLow, -1));
+                                pushOriented(toothBody, p2, q2, q3, p3, tanHigh);
+                                pushOriented(toothBody, p0, p1, p2, p3, Twisty.vScale(shaft, -1));
+                                pushOriented(toothBody, q0, q1, q2, q3, shaft);
+                                // Add bright colored sticker cap on outward-facing tooth tips!
+                                const d0 = Twisty.vDot(radDir, n0), d1 = Twisty.vDot(radDir, n1);
+                                if (d0 > 0.35 || d1 > 0.35) {
+                                    const col = d0 >= d1 ? st0.color : st1.color;
+                                    const capW = halfW - 0.032, capA = tipAng * 0.78, capR = rOut + 0.008;
+                                    const s0 = pt(capR, a - capA, -capW), s1 = pt(capR, a - capA, capW);
+                                    const s2 = pt(capR, a + capA, capW), s3 = pt(capR, a + capA, -capW);
+                                    let arr = toothCaps.get(col);
+                                    if (!arr) {
+                                        arr = [];
+                                        toothCaps.set(col, arr);
+                                    }
+                                    pushOriented(arr, s0, s1, s2, s3, radDir);
+                                }
                             }
-                            const toothGeo = polyGeometry(toothFaces, warp, shift);
+                            const toothGeo = polyGeometry(toothBody, warp, shift);
                             geometries.push(toothGeo);
                             const toothMesh = new THREE.Mesh(toothGeo, plastic);
                             toothMesh.userData.meshId = spec.id;
                             target.add(toothMesh);
                             stickerMeshes.push(toothMesh);
+                            for (const [col, capFaces] of toothCaps) {
+                                const capGeo = polyGeometry(capFaces, warp, shift);
+                                geometries.push(capGeo);
+                                const capMesh = new THREE.Mesh(capGeo, materials[col]);
+                                capMesh.userData.meshId = spec.id;
+                                target.add(capMesh);
+                                stickerMeshes.push(capMesh);
+                            }
                         }
                         else if (absSum === 1 && spec.stickers[0]) {
-                            // Iconic X-shaped dark gear cross on each center face
+                            // Iconic X-shaped dark gear cross on each center face (both bars strictly front-facing)
                             const st = spec.stickers[0];
                             const n = st.normal;
                             const uAx = Math.abs(n[0]) < 0.5 ? [1, 0, 0] : [0, 1, 0];
@@ -5754,7 +5800,11 @@ var Twisty;
                                 const c1 = Twisty.vAdd(base, Twisty.vAdd(Twisty.vScale(ax, len), Twisty.vScale(perp, -wid)));
                                 const c2 = Twisty.vAdd(base, Twisty.vAdd(Twisty.vScale(ax, len), Twisty.vScale(perp, wid)));
                                 const c3 = Twisty.vAdd(base, Twisty.vAdd(Twisty.vScale(ax, -len), Twisty.vScale(perp, wid)));
-                                crossFaces.push({ verts: [c0, c1, c2, c3], normal: n });
+                                const fn = Twisty.vCross(Twisty.vSub(c1, c0), Twisty.vSub(c2, c0));
+                                crossFaces.push({
+                                    verts: Twisty.vDot(fn, n) >= 0 ? [c0, c1, c2, c3] : [c0, c3, c2, c1],
+                                    normal: n,
+                                });
                             }
                             const crossGeo = polyGeometry(crossFaces, warp, shift);
                             geometries.push(crossGeo);
