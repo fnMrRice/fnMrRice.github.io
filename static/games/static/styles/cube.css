@@ -7,12 +7,6 @@
   background:radial-gradient(ellipse 34% 5% at 50% 90%,rgb(20 33 44 / .18),transparent),
     radial-gradient(ellipse at 50% 35%,var(--surface) 25%,var(--wash) 115%);
 }
-.cube-types {
-  grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:5px;gap:4px;border-radius:16px
-}
-.cube-types button { color:var(--muted);gap:9px;min-height:46px;border-radius:12px;font-size:15px;font-weight:600 }
-.cube-types svg { width:25px;height:25px;stroke-width:1.5 }
-#cube .cube-types button[aria-pressed=true],#cube .cube-types button[aria-pressed=true]:hover { background:var(--deep);color:white }
 #cubeCanvas,#twistyCanvas { position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab }
 #cubeCanvas:active,#twistyCanvas:active { cursor:grabbing }
 #cubeView { position:absolute;left:16px;top:16px;background:var(--surface);box-shadow:var(--shadow-sm);border:1px solid var(--border) }
@@ -155,12 +149,7 @@ dialog:has(.cube-editor,.cube-formulas) { width:min(94vw,520px);padding:clamp(14
   .cube-modes>* { height:32px;font-size:12px;padding:0 8px }
   #cubeHistory { bottom:5px;font-size:12px;word-spacing:2px }
   .cube-side { display:contents }
-  .cube-types { grid-row:1;gap:2px;padding:4px }
-  .cube-types button { flex-direction:column;font-size:12px;gap:3px;min-height:54px;overflow-wrap:anywhere }
-  .cube-types svg { width:21px;height:21px }
-  .cube-types:lang(en),.cube-types:lang(ja) { grid-template-columns:0.7fr 1.65fr 1.15fr 0.8fr 1fr }
-  .cube-types:lang(en) button,.cube-types:lang(ja) button { font-size:clamp(10px,2.7vw,13px) }
-  .cube-status { padding:9px 13px;grid-row:2;border-radius:14px }
+  .cube-status { padding:9px 13px;grid-row:1;border-radius:14px }
   .cube-status .row { gap:5px }
   .cube-controls { padding:14px;gap:10px;border-radius:16px }
   #cubeMessage h2 { font-size:16px;margin-bottom:3px }

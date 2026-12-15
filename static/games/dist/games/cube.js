@@ -11,6 +11,8 @@
 var Rubik;
 (function (Rubik) {
     Rubik.FACES = 'URFDLB';
+    Rubik.A_PERM = "R' F R' B2 R F' R' B2 R2";
+    Rubik.U_PERM = "R2 U R U R' U' R' U' R' U R'";
     Rubik.MAX_ORDER = 17;
     function validOrder(n) {
         return Number.isInteger(n) && n >= 2 && n <= Rubik.MAX_ORDER;
@@ -615,12 +617,6 @@ var Rubik;
 "use strict";
 const cubeText = {
     'zh-CN': {
-        title: '魔方',
-        plain: '正阶',
-        mastermorphix: '三阶粽子',
-        pyraminx: '金字塔',
-        sq1: 'SQ-1',
-        skewb: '斜转',
         morphHelp: '按三阶记号转动。M、E、S 转中层，x、y、z 整体旋转。四面颜色和外形都要复原。',
         pyraHelp: 'U、L、R、B 分别转动上、左、右、后整层。小写只转尖角，加 ′ 反向。',
         skewbHelp: 'R、L、U、B 沿四条体对角线各转 120°，加 ′ 反向。拖动色块也能转动另一半。',
@@ -648,7 +644,6 @@ const cubeText = {
         custom: '自定义开局',
         solve: '自动求解',
         solving: '求解中…',
-        idleTitle: '魔方',
         idleDesc: '点击「随机打乱」开始挑战，或通过「自定义开局」输入打乱公式、手动涂色设置初始状态。',
         playingTitle: '还原中',
         playingDesc: '拖动魔方贴纸可直接转动对应层，拖动空白处旋转视角，也可以在下方输入公式或点击按钮。',
@@ -698,19 +693,26 @@ const cubeText = {
         helpRules: '目标是让魔方每个面都恢复为同一种颜色。标准配色：白顶黄底、绿前蓝后、红右橙左。',
         helpNotation: '记号：U 上、D 下、R 右、L 左、F 前、B 后，单字母为顺时针 90°（面对该面看），加 \' 为逆时针，加 2 为 180°。小写字母或加 w 表示同时转动两层；M/E/S 为中间层；x/y/z 为整体旋转。',
         helpControls: '在画布上拖动贴纸可转动所在层，拖动空白处旋转视角，滚轮缩放，双击空白处重置视角。开启「仅转视角」后拖动魔方也不会误触拧层。也可以在指令框中输入公式按回车执行，或点击右侧按钮。',
-        helpSolver: '自动求解支持「公式解法」（高阶先用通用换心、拼棱与奇偶公式降阶为三阶，再用层先通用公式分步还原）与「快速解法」（机器最短搜索）。可单步、播放或直接还原。',
+        helpSolver: '降阶解法先拼中心、合并棱块，再用层先法还原。二、三阶直接用层先法。公式解法用三循环逐块归位，无需降阶，播放时显示当前公式。快速解法只显示转动步骤。',
         viewOnly: '仅转视角',
         viewOnlyHelp: '开启后在画布上拖动魔方只旋转视角，不拧动魔方层',
         solveMethod: '求解方式',
+        methodReduction: '降阶解法',
         methodFormula: '公式解法',
         methodFast: '快速解法',
         formulasBtn: '公式表',
         formulasTitle: 'N 阶通用与降阶公式',
-        formulasUniversal: '通用层先公式（2～N 阶适用）',
+        formulasUniversal: '层先与三循环公式',
         formulasReduction: '高阶降阶与方向公式（4 阶及以上 / 箭头）',
         formulaFill: '填入',
         formulaRun: '执行',
         stageProgress: '阶段 {i}/{total} · {phase}',
+        phaseDirectParity: '调整角块奇偶性',
+        phaseDirectCorners: '角块三循环',
+        phaseDirectMidges: '中棱三循环',
+        phaseDirectWingParity: '调整翼棱奇偶性',
+        phaseDirectWings: '翼棱逐块归位',
+        phaseDirectCenters: '中心块逐块归位',
         phaseOrient: '整体摆正',
         phaseCenters: '降阶 · 拼六面中心',
         phaseOllParity: '降阶 · 单棱奇偶校正',
@@ -736,6 +738,8 @@ const cubeText = {
         algSune: "小鱼公式 (Sune) R U R' U R U2 R'",
         algTPerm: "顶角归位公式 (T-Perm) R U R' U' R' F R2 U' R' U' R U R' F'",
         algPllParity: '偶数阶换棱奇偶 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algAPerm: '角块三循环（A Perm）',
+        descAPerm: '循环交换三个顶层角块，保持棱块不动。公式解法会在前后加入准备动作和逆动作，选中需要交换的三个角块。',
         algUPerm: "三换棱公式 (U-Perm) R2 U R U R' U' R' U' R' U R'",
         algCenterTwist: "中心转向公式 (R L U2 R' L' U)2",
         descSexy: '最核心的四步通用触发器，反复套用可将顶层角块归入底层并调整朝向。',
@@ -752,12 +756,6 @@ const cubeText = {
         descCenterTwist: '箭头模式下保持角棱位置不变，将顶面固定中心块原地旋转 180°。',
     },
     'zh-TW': {
-        title: '魔術方塊',
-        plain: '正階',
-        mastermorphix: '三階粽子',
-        pyraminx: '金字塔',
-        sq1: 'SQ-1',
-        skewb: '斜轉',
         morphHelp: '使用三階記號。M、E、S 轉中層，x、y、z 整體旋轉。四面顏色及外形都要復原。',
         pyraHelp: 'U、L、R、B 分別轉動上、左、右、後整層。小寫只轉尖角，加 ′ 反向。',
         skewbHelp: 'R、L、U、B 沿四條體對角線各轉 120°，加 ′ 反向。拖曳色塊也能轉動另一半。',
@@ -785,7 +783,6 @@ const cubeText = {
         custom: '自訂開局',
         solve: '自動求解',
         solving: '求解中…',
-        idleTitle: '魔術方塊',
         idleDesc: '點擊「隨機打亂」開始挑戰，或透過「自訂開局」輸入打亂公式、手動塗色設定初始狀態。',
         playingTitle: '還原中',
         playingDesc: '拖動方塊貼紙可直接轉動對應層，拖動空白處旋轉視角，也可以在下方輸入公式或點擊按鈕。',
@@ -835,19 +832,26 @@ const cubeText = {
         helpRules: '目標是讓方塊每個面都恢復為同一種顏色。標準配色：白頂黃底、綠前藍後、紅右橙左。',
         helpNotation: '記號：U 上、D 下、R 右、L 左、F 前、B 後，單字母為順時針 90°（面對該面看），加 \' 為逆時針，加 2 為 180°。小寫字母或加 w 表示同時轉動兩層；M/E/S 為中間層；x/y/z 為整體旋轉。',
         helpControls: '在畫布上拖動貼紙可轉動所在層，拖動空白處旋轉視角，滾輪縮放，雙擊空白處重置視角。開啟「僅轉視角」後拖動方塊也不會誤觸轉層。也可以在指令框輸入公式按 Enter 執行，或點擊右側按鈕。',
-        helpSolver: '自動求解支援「公式解法」（高階先以通用換心、拼邊與奇偶公式降階為三階，再以層先通用公式分步還原）與「快速解法」（機器最短搜尋）。可單步、播放或直接還原。',
+        helpSolver: '降階解法先拼中心、合併邊塊，再用層先法還原。二、三階直接用層先法。公式解法用三循環逐塊歸位，無需降階，播放時顯示目前公式。快速解法只顯示轉動步驟。',
         viewOnly: '僅轉視角',
         viewOnlyHelp: '開啟後在畫布上拖動方塊只旋轉視角，不轉動方塊層',
         solveMethod: '求解方式',
+        methodReduction: '降階解法',
         methodFormula: '公式解法',
         methodFast: '快速解法',
         formulasBtn: '公式表',
         formulasTitle: 'N 階通用與降階公式',
-        formulasUniversal: '通用層先公式（2～N 階適用）',
+        formulasUniversal: '層先與三循環公式',
         formulasReduction: '高階降階與方向公式（4 階及以上 / 箭頭）',
         formulaFill: '填入',
         formulaRun: '執行',
         stageProgress: '階段 {i}/{total} · {phase}',
+        phaseDirectParity: '調整角塊奇偶性',
+        phaseDirectCorners: '角塊三循環',
+        phaseDirectMidges: '中邊三循環',
+        phaseDirectWingParity: '調整翼邊奇偶性',
+        phaseDirectWings: '翼邊逐塊歸位',
+        phaseDirectCenters: '中心塊逐塊歸位',
         phaseOrient: '整體擺正',
         phaseCenters: '降階 · 拼六面中心',
         phaseOllParity: '降階 · 單邊奇偶校正',
@@ -873,6 +877,8 @@ const cubeText = {
         algSune: "小魚公式 (Sune) R U R' U R U2 R'",
         algTPerm: "頂角歸位公式 (T-Perm) R U R' U' R' F R2 U' R' U' R U R' F'",
         algPllParity: '偶數階換邊奇偶 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algAPerm: '角塊三循環（A Perm）',
+        descAPerm: '循環交換三個頂層角塊，保持邊塊不動。公式解法會加入準備動作和逆動作，選中要交換的三個角塊。',
         algUPerm: "三換邊公式 (U-Perm) R2 U R U R' U' R' U' R' U R'",
         algCenterTwist: "中心轉向公式 (R L U2 R' L' U)2",
         descSexy: '最核心的四步通用公式，反覆套用可將頂層角塊歸入底層並調整朝向。',
@@ -889,12 +895,6 @@ const cubeText = {
         descCenterTwist: '箭頭模式下保持角邊位置不變，將頂面固定中心塊原地旋轉 180°。',
     },
     en: {
-        title: "Rubik's Cube",
-        plain: 'N×N',
-        mastermorphix: 'Mastermorphix',
-        pyraminx: 'Pyraminx',
-        sq1: 'SQ-1',
-        skewb: 'Skewb',
         morphHelp: 'Use 3×3 turns, M/E/S slices and x/y/z rotations. Restore the shape and all four colors.',
         pyraHelp: 'U, L, R and B turn the top, left, right and back layers. Lowercase turns just the tip. Add ′ to reverse.',
         skewbHelp: 'R, L, U and B turn 120° about the diagonals. Add ′ to reverse. Drag a sticker to turn the opposite half.',
@@ -922,7 +922,6 @@ const cubeText = {
         custom: 'Custom start',
         solve: 'Solve',
         solving: 'Solving…',
-        idleTitle: "Rubik's Cube",
         idleDesc: 'Press Scramble to start, or use Custom start to enter a scramble or paint the stickers yourself.',
         playingTitle: 'Solving in progress',
         playingDesc: 'Drag a sticker to turn its layer, drag empty space to orbit, or type moves and use the buttons below.',
@@ -972,19 +971,26 @@ const cubeText = {
         helpRules: 'Return every face to a single color. Standard scheme: white top, yellow bottom, green front, blue back, red right, orange left.',
         helpNotation: "Notation: U up, D down, R right, L left, F front, B back. A letter alone is a 90° clockwise turn as seen facing that side, ' is counter-clockwise and 2 is a half turn. Lowercase or w turns two layers; M/E/S are slices; x/y/z rotate the whole cube.",
         helpControls: 'Drag a sticker to turn its layer, drag empty space to orbit, scroll to zoom and double-click empty space to reset the view. Turn on View only to orbit anywhere without twisting layers. You can also type moves or use the buttons.',
-        helpSolver: 'Choose Formula mode (Reduction with center/edge commutators & parity formulas on 4×4+, followed by Layer-by-Layer universal formulas) or Fast mode (shortest machine search). Step, play or finish immediately.',
+        helpSolver: 'Reduction solves centers and pairs edges before solving layer by layer. On 2×2 and 3×3 it starts with layers. Formula places pieces directly with three-cycles and displays each sequence during playback. Fast shows moves only.',
         viewOnly: 'View only',
         viewOnlyHelp: 'Drag anywhere on the cube to orbit the camera without turning layers',
         solveMethod: 'Solver mode',
-        methodFormula: 'Formula (LBL/Reduction)',
-        methodFast: 'Fast (Shortest)',
+        methodReduction: 'Reduction',
+        methodFormula: 'Formula',
+        methodFast: 'Fast',
         formulasBtn: 'Formulas',
         formulasTitle: 'Universal & Reduction Formulas',
-        formulasUniversal: 'Universal Layer-by-Layer Formulas (2×2–N×N)',
+        formulasUniversal: 'Layer-by-layer formulas and three-cycles',
         formulasReduction: 'Big-Cube Reduction & Supercube Formulas (4×4+ / Arrows)',
         formulaFill: 'Fill',
         formulaRun: 'Run',
         stageProgress: 'Stage {i}/{total} · {phase}',
+        phaseDirectParity: 'Adjust corner parity',
+        phaseDirectCorners: 'Cycle corners',
+        phaseDirectMidges: 'Cycle central edges',
+        phaseDirectWingParity: 'Adjust wing parity',
+        phaseDirectWings: 'Place wings',
+        phaseDirectCenters: 'Place centers',
         phaseOrient: 'Orient Cube',
         phaseCenters: 'Reduction · Solve 6 Centers',
         phaseOllParity: 'Reduction · OLL Wing Parity',
@@ -1010,6 +1016,8 @@ const cubeText = {
         algSune: "Sune R U R' U R U2 R'",
         algTPerm: "T-Perm R U R' U' R' F R2 U' R' U' R U R' F'",
         algPllParity: 'Even-Cube PLL Parity 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algAPerm: 'Corner 3-cycle (A-perm)',
+        descAPerm: 'Cycles three top corners without moving edges. Formula mode uses setup moves and their inverses to select the three target corners.',
         algUPerm: "3-Edge Cycle (U-Perm) R2 U R U R' U' R' U' R' U R'",
         algCenterTwist: "Center 180° Twist (R L U2 R' L' U)2",
         descSexy: 'Universal 4-move trigger used repeatedly to insert and orient first-layer corners.',
@@ -1026,12 +1034,6 @@ const cubeText = {
         descCenterTwist: 'Rotates the U fixed center by 180° in Arrow mode while keeping all pieces solved.',
     },
     ja: {
-        title: 'ルービックキューブ',
-        plain: 'N×N',
-        mastermorphix: 'マスターモルフィックス',
-        pyraminx: 'ピラミンクス',
-        sq1: 'SQ-1',
-        skewb: 'スキューブ',
         morphHelp: '3×3 と同じ記号で回します。M・E・S は中層、x・y・z は全体回転。形と4面の色を揃えます。',
         pyraHelp: 'U・L・R・B は上・左・右・奥の層を回します。小文字は先端のみ、′ は逆回転です。',
         skewbHelp: 'R・L・U・B は対角線を軸に120°回します。′ は逆回転。反対側もドラッグで回せます。',
@@ -1059,7 +1061,6 @@ const cubeText = {
         custom: 'カスタム配置',
         solve: '自動解法',
         solving: '解法を計算中…',
-        idleTitle: 'ルービックキューブ',
         idleDesc: '「スクランブル」で開始するか、「カスタム配置」で手順入力や色塗りで初期状態を設定しましょう。',
         playingTitle: '解いています',
         playingDesc: 'ステッカーをドラッグするとその層を回転、空白をドラッグすると視点を回転。記号入力やボタンも使えます。',
@@ -1109,19 +1110,26 @@ const cubeText = {
         helpRules: 'すべての面を 1 色に揃えるのが目標です。標準配色：上 白、下 黄、前 緑、後 青、右 赤、左 橙。',
         helpNotation: "記号：U 上、D 下、R 右、L 左、F 前、B 後。文字のみはその面から見て時計回り 90°、' は反時計回り、2 は 180°。小文字または w は 2 層、M/E/S は中層、x/y/z はキューブ全体の持ち替えです。",
         helpControls: 'ステッカーをドラッグでその層を回転、空白のドラッグで視点回転、ホイールでズーム、空白のダブルクリックで視点リセット。「視点のみ」をオンにするとキューブ上をドラッグしても誤回転しません。',
-        helpSolver: '自動解法は「公式解法」（4×4 以上はセンター・エッジペアリング・パリティ公式で 3×3 に降階し、LBL 基本公式で段階的に揃える）と「高速解法」（最短探索）を選択できます。',
+        helpSolver: '降階解法はセンターを揃え、エッジをペアにしてから層ごとに解きます。2×2 と 3×3 は最初から層ごとに解きます。公式解法は降階せずに3巡回で各パーツを揃え、再生中の公式を表示します。高速解法は手順のみを表示します。',
         viewOnly: '視点のみ',
         viewOnlyHelp: 'オンの間はキューブ上をドラッグしても層を回さず視点のみ回転します',
         solveMethod: '解法モード',
+        methodReduction: '降階解法',
         methodFormula: '公式解法',
         methodFast: '高速解法',
         formulasBtn: '公式集',
         formulasTitle: 'N×N 基本公式・降階公式集',
-        formulasUniversal: '基本 LBL 公式（2×2～N×N 共通）',
+        formulasUniversal: '層別の公式と3巡回',
         formulasReduction: '多分割降階・矢印公式（4×4 以上 / 矢印）',
         formulaFill: '入力',
         formulaRun: '実行',
         stageProgress: 'ステップ {i}/{total} · {phase}',
+        phaseDirectParity: 'コーナーのパリティ調整',
+        phaseDirectCorners: 'コーナーの3巡回',
+        phaseDirectMidges: '中央エッジの3巡回',
+        phaseDirectWingParity: 'ウィングのパリティ調整',
+        phaseDirectWings: 'ウィングを配置',
+        phaseDirectCenters: 'センターを配置',
         phaseOrient: '全体の向き合わせ',
         phaseCenters: '降階 · 6 面センター揃え',
         phaseOllParity: '降階 · 単一エッジ反転パリティ',
@@ -1147,6 +1155,8 @@ const cubeText = {
         algSune: "スーン (Sune) R U R' U R U2 R'",
         algTPerm: "T パーム R U R' U' R' F R2 U' R' U' R U R' F'",
         algPllParity: '偶数階 PLL パリティ 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algAPerm: 'コーナーの3巡回（A パーム）',
+        descAPerm: 'エッジを動かさずに上層のコーナー3個を巡回します。公式解法では準備手順とその逆手順で対象を選びます。',
         algUPerm: "3 エッジ巡回 (U パーム) R2 U R U R' U' R' U' R' U R'",
         algCenterTwist: "センター 180° 回転 (R L U2 R' L' U)2",
         descSexy: '最も基本的な 4 手トリガー。繰り返すことで下層コーナーの挿入と向き合わせができます。',
@@ -3049,23 +3059,10 @@ var Rubik;
 "use strict";
 var Rubik;
 (function (Rubik) {
-    const key = 'cube.v1';
     const speeds = [490, 240, 115, 0];
     function clock(ms) {
         const seconds = Math.floor(ms / 1000);
         return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
-    }
-    const puzzleIcons = {
-        plain: 'M3 7 12 2 21 7V17L12 22 3 17ZM3 7 12 12 21 7M12 12V22M7.5 4.5l9 5v10M3 12l9 5 9-5M16.5 4.5l-9 5v10',
-        mastermorphix: 'M12 2 2 17 15 22 22 16ZM12 2l3 20M7 9.5l11 10M17 9l-8.5 10.5M5 12.5l9 3.5 5-4',
-        pyraminx: 'M12 2 2 18 16 22 22 15ZM12 2l4 20M5.3 12.7l9.4 2.6 4-4.6M8.7 7.3l4.6 1.4 2-2.4M5.3 12.7l5.7 8 2.3-12M8.7 7.3l6 8',
-        sq1: 'M3 7 12 2 21 7V17L12 22 3 17ZM3 7 12 12 21 7M12 12V22M3 10.3l9 5 9-5M3 13.7l9 5 9-5M6 8.7 18 5M15 10.3 9 3.7M10 11v3.3M10 17.6v3',
-        skewb: 'M3 7 12 2 21 7V17L12 22 3 17ZM3 7 12 12 21 7M12 12V22M3 12l4.5-7.5 9 5L21 12l-4.5 7.5-4.5-2.5-4.5 2.5ZM3 12l4.5-2.5 9-5L21 12l-4.5-2.5L12 17 7.5 9.5',
-    };
-    function puzzleFor(id) {
-        if (typeof id === 'string' && Object.hasOwn(Twisty.PUZZLES, id))
-            return Twisty.PUZZLES[id];
-        return undefined;
     }
     function notation(puzzle) {
         const c = Rubik.text();
@@ -3076,12 +3073,11 @@ var Rubik;
             sq1: { help: c.sqHelp, example: '(1,0) / (3,0) / (-1,0)' },
         }[puzzle.id];
     }
-    function game() {
+    function games() {
         // The lazy build transpiles each namespace file independently.
         const { solved, isSolved, moveAxis, format, toColorString, parseColorString, parse, validate, applyMoves, applyMove, scrambleFor, invert, FACES, colors, createView, makeNet, setup, text, parseError } = Rubik;
         const host = get('#cube');
         host.innerHTML = `
-      <div class="panel cube-types" role="group"></div>
       <section class="panel cube-stage">
         <canvas id="twistyCanvas" role="img" hidden></canvas>
         <canvas id="cubeCanvas" role="img"></canvas>
@@ -3119,6 +3115,7 @@ var Rubik;
           <div class="cube-error" role="alert" id="cubeError"></div>
           <div class="cube-row" id="cubeSolveBar">
             <select id="cubeMethod">
+              <option value="reduction"></option>
               <option value="formula"></option>
               <option value="fast"></option>
             </select>
@@ -3137,18 +3134,17 @@ var Rubik;
         const methodSelect = get('#cubeMethod');
         for (let i = 2; i <= Rubik.MAX_ORDER; i++)
             order.add(new Option(i + ' × ' + i, String(i)));
-        let n = 3, arrows = false;
+        let { n, arrows } = cubeOrder();
+        if (!Rubik.validOrder(n))
+            n = 3;
+        let initialized = false;
         let puzzle;
-        const types = get('.cube-types');
-        for (const [id, path] of Object.entries(puzzleIcons)) {
-            const el = document.createElement('button');
-            el.dataset.puzzle = id;
-            el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg><span></span>';
-            el.onclick = () => changeMode(n, arrows, puzzleFor(id));
-            types.append(el);
-        }
         let viewOnly = read('cube.lock') === true;
-        let method = read('cube.method') === 'fast' ? 'fast' : 'formula';
+        // The old 'formula' preference selected the reduction solver.
+        const preferenceKey = 'cube.method.v2';
+        const savedMethod = read(preferenceKey);
+        let method = savedMethod === 'formula' || savedMethod === 'fast' || savedMethod === 'reduction' ? savedMethod :
+            read('cube.method') === 'fast' ? 'fast' : 'reduction';
         let initial = solved(), state = initial, algorithm = '';
         let history = [], assisted = false, active = false;
         let elapsed = 0, since;
@@ -3189,28 +3185,24 @@ var Rubik;
             }
             tick();
         }
-        function slot() { return key + '.' + (puzzle?.id ?? n + (arrows ? '.arrows' : '.plain')); }
-        function persist(target = key) {
-            save(target, { n, arrows, puzzle: puzzle?.id, initial: puzzle ? puzzle.serialize(initial) : toColorString(initial),
+        function slot() { return cubeSlot(puzzle?.id ?? 'cube', { n, arrows }); }
+        function persist() {
+            save(slot(), { initial: puzzle ? puzzle.serialize(initial) : toColorString(initial),
                 algorithm, history: describe(history), elapsed: elapsedMs(), assisted, playing: playing() });
         }
         function restore(data) {
             if (!isObject(data) || typeof data.initial !== 'string' || typeof data.history !== 'string')
                 return false;
-            const size = typeof data.n === 'number' ? data.n : 3, marked = data.arrows === true;
-            if (!Rubik.validOrder(size))
-                return false;
-            const next = puzzleFor(data.puzzle);
             const alg = typeof data.algorithm === 'string' ? data.algorithm : '';
-            if (next) {
+            if (puzzle) {
                 // Reconstruct only reachable positions, including partially aligned SQ-1 rings.
-                const setup = next.parse(alg), moves = next.parse(data.history, 100000);
+                const setup = puzzle.parse(alg), moves = puzzle.parse(data.history, 100000);
                 if (!setup.ok || !moves.ok)
                     return false;
-                const base = Twisty.tryMoves(next, next.solved(), setup.moves);
-                if (!base || next.serialize(base) !== data.initial)
+                const base = Twisty.tryMoves(puzzle, puzzle.solved(), setup.moves);
+                if (!base || puzzle.serialize(base) !== data.initial)
                     return false;
-                const end = Twisty.tryMoves(next, base, moves.moves);
+                const end = Twisty.tryMoves(puzzle, base, moves.moves);
                 if (!end)
                     return false;
                 initial = base;
@@ -3218,29 +3210,27 @@ var Rubik;
                 history = moves.moves;
             }
             else {
-                const base = parseColorString(data.initial, size, marked);
-                const moves = parse(data.history, size, 100000);
+                const base = parseColorString(data.initial, n, arrows);
+                const moves = parse(data.history, n, 100000);
                 if (!base || validate(base) || !moves.ok)
                     return false;
                 initial = base;
                 history = moves.moves;
                 state = applyMoves(initial, moves.moves);
             }
-            if (!next || !puzzle) {
-                n = size;
-                arrows = marked;
-            }
-            puzzle = next;
             algorithm = alg;
             assisted = data.assisted === true;
             elapsed = typeof data.elapsed === 'number' && data.elapsed >= 0 ? data.elapsed : 0;
             return true;
         }
-        restore(read(key));
         function changeMode(size, marked, next) {
-            if (size === n && marked === arrows && puzzle === next)
+            if (initialized && size === n && marked === arrows && puzzle === next)
                 return;
-            persist(slot());
+            if (active)
+                persist();
+            initialized = true;
+            if (size !== n || marked !== arrows)
+                save('cube.order', { n: size, arrows: marked });
             n = size;
             arrows = marked;
             puzzle = next;
@@ -3253,13 +3243,15 @@ var Rubik;
             else {
                 stop();
                 status();
-                persist();
             }
         }
         order.onchange = () => changeMode(Number(order.value), arrows);
         methodSelect.onchange = () => {
-            method = methodSelect.value === 'fast' ? 'fast' : 'formula';
-            save('cube.method', method);
+            const value = methodSelect.value;
+            if (value === 'fast' || value === 'formula' || value === 'reduction') {
+                method = value;
+                save(preferenceKey, method);
+            }
         };
         button('cubeLock').onclick = () => {
             viewOnly = !viewOnly;
@@ -3312,6 +3304,8 @@ var Rubik;
         }
         function phaseLabel(phase, c) {
             const map = {
+                directParity: c.phaseDirectParity, directCorners: c.phaseDirectCorners, directMidges: c.phaseDirectMidges,
+                directWingParity: c.phaseDirectWingParity, directWings: c.phaseDirectWings, directCenters: c.phaseDirectCenters,
                 orient: c.phaseOrient, centers: c.phaseCenters, ollParity: c.phaseOllParity, edges: c.phaseEdges,
                 cross: c.phaseCross, f2lCorners: c.phaseCorners1, middleEdges: c.phaseMiddle, topCross: c.phaseTopCross,
                 topCornersOrient: c.phaseTopOrient, topCornersPerm: c.phaseTopCorners, pllParity: c.phasePllParity,
@@ -3333,9 +3327,6 @@ var Rubik;
             const showing = solving || solution.length > 0;
             syncClock();
             refreshTurns();
-            for (const el of types.querySelectorAll('button')) {
-                el.setAttribute('aria-pressed', String(el.dataset.puzzle === (puzzle?.id ?? 'plain')));
-            }
             order.hidden = button('cubeArrows').hidden = methodSelect.hidden = button('cubeBook').hidden = !!puzzle;
             input.placeholder = puzzle ? notation(puzzle).example : c.commandPlaceholder;
             order.value = String(n);
@@ -3344,7 +3335,8 @@ var Rubik;
             button('cubeArrows').setAttribute('aria-pressed', String(arrows));
             get('#cubeCount').textContent = String(history.length);
             get('#cubeHistory').textContent = describe(history.slice(puzzle === Twisty.SQ1 ? -5 : -10));
-            get('#cubeMessage h2').textContent = done ? c.wonTitle : puzzle ? c[puzzle.id] : playing() ? c.playingTitle : c.idleTitle;
+            get('#cubeMessage h2').textContent = done ? c.wonTitle :
+                !puzzle && playing() ? c.playingTitle : cubeTitles[puzzle?.id ?? 'cube'][activeLocale()];
             get('#cubeMessage p').hidden = showing && !done;
             get('#cubeMessage p').textContent = done ?
                 (assisted ? c.wonAssisted : c.wonDesc).replace('{n}', String(history.length)).replace('{time}', clock(elapsedMs())) :
@@ -3381,7 +3373,8 @@ var Rubik;
                 stageBox.querySelector('strong').textContent = c.stageProgress
                     .replace('{i}', String(pos)).replace('{total}', String(stages.length))
                     .replace('{phase}', phaseLabel(activeStage.phase, c));
-                stageBox.querySelector('span').textContent = formulaLabel(activeStage.formula, c);
+                stageBox.querySelector('span').textContent = method === 'formula' ?
+                    activeStage.formula : formulaLabel(activeStage.formula, c);
             }
             const steps = get('#cubeSteps');
             steps.replaceChildren();
@@ -3531,7 +3524,7 @@ var Rubik;
                 return;
             clearSolution();
             // A verified reverse path is often much shorter than thousands of
-            // piece cycles in Fast mode. Formula mode always generates human stages.
+            // piece cycles in Fast mode. Both guided methods solve from the current state.
             if (!puzzle && method === 'fast' && (n !== 3 || arrows)) {
                 const startMoves = parse(algorithm, n);
                 if (startMoves.ok && (algorithm || isSolved(initial))) {
@@ -3651,7 +3644,7 @@ var Rubik;
                 return;
             }
             const p = puzzle, c = text(), { example, help } = notation(p);
-            modal(c.setupTitle + ' · ' + c[p.id]);
+            modal(c.setupTitle + ' · ' + cubeTitles[p.id][activeLocale()]);
             content.innerHTML = `
         <div class="cube-editor">
           <p>${help}</p>
@@ -3716,7 +3709,8 @@ var Rubik;
                         { name: c.algTopCross, alg: "F R U R' U' F'", desc: c.descTopCross, min: 2 },
                         { name: c.algSune, alg: "R U R' U R U2 R'", desc: c.descSune, min: 2 },
                         { name: c.algTPerm, alg: "R U R' U' R' F R2 U' R' U' R U R' F'", desc: c.descTPerm, min: 2 },
-                        { name: c.algUPerm, alg: "R2 U R U R' U' R' U' R' U R'", desc: c.descUPerm, min: 2 },
+                        { name: c.algAPerm, alg: Rubik.A_PERM, desc: c.descAPerm, min: 2 },
+                        { name: c.algUPerm, alg: Rubik.U_PERM, desc: c.descUPerm, min: 3 },
                     ],
                 },
                 {
@@ -3797,8 +3791,9 @@ var Rubik;
             button('cubeLock').title = c.viewOnlyHelp;
             get('#cubeArrows span').textContent = c.arrows;
             label('cubeMethod', c.solveMethod);
-            methodSelect.options[0].textContent = c.methodFormula;
-            methodSelect.options[1].textContent = c.methodFast;
+            methodSelect.options[0].textContent = c.methodReduction;
+            methodSelect.options[1].textContent = c.methodFormula;
+            methodSelect.options[2].textContent = c.methodFast;
             get('#cubeBook span').textContent = c.formulasBtn;
             get('#cubeFinish').textContent = c.finish;
             label('cubeUndo', c.undo);
@@ -3814,97 +3809,96 @@ var Rubik;
             get('#cubeSolve span').textContent = c.solve;
             get('#cubeRun').textContent = c.run;
             get('#cubeStep').textContent = c.step;
-            types.setAttribute('aria-label', c.title);
-            for (const el of types.querySelectorAll('button')) {
-                el.querySelector('span').textContent = c[el.dataset.puzzle];
-            }
             twistyCanvas.setAttribute('aria-label', c.helpControls);
             get('#cubeFallback p').textContent = c.webglFailed;
             if (!queue.length)
                 draw();
             status();
         }
-        return {
-            id: 'cube', title: () => text().title, category: () => t.catSpatial, description: () => text().intro,
-            preview: cubePreview, resumable: playing, render,
-            leave() {
-                active = false;
-                stop();
-                syncClock();
-                persist();
-            },
-            launch(options) {
-                const next = puzzleFor(options.mode) ??
-                    (!options.mode && !options.size && !options.state ? puzzle : undefined);
-                if (next) {
-                    if (options.state) {
-                        error.textContent = text().invalidString;
-                        return;
-                    }
-                    if (options.start) {
-                        const parsed = next.parse(options.start);
-                        if (!parsed.ok) {
-                            error.textContent = parseError(parsed);
-                            return;
-                        }
-                        const base = Twisty.tryMoves(next, next.solved(), parsed.moves);
-                        if (!base) {
-                            error.textContent = text().blocked;
-                            return;
-                        }
-                        changeMode(n, arrows, next);
-                        start(base, next.format(parsed.moves));
-                    }
-                    else {
-                        changeMode(n, arrows, next);
-                        if (options.fresh)
-                            scramble();
-                    }
-                    return;
-                }
-                const size = options.size ?? n;
-                if (!Rubik.validOrder(size)) {
-                    error.textContent = text().badOrder;
-                    return;
-                }
-                const marked = options.mode === undefined ? arrows : options.mode === 'arrows';
+        function launchGame(options) {
+            if (puzzle) {
                 if (options.state) {
-                    const base = parseColorString(options.state, size, marked);
-                    if (!base || validate(base)) {
-                        error.textContent = text().invalidString;
-                        return;
-                    }
-                    changeMode(size, marked);
-                    start(base, '');
+                    error.textContent = text().invalidString;
+                    return;
                 }
-                else if (options.start) {
-                    const parsed = parse(options.start, size);
+                if (options.start) {
+                    const parsed = puzzle.parse(options.start);
                     if (!parsed.ok) {
                         error.textContent = parseError(parsed);
                         return;
                     }
-                    changeMode(size, marked);
-                    start(applyMoves(solved(n, arrows), parsed.moves), format(parsed.moves));
+                    const base = Twisty.tryMoves(puzzle, puzzle.solved(), parsed.moves);
+                    if (!base) {
+                        error.textContent = text().blocked;
+                        return;
+                    }
+                    start(base, puzzle.format(parsed.moves));
                 }
-                else {
-                    changeMode(size, marked);
-                    if (options.fresh)
-                        scramble();
-                }
-            },
-            help() {
-                const c = text();
-                if (puzzle) {
-                    modal(c[puzzle.id]);
-                    const { help, example } = notation(puzzle);
-                    [help, example, c.helpControls, c.twistySolve].forEach(paragraph);
+                else if (options.fresh)
+                    scramble();
+                return;
+            }
+            const size = options.size ?? n;
+            if (!Rubik.validOrder(size)) {
+                error.textContent = text().badOrder;
+                return;
+            }
+            const marked = options.mode === undefined ? arrows : options.mode === 'arrows';
+            if (options.state) {
+                const base = parseColorString(options.state, size, marked);
+                if (!base || validate(base)) {
+                    error.textContent = text().invalidString;
                     return;
                 }
-                modal(c.title);
-                [c.helpRules, c.helpControls, c.helpNotation, c.layersHelp, c.directionHelp, c.helpSolver].forEach(paragraph);
-            },
-        };
+                changeMode(size, marked);
+                start(base, '');
+            }
+            else if (options.start) {
+                const parsed = parse(options.start, size);
+                if (!parsed.ok) {
+                    error.textContent = parseError(parsed);
+                    return;
+                }
+                changeMode(size, marked);
+                start(applyMoves(solved(n, arrows), parsed.moves), format(parsed.moves));
+            }
+            else {
+                changeMode(size, marked);
+                if (options.fresh)
+                    scramble();
+            }
+        }
+        // Share the canvases and controller. A deep link can launch before the first render.
+        return cubeEntries.map(({ id, view, titles, preview, resumable }) => {
+            const adapter = id === 'cube' ? undefined : Twisty.PUZZLES[id];
+            const select = () => changeMode(n, arrows, adapter);
+            const title = () => titles[activeLocale()];
+            return {
+                id, view, title, preview, resumable,
+                category: () => t.catCube,
+                description: () => adapter ? notation(adapter).help : text().intro,
+                render() { select(); render(); },
+                launch(options) { select(); launchGame(options); },
+                leave() {
+                    active = false;
+                    stop();
+                    syncClock();
+                    persist();
+                },
+                help() {
+                    const c = text();
+                    modal(title());
+                    if (adapter) {
+                        const { help, example } = notation(adapter);
+                        [help, example, c.helpControls, c.twistySolve].forEach(paragraph);
+                    }
+                    else {
+                        [c.helpRules, c.helpControls, c.helpNotation, c.layersHelp, c.directionHelp, c.helpSolver].forEach(paragraph);
+                    }
+                },
+            };
+        });
     }
-    Rubik.game = game;
+    Rubik.games = games;
 })(Rubik || (Rubik = {}));
-registerBundle('cube', () => [Rubik.game()]);
+registerBundle('cube', Rubik.games);
