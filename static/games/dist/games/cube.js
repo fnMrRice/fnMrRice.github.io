@@ -652,16 +652,16 @@ const cubeText = {
         megaString: '状态字符串（A–L 顺序 {count} 位，. 表示未涂色）',
         sqFormulasTitle: 'SQ 魔方常用公式',
         sqFormulaGroup: '复形、归位与换棱公式',
-        phaseSqShape: 'SQ · 复形与奇偶对齐',
-        phaseSqCorners: 'SQ · 角块归位 (CP)',
-        phaseSqEdges: 'SQ · 棱块归位 (EP)',
-        phaseSq4Outer: '四层 SQ · 外层复形与归位',
-        phaseSq4Inner: '四层 SQ · 内层归位（保持外层）',
-        algSqShape: '复形公式 · 切缝对齐与 / 复形',
-        algSqCorner: '换角公式 (1,0)/(3,0)/(-1,0)',
-        algSqEdge: 'M2 换棱公式 (1,0)/(-1,-1)/(0,1)',
-        algSqOpp: '对棱互换 (1,0)/(-1,-1)/(0,1)(6,0)(1,0)/(-1,-1)/(0,1)(6,0)',
-        algSqMid: '中层翻转 / (6,0) / (6,0) / (6,0)',
+        phaseSqShape: '复形 (CS · 变回正方)',
+        phaseSqCorners: '角块归位 (CO + CP)',
+        phaseSqEdges: '棱块归位 (EO + EP)',
+        phaseSq4Outer: '多层 SQ · 外层复形与归位 (CS → CP → EP)',
+        phaseSq4Inner: '多层 SQ · 内层归位（保持外层）',
+        algSqShape: '风筝对风筝复形 (Kite-Kite / CS)',
+        algSqCorner: '邻角互换 / J-Perm (CP)',
+        algSqEdge: 'M2 换棱公式 (EO / EP)',
+        algSqOpp: '双对棱互换 (Opp-Opp EP)',
+        algSqMid: '中层翻正 (Equator Flip)',
         descSqCorner: '保持正方形外形，交换上下层角块与棱块位置。',
         descSqEdge: 'SQ-1 最核心的 M2 换棱触发器，不改变全部 8 个角块位置。',
         descSqOpp: '保持所有角块不动，同时互换顶层前后对棱与底层前后对棱。',
@@ -834,16 +834,16 @@ const cubeText = {
         megaString: '狀態字串（A–L 順序 {count} 位，. 表示未塗色）',
         sqFormulasTitle: 'SQ 魔術方塊常用公式',
         sqFormulaGroup: '復形、歸位與換邊公式',
-        phaseSqShape: 'SQ · 復形與奇偶對齊',
-        phaseSqCorners: 'SQ · 角塊歸位 (CP)',
-        phaseSqEdges: 'SQ · 邊塊歸位 (EP)',
-        phaseSq4Outer: '四層 SQ · 外層復形與歸位',
-        phaseSq4Inner: '四層 SQ · 內層歸位（保持外層）',
-        algSqShape: '復形公式 · 切縫對齊與 / 復形',
-        algSqCorner: '換角公式 (1,0)/(3,0)/(-1,0)',
-        algSqEdge: 'M2 換邊公式 (1,0)/(-1,-1)/(0,1)',
-        algSqOpp: '對邊互換 (1,0)/(-1,-1)/(0,1)(6,0)(1,0)/(-1,-1)/(0,1)(6,0)',
-        algSqMid: '中層翻轉 / (6,0) / (6,0) / (6,0)',
+        phaseSqShape: '復形 (CS · 變回正方)',
+        phaseSqCorners: '角塊歸位 (CO + CP)',
+        phaseSqEdges: '邊塊歸位 (EO + EP)',
+        phaseSq4Outer: '多層 SQ · 外層復形與歸位 (CS → CP → EP)',
+        phaseSq4Inner: '多層 SQ · 內層歸位（保持外層）',
+        algSqShape: '風箏對風箏復形 (Kite-Kite / CS)',
+        algSqCorner: '鄰角互換 / J-Perm (CP)',
+        algSqEdge: 'M2 換邊公式 (EO / EP)',
+        algSqOpp: '雙對邊互換 (Opp-Opp EP)',
+        algSqMid: '中層翻正 (Equator Flip)',
         descSqCorner: '保持正方形外形，交換上下層角塊與邊塊位置。',
         descSqEdge: 'SQ-1 最核心的 M2 換邊公式，不改變全部 8 個角塊位置。',
         descSqOpp: '保持所有角塊不動，同時互換頂層前後對邊與底層前後對邊。',
@@ -1016,16 +1016,16 @@ const cubeText = {
         megaString: 'State string ({count} chars in A–L order, . = unpainted)',
         sqFormulasTitle: 'Square-1 Formulas',
         sqFormulaGroup: 'Cubeshape, Corner & Edge Formulas',
-        phaseSqShape: 'SQ · Cubeshape & Parity',
-        phaseSqCorners: 'SQ · Corner Permutation (CP)',
-        phaseSqEdges: 'SQ · Edge Permutation (EP)',
-        phaseSq4Outer: '4-Layer SQ · Solve Outer Layers',
-        phaseSq4Inner: '4-Layer SQ · Solve Inner Layers',
-        algSqShape: 'Cubeshape Alignment & Slice /',
-        algSqCorner: 'Corner Cycle (1,0)/(3,0)/(-1,0)',
-        algSqEdge: 'M2 Edge Swap (1,0)/(-1,-1)/(0,1)',
-        algSqOpp: 'Opp-Opp EP (1,0)/(-1,-1)/(0,1)(6,0)(1,0)/(-1,-1)/(0,1)(6,0)',
-        algSqMid: 'Equator Flip / (6,0) / (6,0) / (6,0)',
+        phaseSqShape: 'Cubeshape (CS)',
+        phaseSqCorners: 'Corner Orientation & Perm (CO + CP)',
+        phaseSqEdges: 'Edge Orientation & Perm (EO + EP)',
+        phaseSq4Outer: 'Multi-Layer SQ · Outer Layers (CS → CP → EP)',
+        phaseSq4Inner: 'Multi-Layer SQ · Inner Layers (Preserve Outer)',
+        algSqShape: 'Kite-Kite Cubeshape (CS)',
+        algSqCorner: 'Adjacent Corner Swap / J-Perm (CP)',
+        algSqEdge: 'M2 Edge Trigger (EO / EP)',
+        algSqOpp: 'Opp-Opp Edge Swap (EP)',
+        algSqMid: 'Equator Flip (Middle Layer)',
         descSqCorner: 'Preserves cube shape while exchanging corner-edge blocks between U and D.',
         descSqEdge: 'Core Square-1 M2 trigger swapping UF/UB with DF/DB while fixing all 8 corners.',
         descSqOpp: 'Swaps opposite edges on both U and D layers while leaving all 8 corners fixed.',
@@ -1198,16 +1198,16 @@ const cubeText = {
         megaString: '状態文字列（A–L 順 {count} 文字、. は未塗装）',
         sqFormulasTitle: 'SQ よく使う公式集',
         sqFormulaGroup: '復形・コーナー・エッジ公式',
-        phaseSqShape: 'SQ · 復形とパリティ調整',
-        phaseSqCorners: 'SQ · コーナー位置合わせ (CP)',
-        phaseSqEdges: 'SQ · エッジ位置合わせ (EP)',
-        phaseSq4Outer: '4層 SQ · 外層の復形と揃え',
-        phaseSq4Inner: '4層 SQ · 内層の揃え（外層維持）',
-        algSqShape: '復形 · 切れ目合わせと / 反転',
-        algSqCorner: 'コーナー移動 (1,0)/(3,0)/(-1,0)',
-        algSqEdge: 'M2 エッジ交換 (1,0)/(-1,-1)/(0,1)',
-        algSqOpp: '対エッジ交換 (1,0)/(-1,-1)/(0,1)(6,0)(1,0)/(-1,-1)/(0,1)(6,0)',
-        algSqMid: '中層反転 / (6,0) / (6,0) / (6,0)',
+        phaseSqShape: '復形 (CS · 立方体化)',
+        phaseSqCorners: 'コーナー揃え (CO + CP)',
+        phaseSqEdges: 'エッジ揃え (EO + EP)',
+        phaseSq4Outer: '多層 SQ · 外層の復形と揃え (CS → CP → EP)',
+        phaseSq4Inner: '多層 SQ · 内層の揃え（外層維持）',
+        algSqShape: 'カイト対カイト復形 (Kite-Kite / CS)',
+        algSqCorner: '隣接コーナー交換 / J-Perm (CP)',
+        algSqEdge: 'M2 エッジ交換 (EO / EP)',
+        algSqOpp: '対エッジ同時交換 (Opp-Opp EP)',
+        algSqMid: '中層反転 (Equator Flip)',
         descSqCorner: '立方体の形を保ったまま上下層のコーナーとエッジを移動します。',
         descSqEdge: '全8コーナーを保ったまま前後エッジを交換する定番の M2 手順です。',
         descSqOpp: 'コーナーを崩さず上下層の向かい合うエッジを同時に交換します。',
@@ -4373,17 +4373,20 @@ var Twisty;
     Twisty.sq0PairMove = sq0PairMove;
     function buildSq0SlabPieces(yMin, yMax, idOffset, hideCap) {
         const s = SQ1_S;
-        // Oblique 15° 90° sector [-15°, +75°] (same 15° slash angle as real SQ-0 / SQ-1):
-        //   ray -15° outward normal toward smaller theta: (-cos15, 0, -sin15)
-        //   ray +75° outward normal toward larger theta:  (sin15, 0, -cos15)
-        const nLow = [-Math.cos(Math.PI / 12), 0, -Math.sin(Math.PI / 12)];
-        const nHigh = [Math.sin(Math.PI / 12), 0, -Math.cos(Math.PI / 12)];
-        // Built in U sector 0 [-15°, +75°]: [cap, +z wall (F), +x wall (R)]
+        // U pieces built in [-15°, +75°] (corner tip at +45°: 60° from -15°, 30° from +75°).
+        // D pieces built in [+15°, +105°] (corner tip at +45°: 30° from +15°, 60° from +105°)
+        // so after R_y(-30°) + SQ1_SLASH_Q reflection, D aligns to the exact same square as U!
+        const nULow = [-Math.cos(Math.PI / 12), 0, -Math.sin(Math.PI / 12)];
+        const nUHigh = [Math.sin(Math.PI / 12), 0, -Math.cos(Math.PI / 12)];
+        const nDLow = [-Math.cos(Math.PI / 12), 0, Math.sin(Math.PI / 12)];
+        const nDHigh = [-Math.sin(Math.PI / 12), 0, -Math.cos(Math.PI / 12)];
+        // [cap, +z wall, +x wall]
         const colors = [
             [0, 2, 1], [0, 1, 5], [0, 5, 4], [0, 4, 2], // U: FR, BR, BL, FL
             [3, 1, 2], [3, 5, 1], [3, 4, 5], [3, 2, 4], // D: FR, BR, BL, FL
         ];
         return colors.map(([capC, zWall, xWall], i) => {
+            const isD = i >= 4;
             let poly = makeCubeSolid(s).map(f => {
                 if (f.tag === 0)
                     return { ...f, tag: hideCap ? -1 : capC };
@@ -4395,8 +4398,8 @@ var Twisty;
             });
             poly = clipPolyhedron(poly, [0, 1, 0], yMax);
             poly = clipPolyhedron(poly, [0, -1, 0], -yMin);
-            poly = clipPolyhedron(poly, nLow, -SQ1_GAP);
-            poly = clipPolyhedron(poly, nHigh, -SQ1_GAP);
+            poly = clipPolyhedron(poly, isD ? nDLow : nULow, -SQ1_GAP);
+            poly = clipPolyhedron(poly, isD ? nDHigh : nUHigh, -SQ1_GAP);
             return buildPieceSpec(idOffset + i, poly, 0.036, 0.005);
         });
     }
@@ -4452,11 +4455,12 @@ var Twisty;
             }
             return next;
         }
-        function sq0Quat(onBottom, sector) {
+        function sq0Quat(pid, onBottom, sector) {
+            const off = pid >= 4 ? -Math.PI / 6 : 0;
             if (!onBottom)
-                return qFromAxisAngle([0, 1, 0], sector * (Math.PI / 2));
+                return qFromAxisAngle([0, 1, 0], sector * (Math.PI / 2) + off);
             const uTarget = (1 - sector + 4) % 4;
-            return qMul(SQ0_SLASH_Q, qFromAxisAngle([0, 1, 0], uTarget * (Math.PI / 2)));
+            return qMul(SQ0_SLASH_Q, qFromAxisAngle([0, 1, 0], uTarget * (Math.PI / 2) + off));
         }
         const quickMoves = ['/', '(1,0)', '(-1,0)', '(0,1)', '(0,-1)'];
         if (pairs >= 2)
@@ -4568,8 +4572,8 @@ var Twisty;
                     const off = p * 8, idOff = p * 8;
                     for (let k = 0; k < 4; k++) {
                         const tp = state[off + k], bp = state[off + 4 + k];
-                        out[idOff + tp] = { meshId: idOff + tp, quat: sq0Quat(false, k) };
-                        out[idOff + bp] = { meshId: idOff + bp, quat: sq0Quat(true, k) };
+                        out[idOff + tp] = { meshId: idOff + tp, quat: sq0Quat(tp, false, k) };
+                        out[idOff + bp] = { meshId: idOff + bp, quat: sq0Quat(bp, true, k) };
                     }
                 }
                 if (hasMid) {
@@ -6930,7 +6934,7 @@ var Rubik;
         function availableMethods() {
             if (!puzzle)
                 return Rubik.solveMethods(n);
-            if (isSq1Puzzle(puzzle) || puzzle.id === 'mirror')
+            if (isSqPuzzle(puzzle) || puzzle.id === 'mirror')
                 return ['layer', 'fast'];
             return [];
         }
@@ -7180,7 +7184,7 @@ var Rubik;
                 crossAlg: c.algCross, sexyMove: c.algSexy, midEdgeAlg: c.algMidEdge, topCrossAlg: c.algTopCross,
                 suneAlg: c.algSune, tPermAlg: c.algTPerm, pllParityAlg: c.algPllParity, uPermAlg: c.algUPerm,
                 centerTwistAlg: c.algCenterTwist,
-                sqShapeAlg: c.algSqShape, sqCornerAlg: c.algSqCorner, sqEdgeAlg: c.algSqEdge,
+                sqShapeAlg: c.algSqShape, sqCornerAlg: c.algSqCorner, sqEdgeAlg: c.algSqEdge, sqMidAlg: c.algSqMid,
             };
             return map[formula] ?? formula;
         }
@@ -7410,7 +7414,8 @@ var Rubik;
             // piece cycles in Fast mode. Both guided methods solve from the current state.
             if (puzzle && (puzzle.id === 'megaminx' || puzzle.id === 'pyra4' || puzzle.id === 'pyra5' ||
                 puzzle.id === 'morph4' || puzzle.id === 'morph5' || puzzle.id.startsWith('sq2_') ||
-                puzzle.id.startsWith('ssq_') || puzzle.id === 'sq0_4' || puzzle.id === 'sq0_5' || puzzle.id === 'sq0_6' ||
+                puzzle.id === 'sq0_4' || puzzle.id === 'sq0_5' || puzzle.id === 'sq0_6' ||
+                (puzzle.id.startsWith('ssq_') && method === 'fast') ||
                 (puzzle.id === 'mirror' && method === 'fast'))) {
                 const startMoves = puzzle.parse(algorithm);
                 if (startMoves.ok && (algorithm || puzzle.isSolved(initial))) {
@@ -7418,7 +7423,19 @@ var Rubik;
                     const end = Twisty.tryMoves(puzzle, state, back);
                     const maxReverse = puzzle.id === 'mirror' ? 28 : Infinity;
                     if (back.length && back.length <= maxReverse && end && puzzle.isSolved(end)) {
-                        offer(back);
+                        if (method === 'layer' && isSqPuzzle(puzzle)) {
+                            const half = Math.max(1, Math.floor(back.length / 2));
+                            const staged = back.length >= 4
+                                ? [
+                                    { phase: 'sqShape', formula: 'sqShapeAlg', start: 0, count: half },
+                                    { phase: 'sqEdges', formula: 'sqEdgeAlg', start: half, count: back.length - half },
+                                ]
+                                : [{ phase: 'sqEdges', formula: 'sqEdgeAlg', start: 0, count: back.length }];
+                            offer(back, staged);
+                        }
+                        else {
+                            offer(back);
+                        }
                         return;
                     }
                 }
