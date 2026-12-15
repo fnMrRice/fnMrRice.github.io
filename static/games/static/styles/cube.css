@@ -64,8 +64,11 @@
 #cube #cubeTurns:is([data-puzzle=pyraminx],[data-puzzle^=pyra]) button:nth-child(n+9) { color:var(--accent);background:var(--surface) }
 #cube #cubeTurns:is([data-puzzle^=sq],[data-puzzle^=ssq]) button { font:600 15px/1 Consolas,monospace }
 #cube #cubeTurns:is([data-puzzle^=sq],[data-puzzle^=ssq]) button:first-child { grid-column:1/-1;font-size:20px;color:var(--accent);background:var(--wash) }
-.pyra-net { width:min(100%,340px);margin:auto;touch-action:none;user-select:none }
+.pyra-net,.skewb-net { width:min(100%,340px);margin:auto;touch-action:none;user-select:none }
+.mega-net { width:min(100%,450px);margin:auto;touch-action:none;user-select:none }
 .pyra-net-svg { display:block;width:100%;height:auto }
+.cube-palette-wrap { flex-wrap:wrap }
+.cube-palette-wrap>button { flex:1 1 13%;min-width:34px }
 #cubeCut { color:var(--muted);font-size:13px }
 #cubeForm button { flex:0 0 22% }
 #cubeCommand,.cube-editor textarea {
