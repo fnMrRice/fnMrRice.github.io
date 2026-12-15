@@ -532,8 +532,10 @@ const cubeTitles = {
     cube: { 'zh-CN': '魔方', 'zh-TW': '魔術方塊', en: "Rubik's Cube", ja: 'ルービックキューブ' },
     mastermorphix: { 'zh-CN': '粽子魔方', 'zh-TW': '粽子魔術方塊', en: 'Morphix', ja: 'モルフィックス' },
     pyraminx: { 'zh-CN': '金字塔', 'zh-TW': '金字塔', en: 'Pyraminx', ja: 'ピラミンクス' },
+    sq0: { 'zh-CN': 'SQ-0', 'zh-TW': 'SQ-0', en: 'Square-0', ja: 'スクエア 0' },
     sq1: { 'zh-CN': 'SQ-1', 'zh-TW': 'SQ-1', en: 'Square-1', ja: 'スクエア 1' },
     sq2: { 'zh-CN': 'SQ-2', 'zh-TW': 'SQ-2', en: 'Square-2', ja: 'スクエア 2' },
+    ssq: { 'zh-CN': '圆心 SQ', 'zh-TW': '圓心 SQ', en: 'Super SQ-1', ja: 'スーパー SQ-1' },
     skewb: { 'zh-CN': '斜转', 'zh-TW': '斜轉', en: 'Skewb', ja: 'スキューブ' },
     mirror: { 'zh-CN': '镜面魔方', 'zh-TW': '鏡面魔術方塊', en: 'Mirror Cube', ja: 'ミラーキューブ' },
     megaminx: { 'zh-CN': '五魔方', 'zh-TW': '五魔術方塊', en: 'Megaminx', ja: 'メガミンクス' },
@@ -627,6 +629,21 @@ function cubePreview(id) {
             face('.8 .4 0 .95 12 32', '#f8fafc', gearCuts) +
             face('.8 -.4 0 .95 60 56', '#ef4248', gearCuts));
     }
+    if (id === 'sq0') {
+        const sq0Top = 'M30 0V60M0 30H60';
+        const sq0Wall = 'M0 20H60M0 40H60M30 0V60';
+        return catalogSvgPreview(face('.8 .4 -.8 .4 60 8', '#f6faff', sq0Top) +
+            face('.8 .4 0 .95 12 32', '#0eba79', sq0Wall) +
+            face('.8 -.4 0 .95 60 56', '#ef4248', 'M0 20H60M0 40H60M30 0V20M30 40V60'));
+    }
+    if (id === 'ssq') {
+        // Super SQ-1: standard SQ-1 with iconic central circle split in two semicircles on top
+        return catalogSvgPreview(`<g transform="matrix(.8 .4 -.8 .4 60 8)" ${outline}>` +
+            `<rect width="60" height="60" rx="2" fill="#f6faff"/><path d="${sq1Top}" fill="none"/>` +
+            `<circle cx="30" cy="30" r="14" fill="#f6faff"/><path d="M22 18 38 42" fill="none"/></g>` +
+            face('.8 .4 0 .95 12 32', '#0eba79', ring + 'M38 20V40') +
+            face('.8 -.4 0 .95 60 56', '#ef4248', ring));
+    }
     if (id === 'sq2') {
         return catalogSvgPreview(face('.8 .4 -.8 .4 60 8', '#f6faff', sq2Top) +
             face('.8 .4 0 .95 12 32', '#0eba79', sq2Ring + 'M38 20V40') +
@@ -646,10 +663,12 @@ function cubeSlot(id, order = cubeOrder()) {
     return id === 'cube' ? 'cube.v2.' + order.n + (order.arrows ? '.arrows' : '.plain') : id + '.v1';
 }
 function cubeEntrySlot(id) {
-    if (id === 'sq2') {
-        const lv = read('cube.sq2Layers');
-        const layers = lv === 2 || lv === 3 || lv === 4 || lv === 5 || lv === 6 ? lv : 3;
-        return `sq2_${layers}.v1`;
+    if (id === 'sq0' || id === 'sq2' || id === 'ssq') {
+        const key = id === 'sq0' ? 'cube.sq0Layers' : id === 'sq2' ? 'cube.sq2Layers' : 'cube.ssqLayers';
+        const lv = read(key);
+        const def = id === 'ssq' ? 2 : 3;
+        const layers = lv === 2 || lv === 3 || lv === 4 || lv === 5 || lv === 6 ? lv : def;
+        return `${id}_${layers}.v1`;
     }
     return cubeSlot(id);
 }

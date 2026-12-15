@@ -1,9 +1,9 @@
 #cube {
   display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,36vw,390px);
-  width:min(94vw,1060px);gap:var(--gap);margin:auto;align-items:stretch
+  width:min(94vw,1060px);gap:var(--gap);margin:auto;align-items:start
 }
 .cube-stage {
-  position:relative;overflow:hidden;min-height:clamp(490px,70svh,635px);
+  position:relative;overflow:hidden;height:clamp(490px,70svh,635px);
   background:radial-gradient(ellipse 34% 5% at 50% 90%,rgb(20 33 44 / .18),transparent),
     radial-gradient(ellipse at 50% 35%,var(--surface) 25%,var(--wash) 115%);
 }
@@ -23,7 +23,7 @@
   color:var(--muted);font:600 14px/1.4 Consolas,monospace;word-spacing:5px
 }
 .cube-side,.cube-controls,.cube-editor,.cube-editor>div[id$=Pane] { display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr) }
-.cube-side { grid-template-rows:auto 1fr }
+.cube-side { grid-template-rows:auto 1fr;min-height:clamp(490px,70svh,635px) }
 .cube-status { padding:16px 20px }
 .cube-status span { font-size:14px;color:var(--muted) }
 #cubeCount { font-size:22px;font-variant-numeric:tabular-nums }
@@ -59,11 +59,11 @@
   content:"";position:absolute;top:4px;width:52%;height:4px;border-radius:4px;background:var(--face);
   box-shadow:0 0 0 1px rgb(0 0 0 / .10)
 }
-#cubeTurns:is([data-puzzle=pyraminx],[data-puzzle^=pyra],[data-puzzle=skewb],[data-puzzle^=sq]) { grid-template-columns:repeat(4,minmax(0,1fr)) }
+#cubeTurns:is([data-puzzle=pyraminx],[data-puzzle^=pyra],[data-puzzle=skewb],[data-puzzle^=sq],[data-puzzle^=ssq]) { grid-template-columns:repeat(4,minmax(0,1fr)) }
 #cubeTurns:is([data-puzzle=gear],[data-puzzle=gearcyl],[data-puzzle=gearball]) { grid-template-columns:repeat(3,minmax(0,1fr)) }
 #cube #cubeTurns:is([data-puzzle=pyraminx],[data-puzzle^=pyra]) button:nth-child(n+9) { color:var(--accent);background:var(--surface) }
-#cube #cubeTurns[data-puzzle^=sq] button { font:600 15px/1 Consolas,monospace }
-#cube #cubeTurns[data-puzzle^=sq] button:first-child { grid-column:1/-1;font-size:20px;color:var(--accent);background:var(--wash) }
+#cube #cubeTurns:is([data-puzzle^=sq],[data-puzzle^=ssq]) button { font:600 15px/1 Consolas,monospace }
+#cube #cubeTurns:is([data-puzzle^=sq],[data-puzzle^=ssq]) button:first-child { grid-column:1/-1;font-size:20px;color:var(--accent);background:var(--wash) }
 .pyra-net { width:min(100%,340px);margin:auto;touch-action:none;user-select:none }
 .pyra-net-svg { display:block;width:100%;height:auto }
 #cubeCut { color:var(--muted);font-size:13px }
@@ -151,7 +151,7 @@ dialog:has(.cube-editor,.cube-formulas) { width:min(94vw,520px);padding:clamp(14
   .cube-modes { top:9px;right:9px;gap:5px }
   .cube-modes>* { height:32px;font-size:12px;padding:0 8px }
   #cubeHistory { bottom:5px;font-size:12px;word-spacing:2px }
-  .cube-side { display:contents }
+  .cube-side { display:contents;min-height:0 }
   .cube-status { padding:9px 13px;grid-row:1;border-radius:14px }
   .cube-status .row { gap:5px }
   .cube-controls { padding:14px;gap:10px;border-radius:16px }
