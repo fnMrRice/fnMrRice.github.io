@@ -233,6 +233,7 @@ const fifteenGame = () => {
     function persist() {
         save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, board, elapsed });
     }
+    loadSave();
     function applySlide(idx) {
         const next = Fifteen.slideAt(puzzle.size, board, idx);
         if (!next)
@@ -264,13 +265,7 @@ const fifteenGame = () => {
         <text x="27.5" y="98">7</text><text x="60" y="98" fill="var(--accent)">8</text>
       </g>
     `),
-        resumable: () => {
-            if (loadSave())
-                return true;
-            puzzle = Fifteen.generate('easy');
-            board = puzzle.initial.slice();
-            return false;
-        },
+        resumable: () => !Fifteen.isSolved(board) && history.length > 0,
         getInfo: tx => {
             const solved = Fifteen.isSolved(board);
             const totalTiles = puzzle.size * puzzle.size - 1;

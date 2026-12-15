@@ -422,6 +422,8 @@ const undeadGame = () => {
     function persist() {
         save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, values, elapsed });
     }
+    if (!loadSave())
+        selected = firstSlot(puzzle);
     function layout(w, h) {
         const headerH = 30;
         const availW = w - 16;
@@ -471,14 +473,7 @@ const undeadGame = () => {
         <text x="108" y="37">2</text><text x="108" y="64">1</text><text x="108" y="90">2</text>
       </g>
     `),
-        resumable: () => {
-            if (loadSave())
-                return true;
-            puzzle = Undead.generate('easy');
-            values = new Array(puzzle.width * puzzle.height).fill(0);
-            selected = firstSlot(puzzle);
-            return false;
-        },
+        resumable: () => !Undead.validate(puzzle, values).solved && values.some(v => v !== 0),
         getInfo: tx => {
             const v = Undead.validate(puzzle, values);
             return {

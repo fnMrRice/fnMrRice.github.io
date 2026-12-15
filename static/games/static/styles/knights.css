@@ -1,5 +1,5 @@
 #knightsView {
-  max-width: 960px;
+  max-width: 1120px;
   grid-template-columns: minmax(0, 1fr) 260px;
 }
 
@@ -8,9 +8,10 @@
 }
 
 .kn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
 }
 
 .kn-card {
@@ -20,6 +21,7 @@
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 10px;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
@@ -154,6 +156,12 @@
 
 @media (max-width: 820px) {
   #knightsView {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .kn-list {
     grid-template-columns: 1fr;
   }
 }

@@ -539,6 +539,8 @@ const zebraGame = () => {
             elapsed,
         });
     }
+    if (!loadSave())
+        initFor(puzzle);
     function formatTime(ms) {
         const sec = Math.max(0, Math.floor(ms / 1000));
         return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
@@ -882,7 +884,7 @@ const zebraGame = () => {
         id: 'zebra',
         view: 'zebraView',
         title: () => tx().title,
-        category: () => t.catMines,
+        category: () => t.catDeduction,
         description: () => tx().intro,
         preview: () => {
             const wrap = document.createElement('div');
@@ -903,12 +905,7 @@ const zebraGame = () => {
       </svg>`;
             return wrap;
         },
-        resumable: () => {
-            if (loadSave())
-                return grid.some(r => r.some(v => v !== 0));
-            initFor(Zebra.generate('easy'));
-            return false;
-        },
+        resumable: () => !Zebra.validate(puzzle, grid).solved && grid.some(r => r.some(v => v !== 0)),
         launch: (opts) => {
             const diff = opts.difficulty ?? puzzle.difficulty;
             if (opts.difficulty !== undefined || opts.seed !== undefined || opts.fresh) {

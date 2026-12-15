@@ -497,6 +497,7 @@ const knightsGame = () => {
     function persist() {
         save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, guesses, elapsed });
     }
+    loadSave();
     function formatTime(ms) {
         const sec = Math.max(0, Math.floor(ms / 1000));
         return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
@@ -760,7 +761,7 @@ const knightsGame = () => {
         id: 'knights',
         view: 'knightsView',
         title: () => tx().title,
-        category: () => t.catMines,
+        category: () => t.catDeduction,
         description: () => tx().intro,
         preview: () => {
             const wrap = document.createElement('div');
@@ -779,12 +780,7 @@ const knightsGame = () => {
       </svg>`;
             return wrap;
         },
-        resumable: () => {
-            if (loadSave())
-                return guesses.some(g => g !== 0);
-            initFor(Knights.generate('easy'));
-            return false;
-        },
+        resumable: () => !Knights.validate(puzzle, guesses).solved && guesses.some(g => g !== 0),
         launch: (opts) => {
             const diff = opts.difficulty ?? puzzle.difficulty;
             if (opts.difficulty !== undefined || opts.seed !== undefined || opts.fresh) {

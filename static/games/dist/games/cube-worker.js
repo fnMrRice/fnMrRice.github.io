@@ -351,19 +351,19 @@ var Rubik;
     Rubik.randomScramble = randomScramble;
     // ---- Validation ---------------------------------------------------------
     const U = 0, R = 1, F = 2, D = 3, L = 4, B = 5;
-    const CORNER_FACELETS = [
+    Rubik.CORNER_FACELETS = [
         [8, 9, 20], [6, 18, 38], [0, 36, 47], [2, 45, 11],
         [29, 26, 15], [27, 44, 24], [33, 53, 42], [35, 17, 51],
     ];
-    const CORNER_COLORS = [
+    Rubik.CORNER_COLORS = [
         [U, R, F], [U, F, L], [U, L, B], [U, B, R],
         [D, F, R], [D, L, F], [D, B, L], [D, R, B],
     ];
-    const EDGE_FACELETS = [
+    Rubik.EDGE_FACELETS = [
         [5, 10], [7, 19], [3, 37], [1, 46], [32, 16], [28, 25],
         [30, 43], [34, 52], [23, 12], [21, 41], [50, 39], [48, 14],
     ];
-    const EDGE_COLORS = [
+    Rubik.EDGE_COLORS = [
         [U, R], [U, F], [U, L], [U, B], [D, R], [D, F],
         [D, L], [D, B], [F, R], [F, L], [B, L], [B, R],
     ];
@@ -398,26 +398,26 @@ var Rubik;
         centers.forEach((c, f) => { faceOf[c] = f; });
         const s = colors.map(c => faceOf[c]);
         const cp = [], co = [];
-        for (const fl of CORNER_FACELETS) {
+        for (const fl of Rubik.CORNER_FACELETS) {
             let ori = 0;
             while (ori < 3 && s[fl[ori]] !== U && s[fl[ori]] !== D)
                 ori++;
             if (ori === 3)
                 return 'piece';
             const c1 = s[fl[(ori + 1) % 3]], c2 = s[fl[(ori + 2) % 3]];
-            const j = CORNER_COLORS.findIndex(cc => cc[0] === s[fl[ori]] && cc[1] === c1 && cc[2] === c2);
+            const j = Rubik.CORNER_COLORS.findIndex(cc => cc[0] === s[fl[ori]] && cc[1] === c1 && cc[2] === c2);
             if (j < 0)
                 return 'piece';
             cp.push(j);
             co.push(ori);
         }
         const ep = [], eo = [];
-        for (const fl of EDGE_FACELETS) {
+        for (const fl of Rubik.EDGE_FACELETS) {
             const a = s[fl[0]], b = s[fl[1]];
-            let j = EDGE_COLORS.findIndex(ec => ec[0] === a && ec[1] === b);
+            let j = Rubik.EDGE_COLORS.findIndex(ec => ec[0] === a && ec[1] === b);
             let o = 0;
             if (j < 0) {
-                j = EDGE_COLORS.findIndex(ec => ec[0] === b && ec[1] === a);
+                j = Rubik.EDGE_COLORS.findIndex(ec => ec[0] === b && ec[1] === a);
                 o = 1;
             }
             if (j < 0)
@@ -566,9 +566,9 @@ var Rubik;
             return problem;
         const aligned = applyMoves(state, normalize(state));
         const corners = core(aligned);
-        const cornerParity = parity(CORNER_FACELETS.map(fl => {
+        const cornerParity = parity(Rubik.CORNER_FACELETS.map(fl => {
             const key = fl.map(i => corners[i]).sort().join('');
-            return CORNER_COLORS.findIndex(triple => [...triple].sort().join('') === key);
+            return Rubik.CORNER_COLORS.findIndex(triple => [...triple].sort().join('') === key);
         }));
         if (arrows) {
             const faces = Rubik.facelets(n), homes = new Map();
@@ -616,8 +616,14 @@ var Rubik;
 "use strict";
 var NxSolver;
 (function (NxSolver) {
-    const { applyMoves, format, invert, layerTurn, parse, permutation, destinations, parity } = Rubik;
+    const { applyMoves, format, invert, layerTurn, parse, permutation, destinations, parity, CORNER_FACELETS, CORNER_COLORS, EDGE_FACELETS, EDGE_COLORS, } = Rubik;
     const move = (base, turns = 1) => ({ base, turns });
+    const alg3 = (text) => {
+        const r = parse(text, 3);
+        if (!r.ok)
+            throw Error('Bad macro: ' + text);
+        return r.moves;
+    };
     let ready = false;
     // A and U C U' have exactly one common piece. Their commutator cycles
     // three slots. Changing the sign of U selects the mirror center orbit.
@@ -778,10 +784,352 @@ var NxSolver;
         return Rubik.simplify(result);
     }
     NxSolver.solve = solve;
+    function compileMacros(list) {
+        return list.map(moves => {
+            let cur = Array.from({ length: 54 }, (_, i) => i);
+            for (const m of moves) {
+                const p = permutation(m, 3), next = new Array(54);
+                for (let i = 0; i < 54; i++)
+                    next[p[i]] = cur[i];
+                cur = next;
+            }
+            return { moves, perm: Uint8Array.from(cur) };
+        });
+    }
+    function macroBfs(start, keyOf, isGoal, macros) {
+        if (isGoal(start))
+            return [];
+        const seen = new Set([keyOf(start)]);
+        const states = [start];
+        const prev = [-1], via = [-1];
+        for (let head = 0; head < states.length; head++) {
+            const cur = states[head];
+            for (let k = 0; k < macros.length; k++) {
+                const p = macros[k].perm;
+                const next = Array.from(p, src => cur[src]);
+                const key = keyOf(next);
+                if (seen.has(key))
+                    continue;
+                if (isGoal(next)) {
+                    const seq = [macros[k].moves];
+                    for (let at = head; at > 0; at = prev[at])
+                        seq.push(macros[via[at]].moves);
+                    seq.reverse();
+                    return seq.flat();
+                }
+                seen.add(key);
+                states.push(next);
+                prev.push(head);
+                via.push(k);
+            }
+        }
+        throw Error('Unreachable formula stage');
+    }
+    function composite3x3(state) {
+        const n = Rubik.orderOf(state);
+        if (n === 2)
+            return Rubik.core(state);
+        const mid = Math.floor(n / 2), out = new Array(54);
+        for (let f = 0; f < 6; f++) {
+            for (let r = 0; r < 3; r++) {
+                const row = r === 0 ? 0 : r === 2 ? n - 1 : mid;
+                for (let c = 0; c < 3; c++) {
+                    const col = c === 0 ? 0 : c === 2 ? n - 1 : mid;
+                    out[f * 9 + r * 3 + c] = state[f * n * n + row * n + col] % 6;
+                }
+            }
+        }
+        return out;
+    }
+    function cornerLoc(s, piece) {
+        const cc = CORNER_COLORS[piece];
+        for (let slot = 0; slot < 8; slot++) {
+            const fl = CORNER_FACELETS[slot];
+            for (let ori = 0; ori < 3; ori++) {
+                if (s[fl[ori]] === cc[0] && s[fl[(ori + 1) % 3]] === cc[1] && s[fl[(ori + 2) % 3]] === cc[2]) {
+                    return slot * 3 + ori;
+                }
+            }
+        }
+        throw Error('Missing corner');
+    }
+    function edgeLoc(s, piece) {
+        const ec = EDGE_COLORS[piece];
+        for (let slot = 0; slot < 12; slot++) {
+            const fl = EDGE_FACELETS[slot];
+            if (s[fl[0]] === ec[0] && s[fl[1]] === ec[1])
+                return slot * 2;
+            if (s[fl[0]] === ec[1] && s[fl[1]] === ec[0])
+                return slot * 2 + 1;
+        }
+        throw Error('Missing edge');
+    }
+    function ollParityMoves(offset, n) {
+        const d = (n + 1) / 2 - offset;
+        const alg = `${d}R2 B2 U2 ${d}L U2 ${d}R' U2 ${d}R U2 F2 ${d}R F2 ${d}L' B2 ${d}R2`;
+        const parsed = parse(alg, n);
+        if (!parsed.ok)
+            throw Error('Bad OLL parity');
+        return parsed.moves;
+    }
+    function pllParityMoves(n) {
+        const k = n / 2;
+        const h = [];
+        for (let d = 2; d <= k; d++)
+            h.push(move(d + 'R', 2));
+        const w = move((k === 2 ? '' : String(k)) + 'Uw', 2);
+        return [...h, move('U', 2), ...h, w, ...h, w, move('U', 2)];
+    }
+    function solveFormula(input) {
+        const problem = Rubik.validate(input);
+        if (problem)
+            throw Error(problem);
+        if (Rubik.isSolved(input))
+            return { moves: [], stages: [] };
+        const n = Rubik.orderOf(input), arrows = Rubik.directed(input);
+        let state = input;
+        const allMoves = [];
+        const stages = [];
+        function pushStage(phase, formula, rawMoves) {
+            const clean = Rubik.simplify(rawMoves);
+            if (!clean.length)
+                return;
+            state = applyMoves(state, clean);
+            const prev = stages[stages.length - 1];
+            if (prev && prev.phase === phase && prev.formula === formula) {
+                const merged = Rubik.simplify([...allMoves.slice(prev.start), ...clean]);
+                allMoves.length = prev.start;
+                allMoves.push(...merged);
+                if (merged.length)
+                    stages[stages.length - 1] = { phase, formula, start: prev.start, count: merged.length };
+                else
+                    stages.pop();
+                return;
+            }
+            stages.push({ phase, formula, start: allMoves.length, count: clean.length });
+            allMoves.push(...clean);
+        }
+        // 0. Align fixed centers on odd cubes, or reference DBL corner on 2x2.
+        if (n % 2 === 1) {
+            pushStage('orient', 'xyz', Rubik.normalize(state));
+        }
+        else if (n === 2) {
+            const rots = compileMacros(['x', "x'", 'x2', 'y', "y'", 'y2', 'z', "z'", 'z2'].map(alg3));
+            const align = macroBfs(composite3x3(state), s => String(cornerLoc(s, 6)), s => cornerLoc(s, 6) === 6 * 3, rots);
+            pushStage('orient', 'xyz', align);
+        }
+        // 1. Reduction Stage 1 (N >= 4): Solve 6-face center colors via universal center commutator.
+        if (n >= 4) {
+            const allOrbits = Rubik.orbits(n);
+            const centerOrbits = allOrbits.filter(o => !o.mates.length);
+            const wingOrbits = allOrbits.filter(o => o.mates.length > 0);
+            for (const orbit of centerOrbits) {
+                const plain = state.map(v => v % 6);
+                const dest = destinations(plain, orbit);
+                pushStage('centers', 'centerComm', solveOrbit(orbit, n, dest));
+            }
+            // 2. Reduction Stage 2 (N >= 4): Pair 12 composite edges (+ OLL wing parity if odd slice parity).
+            const area = n * n;
+            const edgeFaces = EDGE_FACELETS.map(fl => [Math.floor(fl[0] / 9), Math.floor(fl[1] / 9)]);
+            const want0 = new Array(12), want1 = new Array(12);
+            if (n % 2 === 1) {
+                const skel = Rubik.core(state);
+                EDGE_FACELETS.forEach((fl, e) => {
+                    want0[e] = skel[fl[0]] % 6;
+                    want1[e] = skel[fl[1]] % 6;
+                });
+            }
+            else {
+                const w0 = wingOrbits[0];
+                const ep = new Array(12).fill(-1), eo = new Array(12).fill(0);
+                const used = new Array(12).fill(false);
+                for (let e = 0; e < 12; e++) {
+                    const [f0, f1] = edgeFaces[e];
+                    const k = w0.slots.findIndex((sIdx, idx) => Math.floor(sIdx / area) === f0 && Math.floor(w0.mates[idx] / area) === f1);
+                    const c0 = state[w0.slots[k]] % 6, c1 = state[w0.mates[k]] % 6;
+                    let j = EDGE_COLORS.findIndex(ec => ec[0] === c0 && ec[1] === c1), ori = 0;
+                    if (j < 0) {
+                        j = EDGE_COLORS.findIndex(ec => ec[0] === c1 && ec[1] === c0);
+                        ori = 1;
+                    }
+                    if (j >= 0 && !used[j]) {
+                        ep[e] = j;
+                        eo[e] = ori;
+                        used[j] = true;
+                    }
+                }
+                for (let e = 0; e < 12; e++) {
+                    if (ep[e] < 0) {
+                        const j = used.findIndex(u => !u);
+                        ep[e] = j;
+                        eo[e] = 0;
+                        used[j] = true;
+                    }
+                }
+                if (eo.reduce((a, b) => a + b, 0) % 2 !== 0)
+                    eo[11] ^= 1;
+                for (let e = 0; e < 12; e++) {
+                    const ec = EDGE_COLORS[ep[e]];
+                    want0[e] = eo[e] ? ec[1] : ec[0];
+                    want1[e] = eo[e] ? ec[0] : ec[1];
+                }
+            }
+            function wingDest(orbit) {
+                const targetKeys = orbit.slots.map((sIdx, k) => {
+                    const fa = Math.floor(sIdx / area), fb = Math.floor(orbit.mates[k] / area);
+                    const e = edgeFaces.findIndex(([f0, f1]) => (f0 === fa && f1 === fb) || (f0 === fb && f1 === fa));
+                    const [f0] = edgeFaces[e];
+                    const ca = f0 === fa ? want0[e] : want1[e];
+                    const cb = f0 === fa ? want1[e] : want0[e];
+                    return ca * 6 + cb;
+                });
+                const curKeys = orbit.slots.map((sIdx, k) => (state[sIdx] % 6) * 6 + (state[orbit.mates[k]] % 6));
+                return curKeys.map(key => targetKeys.indexOf(key));
+            }
+            for (const orbit of wingOrbits) {
+                let dest = wingDest(orbit);
+                if (parity(dest)) {
+                    pushStage('ollParity', 'ollParityAlg', ollParityMoves(orbit.offsets[0], n));
+                    dest = wingDest(orbit);
+                }
+                pushStage('edges', 'edgeComm', solveOrbit(orbit, n, dest));
+            }
+        }
+        // 3. Layer-by-Layer 3x3 / 2x2 Universal Formulas Stage.
+        const uTurns = ['U', 'U2', "U'"].map(alg3);
+        // 3a. Bottom Cross (N >= 3)
+        if (n >= 3) {
+            const outer18 = compileMacros(['U', 'R', 'F', 'D', 'L', 'B'].flatMap(b => [move(b, 1), move(b, 2), move(b, 3)]).map(m => [m]));
+            const crossOrder = [5, 4, 7, 6];
+            for (let k = 0; k < 4; k++) {
+                const active = crossOrder.slice(0, k + 1);
+                const stepMoves = macroBfs(composite3x3(state), s => active.map(p => edgeLoc(s, p)).join(','), s => active.every(p => edgeLoc(s, p) === p * 2), outer18);
+                pushStage('cross', 'crossAlg', stepMoves);
+            }
+        }
+        // 3b. First-Layer Corners via Sexy Move (R U R' U')
+        {
+            const pillars = {
+                4: { sexy: alg3("R U R' U'"), rev: alg3("U R U' R'") },
+                5: { sexy: alg3("F U F' U'"), rev: alg3("U F U' F'") },
+                6: { sexy: alg3("L U L' U'"), rev: alg3("U L U' L'") },
+                7: { sexy: alg3("B U B' U'"), rev: alg3("U B U' B'") },
+            };
+            for (const cIdx of [6, 4, 5, 7]) {
+                let s3 = composite3x3(state);
+                const loc = cornerLoc(s3, cIdx);
+                if (loc === cIdx * 3)
+                    continue;
+                const slot = Math.floor(loc / 3);
+                if (slot >= 4 && slot !== cIdx) {
+                    pushStage('f2lCorners', 'sexyMove', pillars[slot].sexy);
+                    s3 = composite3x3(state);
+                }
+                const macros = compileMacros([...uTurns, pillars[cIdx].sexy, pillars[cIdx].rev]);
+                const insert = macroBfs(s3, s => String(cornerLoc(s, cIdx)), s => cornerLoc(s, cIdx) === cIdx * 3, macros);
+                pushStage('f2lCorners', 'sexyMove', insert);
+            }
+        }
+        // 3c. Middle-Layer Edges via Left/Right Edge Insert (U R U' R' U' F' U F)
+        if (n >= 3) {
+            const midAlgs = {
+                8: { right: alg3("U R U' R' U' F' U F"), left: alg3("U' F' U F U R U' R'") },
+                11: { right: alg3("U B U' B' U' R' U R"), left: alg3("U' R' U R U B U' B'") },
+                10: { right: alg3("U L U' L' U' B' U B"), left: alg3("U' B' U B U L U' L'") },
+                9: { right: alg3("U F U' F' U' L' U L"), left: alg3("U' L' U L U F U' F'") },
+            };
+            for (const eIdx of [8, 11, 10, 9]) {
+                let s3 = composite3x3(state);
+                const loc = edgeLoc(s3, eIdx);
+                if (loc === eIdx * 2)
+                    continue;
+                const slot = Math.floor(loc / 2);
+                if (slot >= 8 && slot !== eIdx) {
+                    pushStage('middleEdges', 'midEdgeAlg', midAlgs[slot].right);
+                    s3 = composite3x3(state);
+                }
+                const macros = compileMacros([...uTurns, midAlgs[eIdx].right, midAlgs[eIdx].left]);
+                const insert = macroBfs(s3, s => String(edgeLoc(s, eIdx)), s => edgeLoc(s, eIdx) === eIdx * 2, macros);
+                pushStage('middleEdges', 'midEdgeAlg', insert);
+            }
+        }
+        // 3d. Top Cross via F R U R' U' F'
+        if (n >= 3) {
+            const topCrossMacros = compileMacros([
+                ...uTurns,
+                alg3("F R U R' U' F'"),
+                alg3("F U R U' R' F'"),
+            ]);
+            const orientEdges = macroBfs(composite3x3(state), s => `${+(s[1] === 0)}${+(s[3] === 0)}${+(s[5] === 0)}${+(s[7] === 0)}`, s => s[1] === 0 && s[3] === 0 && s[5] === 0 && s[7] === 0, topCrossMacros);
+            pushStage('topCross', 'topCrossAlg', orientEdges);
+        }
+        // 3e. Top Corner Orientation via Sune (R U R' U R U2 R')
+        {
+            const suneMacros = compileMacros([
+                ...uTurns,
+                alg3("R U R' U R U2 R'"),
+                alg3("R U2 R' U' R U' R'"),
+            ]);
+            const uCorners = [0, 1, 2, 3];
+            const orientCorners = macroBfs(composite3x3(state), s => uCorners.map(slot => CORNER_FACELETS[slot].findIndex(i => s[i] === 0)).join(','), s => s[0] === 0 && s[2] === 0 && s[6] === 0 && s[8] === 0, suneMacros);
+            pushStage('topCornersOrient', 'suneAlg', orientCorners);
+        }
+        // 3f. Top Corner Permutation via T-Perm (R U R' U' R' F R2 U' R' U' R U R' F')
+        {
+            const tPermMacros = compileMacros([
+                ...uTurns,
+                alg3("R U R' U' R' F R2 U' R' U' R U R' F'"),
+            ]);
+            const permCorners = macroBfs(composite3x3(state), s => [0, 1, 2, 3].map(p => cornerLoc(s, p)).join(','), s => [0, 1, 2, 3].every(p => cornerLoc(s, p) === p * 3), tPermMacros);
+            pushStage('topCornersPerm', 'tPermAlg', permCorners);
+        }
+        // 3g. Even-cube PLL Parity + Top Edge Permutation via Ua/Ub 3-edge cycle
+        if (n >= 3) {
+            let s3 = composite3x3(state);
+            const uEdgePerm = [0, 1, 2, 3].map(p => Math.floor(edgeLoc(s3, p) / 2));
+            if (parity(uEdgePerm)) {
+                if (n % 2 !== 0)
+                    throw Error('Unexpected odd edge parity');
+                pushStage('pllParity', 'pllParityAlg', pllParityMoves(n));
+                s3 = composite3x3(state);
+            }
+            const uPermMacros = compileMacros([
+                ...uTurns,
+                alg3("R2 U R U R' U' R' U' R' U R'"),
+                alg3("R U' R U R U R U' R' U' R2"),
+            ]);
+            const permEdges = macroBfs(s3, s => `${cornerLoc(s, 0)}|${[0, 1, 2, 3].map(p => edgeLoc(s, p)).join(',')}`, s => cornerLoc(s, 0) === 0 && [0, 1, 2, 3].every(p => edgeLoc(s, p) === p * 2), uPermMacros);
+            pushStage('topEdgesPerm', 'uPermAlg', permEdges);
+        }
+        // 4. Arrow Mode Post-Alignment (Fixed center arrow twists & same-face center slots)
+        if (arrows && !Rubik.isSolved(state)) {
+            if (n % 2 === 1) {
+                pushStage('arrowCenters', 'centerTwistAlg', fixedCenters(state, n));
+            }
+            if (n >= 4) {
+                for (const orbit of Rubik.orbits(n)) {
+                    if (orbit.mates.length)
+                        continue;
+                    const dest = destinations(state, orbit);
+                    pushStage('arrowCenters', 'centerComm', solveOrbit(orbit, n, dest));
+                }
+            }
+        }
+        if (!Rubik.isSolved(state))
+            throw Error('Unsolved formula state');
+        return { moves: allMoves, stages };
+    }
+    NxSolver.solveFormula = solveFormula;
     function install() {
         self.onmessage = ({ data }) => {
             try {
-                self.postMessage({ id: data.id, ok: true, solution: format(solve(data.state)) });
+                if (data.method === 'formula') {
+                    const { moves, stages } = solveFormula(data.state);
+                    self.postMessage({ id: data.id, ok: true, solution: format(moves), stages });
+                }
+                else {
+                    self.postMessage({ id: data.id, ok: true, solution: format(solve(data.state)), stages: [] });
+                }
             }
             catch (err) {
                 self.postMessage({ id: data.id, ok: false, error: String(err) });

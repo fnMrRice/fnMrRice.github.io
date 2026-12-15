@@ -171,6 +171,7 @@ const floodGame = () => {
     function persist() {
         save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, grid, history, elapsed });
     }
+    loadSave();
     function pickColor(color) {
         if (color < 1 || color > puzzle.numColors)
             return false;
@@ -209,13 +210,7 @@ const floodGame = () => {
       <rect x="86" y="86" width="26" height="26" fill="#ef4444"/>
       <rect x="8" y="8" width="104" height="104" rx="8" fill="none" stroke="var(--ink)" stroke-width="2.4"/>
     `),
-        resumable: () => {
-            if (loadSave())
-                return true;
-            puzzle = Flood.generate('easy');
-            grid = puzzle.initial.slice();
-            return false;
-        },
+        resumable: () => !Flood.isSolved(grid) && history.length > 0,
         getInfo: tx => {
             const solved = Flood.isSolved(grid);
             const moves = history.length;

@@ -69,7 +69,7 @@ const english = {
     storage: 'Progress can only be kept in this tab.',
     updateReady: 'A new version is available.',
     updateNow: 'Refresh',
-    catAll: 'All', catNumbers: 'Numbers', catMines: 'Mines & Clues', catShading: 'Shading & Placement', catLoops: 'Loops & Paths', catSpatial: 'Spatial',
+    catAll: 'All', catNumbers: 'Sudoku', catMines: 'Mines & Clues', catShading: 'Shading & Placement', catLoops: 'Loops & Paths', catDeduction: 'Text Deduction', catSpatial: 'Spatial',
     prevPage: 'Previous', nextPage: 'Next', pageOf: 'Page {p} / {n}',
     loadingGame: 'Loading game…', loadFailed: 'Failed to load game. Please refresh and try again.'
 };
@@ -123,7 +123,7 @@ const messages = {
         storage: '当前只能在本标签页保留进度。',
         updateReady: '发现新版本，刷新即可更新。',
         updateNow: '立即刷新',
-        catAll: '全部', catNumbers: '填数推理', catMines: '扫雷计数', catShading: '涂黑与放置', catLoops: '连线与回路', catSpatial: '空间益智',
+        catAll: '全部', catNumbers: '数独', catMines: '扫雷计数', catShading: '涂黑与放置', catLoops: '连线与回路', catDeduction: '文字推理', catSpatial: '空间益智',
         prevPage: '上一页', nextPage: '下一页', pageOf: '第 {p} / {n} 页',
         loadingGame: '正在加载游戏…', loadFailed: '游戏加载失败，请刷新重试。'
     },
@@ -175,7 +175,7 @@ const messages = {
         storage: '目前只能在這個分頁保留進度。',
         updateReady: '發現新版本，重新整理即可更新。',
         updateNow: '立即重新整理',
-        catAll: '全部', catNumbers: '填數推理', catMines: '掃雷計數', catShading: '塗黑與放置', catLoops: '連線與迴路', catSpatial: '空間益智',
+        catAll: '全部', catNumbers: '數獨', catMines: '掃雷計數', catShading: '塗黑與放置', catLoops: '連線與迴路', catDeduction: '文字推理', catSpatial: '空間益智',
         prevPage: '上一頁', nextPage: '下一頁', pageOf: '第 {p} / {n} 頁',
         loadingGame: '正在載入遊戲…', loadFailed: '遊戲載入失敗，請重新整理重試。'
     },
@@ -227,7 +227,7 @@ const messages = {
         storage: 'このタブでのみ進行状況が保持されます。',
         updateReady: '新しいバージョンがあります。',
         updateNow: '更新する',
-        catAll: 'すべて', catNumbers: '数字推理', catMines: '地雷・数え', catShading: '塗り・配置', catLoops: '線・ループ', catSpatial: '空間パズル',
+        catAll: 'すべて', catNumbers: '数独', catMines: '地雷・数え', catShading: '塗り・配置', catLoops: '線・ループ', catDeduction: '文章推理', catSpatial: '空間パズル',
         prevPage: '前へ', nextPage: '次へ', pageOf: '{p} / {n} ページ',
         loadingGame: 'ゲームを読み込み中…', loadFailed: 'ゲームの読み込みに失敗しました。再読み込みしてください。'
     }
@@ -493,7 +493,7 @@ function applyTheme(prefs, systemDark) {
 
 // --- src/catalog.ts ---
 "use strict";
-const GAME_CATEGORIES = ['all', 'numbers', 'mines', 'shading', 'loops', 'spatial'];
+const GAME_CATEGORIES = ['all', 'numbers', 'mines', 'shading', 'loops', 'deduction', 'spatial'];
 const LOBBY_PAGE_SIZE = 6;
 function filterCatalog(entries, category) {
     return category === 'all' ? entries : entries.filter(e => e.category === category);
@@ -592,13 +592,38 @@ function createCatalog() {
       `),
         },
         {
+            id: 'calcudoku',
+            view: 'puzzleView',
+            category: 'numbers',
+            bundle: 'calcudoku',
+            scripts: ['dist/games/puzzles-kit.js', 'dist/games/calcudoku.js'],
+            styles: ['static/styles/puzzles.css'],
+            titles: { 'zh-CN': '算术数独', 'zh-TW': '算術數獨', en: 'Calcudoku', ja: '計算数独' },
+            resumable: puzzleResumable('puzzle.calcudoku.v1', 'values'),
+            preview: () => catalogSvgPreview(`
+        <rect x="0" y="0" width="80" height="40" fill="var(--wash)" opacity="0.5"/>
+        <rect x="80" y="0" width="40" height="80" fill="var(--match)" opacity="0.45"/>
+        <rect x="0" y="40" width="40" height="80" fill="var(--match)" opacity="0.45"/>
+        <rect x="40" y="80" width="80" height="40" fill="var(--wash)" opacity="0.5"/>
+        <path d="M40 0v120M80 0v120M0 40h120M0 80h120" stroke="var(--line)" stroke-width="1"/>
+        <path d="M80 0v80H40V40H0 M40 40v80 M40 80h80" fill="none" stroke="var(--ink)" stroke-width="2.8"/>
+        <g font-size="11" font-weight="700" fill="var(--accent)" font-family="system-ui,sans-serif">
+          <text x="6" y="14">5+</text><text x="86" y="14">6×</text><text x="6" y="54">1−</text><text x="46" y="54">2</text><text x="46" y="94">3+</text>
+        </g>
+        <g font-size="17" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
+          <text x="20" y="32">2</text><text x="60" y="32">3</text><text x="100" y="32">1</text>
+          <text x="60" y="72">2</text>
+        </g>
+      `),
+        },
+        {
             id: 'mines',
             view: 'mines',
             category: 'mines',
             bundle: 'mines',
             scripts: ['dist/games/mines.js'],
             styles: ['static/styles/mines.css'],
-            titles: { 'zh-CN': '无猜扫雷', 'zh-TW': '無猜掃雷', en: 'Minesweeper', ja: 'マインスイーパー' },
+            titles: { 'zh-CN': '经典扫雷', 'zh-TW': '經典踩地雷', en: 'Classic Minesweeper', ja: 'マインスイーパー' },
             resumable: () => hasSavedProgress('mines.v1', raw => raw.state === 'playing'),
             preview: () => catalogSvgPreview(`
         <rect x="8" y="8" width="104" height="104" rx="10" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/>
@@ -862,31 +887,6 @@ function createCatalog() {
       `),
         },
         {
-            id: 'calcudoku',
-            view: 'puzzleView',
-            category: 'numbers',
-            bundle: 'calcudoku',
-            scripts: ['dist/games/puzzles-kit.js', 'dist/games/calcudoku.js'],
-            styles: ['static/styles/puzzles.css'],
-            titles: { 'zh-CN': '算术数独', 'zh-TW': '算術數獨', en: 'Calcudoku', ja: '計算数独' },
-            resumable: puzzleResumable('puzzle.calcudoku.v1', 'values'),
-            preview: () => catalogSvgPreview(`
-        <rect x="0" y="0" width="80" height="40" fill="var(--wash)" opacity="0.5"/>
-        <rect x="80" y="0" width="40" height="80" fill="var(--match)" opacity="0.45"/>
-        <rect x="0" y="40" width="40" height="80" fill="var(--match)" opacity="0.45"/>
-        <rect x="40" y="80" width="80" height="40" fill="var(--wash)" opacity="0.5"/>
-        <path d="M40 0v120M80 0v120M0 40h120M0 80h120" stroke="var(--line)" stroke-width="1"/>
-        <path d="M80 0v80H40V40H0 M40 40v80 M40 80h80" fill="none" stroke="var(--ink)" stroke-width="2.8"/>
-        <g font-size="11" font-weight="700" fill="var(--accent)" font-family="system-ui,sans-serif">
-          <text x="6" y="14">5+</text><text x="86" y="14">6×</text><text x="6" y="54">1−</text><text x="46" y="54">2</text><text x="46" y="94">3+</text>
-        </g>
-        <g font-size="17" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
-          <text x="20" y="32">2</text><text x="60" y="32">3</text><text x="100" y="32">1</text>
-          <text x="60" y="72">2</text>
-        </g>
-      `),
-        },
-        {
             id: 'unruly',
             view: 'puzzleView',
             category: 'numbers',
@@ -914,7 +914,7 @@ function createCatalog() {
         {
             id: 'mosaic',
             view: 'puzzleView',
-            category: 'mines',
+            category: 'shading',
             bundle: 'mosaic',
             scripts: ['dist/games/puzzles-kit.js', 'dist/games/mosaic.js'],
             styles: ['static/styles/puzzles.css'],
@@ -1432,7 +1432,7 @@ function createCatalog() {
         {
             id: 'clues',
             view: 'cluesView',
-            category: 'mines',
+            category: 'deduction',
             bundle: 'clues',
             scripts: ['dist/games/puzzles-kit.js', 'dist/games/clues.js'],
             styles: ['static/styles/puzzles.css', 'static/styles/clues.css'],
@@ -1454,7 +1454,7 @@ function createCatalog() {
         {
             id: 'knights',
             view: 'knightsView',
-            category: 'mines',
+            category: 'deduction',
             bundle: 'knights',
             scripts: ['dist/games/puzzles-kit.js', 'dist/games/knights.js'],
             styles: ['static/styles/puzzles.css', 'static/styles/clues.css', 'static/styles/knights.css'],
@@ -1476,7 +1476,7 @@ function createCatalog() {
         {
             id: 'zebra',
             view: 'zebraView',
-            category: 'mines',
+            category: 'deduction',
             bundle: 'zebra',
             scripts: ['dist/games/puzzles-kit.js', 'dist/games/zebra.js'],
             styles: ['static/styles/puzzles.css', 'static/styles/clues.css', 'static/styles/zebra.css'],
@@ -1500,7 +1500,7 @@ function createCatalog() {
         {
             id: 'cryptarithm',
             view: 'cryptarithmView',
-            category: 'numbers',
+            category: 'deduction',
             bundle: 'cryptarithm',
             scripts: ['dist/games/puzzles-kit.js', 'dist/games/cryptarithm.js'],
             styles: ['static/styles/puzzles.css', 'static/styles/clues.css', 'static/styles/cryptarithm.css'],
@@ -1833,6 +1833,7 @@ function launch(entries) {
             case 'mines': return t.catMines;
             case 'shading': return t.catShading;
             case 'loops': return t.catLoops;
+            case 'deduction': return t.catDeduction;
             case 'spatial': return t.catSpatial;
         }
     }

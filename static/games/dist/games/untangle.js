@@ -236,6 +236,7 @@ const untangleGame = () => {
     function persist() {
         save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, points, elapsed });
     }
+    loadSave();
     function toCanvas(p, w, h) {
         const pad = 16;
         const side = Math.min(w, h) - pad * 2;
@@ -274,13 +275,7 @@ const untangleGame = () => {
         <circle cx="36" cy="98" r="7"/><circle cx="84" cy="98" r="7"/>
       </g>
     `),
-        resumable: () => {
-            if (loadSave())
-                return true;
-            puzzle = Untangle.generate('easy');
-            points = puzzle.initial.map(p => ({ x: p.x, y: p.y }));
-            return false;
-        },
+        resumable: () => !Untangle.evaluate(puzzle.edges, points).solved && history.length > 0,
         getInfo: tx => {
             const info = Untangle.evaluate(puzzle.edges, points);
             const clearEdges = info.crossingEdges.filter(c => !c).length;

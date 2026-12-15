@@ -954,6 +954,8 @@ const cluesGame = () => {
             elapsed,
         });
     }
+    if (!loadSave())
+        initForPuzzle(puzzle);
     function formatTime(ms) {
         const sec = Math.max(0, Math.floor(ms / 1000));
         const m = String(Math.floor(sec / 60)).padStart(2, '0');
@@ -1260,7 +1262,7 @@ const cluesGame = () => {
         id: 'clues',
         view: 'cluesView',
         title: () => tx().title,
-        category: () => t.catMines,
+        category: () => t.catDeduction,
         description: () => tx().intro,
         preview: () => {
             const wrap = document.createElement('div');
@@ -1279,12 +1281,7 @@ const cluesGame = () => {
       </svg>`;
             return wrap;
         },
-        resumable: () => {
-            if (loadSave())
-                return revealed.filter(Boolean).length > puzzle.initialRevealed.length;
-            initForPuzzle(Clues.generate('easy'));
-            return false;
-        },
+        resumable: () => !isWon() && revealed.filter(Boolean).length > puzzle.initialRevealed.length,
         launch: (opts) => {
             const diff = opts.difficulty ?? puzzle.difficulty;
             if (opts.difficulty !== undefined || opts.seed !== undefined || opts.fresh) {

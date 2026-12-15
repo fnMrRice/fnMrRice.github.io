@@ -499,6 +499,8 @@ const crosssumsGame = () => {
     function persist() {
         save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, values, notes, elapsed });
     }
+    if (!loadSave())
+        selected = firstWhite(puzzle);
     function cellAt(x, y, w, h) {
         const pad = 16;
         const cell = Math.floor(Math.min((w - pad * 2) / puzzle.width, (h - pad * 2) / puzzle.height));
@@ -538,13 +540,7 @@ const crosssumsGame = () => {
         <text x="60" y="100">3</text><text x="95" y="100">4</text>
       </g>
     `),
-        resumable: () => {
-            if (loadSave())
-                return true;
-            puzzle = CrossSums.generate('easy');
-            initState();
-            return false;
-        },
+        resumable: () => !CrossSums.validate(puzzle, values).solved && values.some(v => v !== 0),
         getInfo: tx => {
             const v = CrossSums.validate(puzzle, values);
             return {

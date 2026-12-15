@@ -17,7 +17,7 @@
   font-family:inherit;font-size:14px;font-weight:600
 }
 .cube-modes svg { width:17px;height:17px;stroke-width:2.4 }
-#cube #cubeArrows[aria-pressed=true] { color:white;background:var(--deep) }
+#cube .cube-modes button[aria-pressed=true] { color:white;background:var(--deep) }
 #cubeHistory {
   position:absolute;bottom:13px;left:8px;right:8px;text-align:center;pointer-events:none;
   color:var(--muted);font:600 14px/1.4 Consolas,monospace;word-spacing:5px
@@ -65,15 +65,45 @@
   border:1px solid var(--line);outline-color:var(--accent);border-radius:11px;padding:9px 12px;user-select:text
 }
 #cubeSolve { background:var(--wash);color:var(--accent);border:1px solid var(--match) }
+#cubeMethod {
+  height:42px;padding:0 10px;border-radius:11px;border:1px solid var(--border);
+  background:var(--surface);color:var(--ink);font:600 13.5px/1 inherit;cursor:pointer
+}
+#cubeSolveBar>#cubeBook { flex:0 0 auto;padding:0 11px }
 .cube-error { font-size:14px;color:var(--red);overflow-wrap:anywhere }
 .cube-error:empty { display:none }
 #cubeSolution { display:grid;gap:9px;border-top:1px solid var(--border);padding-top:10px }
+#cubeStage {
+  display:grid;gap:3px;padding:8px 10px;border-radius:9px;
+  background:var(--wash);border:1px solid var(--match);font-size:13px
+}
+#cubeStage strong { color:var(--accent);font-weight:700 }
+#cubeStage span { color:var(--ink);font:600 12.5px/1.35 Consolas,monospace;overflow-wrap:anywhere }
 #cubeSteps { display:flex;gap:3px;flex-wrap:wrap;color:var(--muted);user-select:text;font-size:14px }
 #cubeSteps span { padding:4px;font:600 15px/1.2 Consolas,monospace;border-radius:4px;color:var(--ink) }
+#cubeSteps .stage { background:var(--wash);color:var(--accent) }
 #cubeSteps .next { background:var(--deep);color:white }
 #cubeSteps .past { opacity:.46 }
-dialog:has(.cube-editor) { width:min(94vw,486px);padding:clamp(14px,4vw,22px);max-height:94svh }
-#content:has(.cube-editor) { grid-template-columns:minmax(0,1fr);margin-top:10px }
+dialog:has(.cube-editor,.cube-formulas) { width:min(94vw,520px);padding:clamp(14px,4vw,22px);max-height:90svh }
+#content:has(.cube-editor,.cube-formulas) { grid-template-columns:minmax(0,1fr);margin-top:10px }
+.cube-formulas { display:grid;gap:9px;max-height:70svh;overflow:auto;padding-right:4px }
+.cube-formulas h3 { font-size:13.5px;color:var(--accent);margin-top:6px }
+.cube-formulas h3:first-child { margin-top:0 }
+.cube-formula-card {
+  display:grid;gap:5px;padding:10px 12px;border-radius:11px;
+  background:var(--surface);border:1px solid var(--border)
+}
+.cube-formula-head { display:flex;align-items:center;justify-content:space-between;gap:8px }
+.cube-formula-head strong { font-size:13.5px;color:var(--ink);line-height:1.3 }
+.cube-formula-actions { display:flex;gap:6px;flex-shrink:0 }
+#content .cube-formula-actions button {
+  height:28px;padding:0 10px;border-radius:7px;font-size:12.5px;font-weight:600
+}
+.cube-formula-card code {
+  display:block;padding:5px 8px;border-radius:7px;background:var(--wash);
+  color:var(--accent);font:600 13px/1.35 Consolas,monospace;user-select:text;overflow-wrap:anywhere
+}
+.cube-formula-card p { font-size:12.5px;color:var(--muted);line-height:1.45 }
 #content .cube-editor p,.cube-editor label { font-size:13px;color:var(--muted);line-height:1.5 }
 #content .cube-editor button[aria-pressed=true] { color:white;background:var(--deep) }
 .cube-editor textarea { width:100%;resize:vertical;overflow-wrap:anywhere }
@@ -124,8 +154,12 @@ dialog:has(.cube-editor) { width:min(94vw,486px);padding:clamp(14px,4vw,22px);ma
   .cube-stage:has(#cubeCanvas[hidden]) { height:auto }
   #cubeSolution { grid-row:1;border:none;padding-top:0 }
 }
+@media(max-width:420px) {
+  #cubeLock span,#cubeArrows span { display:none }
+  .cube-modes>button { padding:0 9px }
+}
 @media(max-width:375px) {
   .cube-status button { width:31px;height:31px }
   .cube-controls button:not(#cubeClose) { font-size:13px }
-  #cubeCustom svg,#cubeScramble svg { display:none }
+  #cubeCustom svg,#cubeScramble svg,#cubeBook svg { display:none }
 }
