@@ -529,34 +529,111 @@ function catalogSvgPreview(inner) {
     return wrap;
 }
 const cubeTitles = {
-    cube: { 'zh-CN': '正阶魔方', 'zh-TW': '正階魔術方塊', en: 'N×N Cube', ja: 'N×N キューブ' },
-    mastermorphix: { 'zh-CN': '三阶粽子', 'zh-TW': '三階粽子', en: 'Mastermorphix', ja: 'マスターモルフィックス' },
+    cube: { 'zh-CN': '魔方', 'zh-TW': '魔術方塊', en: "Rubik's Cube", ja: 'ルービックキューブ' },
+    mastermorphix: { 'zh-CN': '粽子魔方', 'zh-TW': '粽子魔術方塊', en: 'Morphix', ja: 'モルフィックス' },
     pyraminx: { 'zh-CN': '金字塔', 'zh-TW': '金字塔', en: 'Pyraminx', ja: 'ピラミンクス' },
-    sq1: { 'zh-CN': 'SQ-1', 'zh-TW': 'SQ-1', en: 'SQ-1', ja: 'SQ-1' },
+    sq1: { 'zh-CN': 'SQ-1', 'zh-TW': 'SQ-1', en: 'Square-1', ja: 'スクエア 1' },
+    sq2: { 'zh-CN': 'SQ-2', 'zh-TW': 'SQ-2', en: 'Square-2', ja: 'スクエア 2' },
     skewb: { 'zh-CN': '斜转', 'zh-TW': '斜轉', en: 'Skewb', ja: 'スキューブ' },
+    mirror: { 'zh-CN': '镜面魔方', 'zh-TW': '鏡面魔術方塊', en: 'Mirror Cube', ja: 'ミラーキューブ' },
+    megaminx: { 'zh-CN': '五魔方', 'zh-TW': '五魔術方塊', en: 'Megaminx', ja: 'メガミンクス' },
+    gear: { 'zh-CN': '齿轮魔方', 'zh-TW': '齒輪魔術方塊', en: 'Gear Cube', ja: 'ギアキューブ' },
+    gearcyl: { 'zh-CN': '齿轮圆柱', 'zh-TW': '齒輪圓柱', en: 'Gear Cylinder', ja: 'ギア円柱' },
+    gearball: { 'zh-CN': '齿轮球', 'zh-TW': '齒輪球', en: 'Gear Ball', ja: 'ギアボール' },
 };
 function cubePreview(id) {
     const outline = 'stroke="#17222e" stroke-width="3" stroke-linejoin="round"';
-    if (id === 'pyraminx' || id === 'mastermorphix') {
-        // Each face uses local coordinates along the two edges from the tip.
-        const morph = id === 'mastermorphix';
-        const cuts = morph ? [38.5, 61.5] : [100 / 3, 200 / 3];
+    if (id === 'pyraminx') {
+        const cuts = [100 / 3, 200 / 3];
         const seams = cuts.map(d => `M0 ${d}H${100 - d}M${d} 0V${100 - d}M0 ${d}L${d} 0`).join('');
         const face = (matrix, color) => `<g transform="matrix(${matrix})">
       <path d="M0 0H100L0 100Z" fill="${color}"/>
       <path d="${seams}" fill="none" vector-effect="non-scaling-stroke"/></g>`;
-        return catalogSvgPreview(`<g ${outline}>` + (morph
-            ? face('-.48 .70 .12 1.02 58 7', '#ffdb19') + face('.12 1.02 .52 .62 58 7', '#1874ee')
-            : face('-.45 .79 .22 1.01 54 8', '#0eba79') + face('.22 1.01 .57 .73 54 8', '#ef4248')) + '</g>');
+        return catalogSvgPreview(`<g ${outline}>` +
+            face('-.45 .79 .22 1.01 54 8', '#0eba79') + face('.22 1.01 .57 .73 54 8', '#ef4248') + '</g>');
+    }
+    if (id === 'mastermorphix') {
+        // Pillowed (bulging curved) tetrahedron with curved 3x3 Morphix cuts (distinct from flat Pyraminx)
+        return catalogSvgPreview(`
+      <g ${outline}>
+        <path d="M60 11 Q20 33 14 78 Q38 103 66 108 Q64 58 60 11 Z" fill="#ffdb19"/>
+        <path d="M60 11 Q100 33 106 78 Q88 101 66 108 Q64 58 60 11 Z" fill="#1874ee"/>
+        <path d="M14 78 Q42 114 66 108 Q92 103 106 78 Q86 96 66 108 Q38 103 14 78 Z" fill="#ef4248"/>
+        <path d="M29 44 Q46 53 63 54 M19 67 Q42 79 65 82" fill="none"/>
+        <path d="M91 44 Q77 53 63 54 M101 67 Q83 79 65 82" fill="none"/>
+        <path d="M40 24 Q33 58 34 95 M52 17 Q49 59 51 104" fill="none"/>
+        <path d="M80 24 Q87 58 86 95 M68 17 Q71 59 73 104" fill="none"/>
+      </g>`);
+    }
+    if (id === 'megaminx') {
+        const pent = (cx, cy, r, rot) => Array.from({ length: 5 }, (_, i) => {
+            const a = rot + (i * 2 * Math.PI) / 5;
+            return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+        }).join(' ');
+        return catalogSvgPreview(`
+      <g ${outline}>
+        <polygon points="${pent(60, 60, 48, -Math.PI / 2)}" fill="#17222e"/>
+        <polygon points="${pent(60, 42, 20, -Math.PI / 2)}" fill="#f8fafc"/>
+        <polygon points="41,49 60,62 49,88 24,78 24,54" fill="#0eba79"/>
+        <polygon points="79,49 96,54 96,78 71,88 60,62" fill="#ef4248"/>
+        <polygon points="49,88 71,88 60,108" fill="#ffdb19"/>
+        <polygon points="60,14 41,24 24,54 41,49" fill="#a855f7"/>
+        <polygon points="60,14 79,24 96,54 79,49" fill="#1874ee"/>
+        <polygon points="${pent(60, 42, 9, -Math.PI / 2)}" fill="#f8fafc"/>
+      </g>`);
+    }
+    if (id === 'gearcyl') {
+        // 3D Gear Cylinder: elliptical top cap + curved cylinder wall with gear notches
+        return catalogSvgPreview(`
+      <g ${outline}>
+        <path d="M22 36 V84 A38 17 0 0 0 98 84 V36 Z" fill="#f8fafc"/>
+        <path d="M60 53 V101 A38 17 0 0 0 98 84 V36 A38 17 0 0 1 60 53 Z" fill="#ef4248"/>
+        <path d="M22 36 V84 A38 17 0 0 0 42 98 V50 A38 17 0 0 1 22 36 Z" fill="#1874ee"/>
+        <ellipse cx="60" cy="36" rx="38" ry="17" fill="#1874ee"/>
+        <path d="M22 36 H98 M60 19 V53 M33 24 L87 48 M33 48 L87 24" fill="none"/>
+        <path d="M22 53 A38 17 0 0 0 98 53 M22 70 A38 17 0 0 0 98 70" fill="none"/>
+        <path d="M42 50 V98 M78 50 V98" fill="none"/>
+      </g>`);
+    }
+    if (id === 'gearball') {
+        // 3D Gear Ball: spherical contour with curved meridian/latitude gear cuts
+        return catalogSvgPreview(`
+      <g ${outline}>
+        <circle cx="60" cy="60" r="46" fill="#f8fafc"/>
+        <path d="M16 46 A46 46 0 0 1 104 46 Q60 66 16 46 Z" fill="#1874ee"/>
+        <path d="M60 56 Q96 52 104 46 A46 46 0 0 1 60 106 Z" fill="#ef4248"/>
+        <path d="M16 46 Q60 66 104 46 M18 76 Q60 92 102 76" fill="none"/>
+        <path d="M60 14 V106 M34 22 Q44 60 34 98 M86 22 Q76 60 86 98" fill="none"/>
+        <circle cx="60" cy="60" r="46" fill="none"/>
+      </g>`);
     }
     const grid = 'M0 20H60M0 40H60M20 0V60M40 0V60';
+    const mirrorGrid = 'M0 14H60M0 38H60M15 0V60M40 0V60';
+    const gearCuts = 'M0 20H60M0 40H60M20 0V60M40 0V60M20 20 40 40M40 20 20 40';
     const diamond = 'M30 0 60 30 30 60 0 30Z';
     const ring = 'M0 20H60M0 40H60M22 0V20M38 0V20M22 40V60M38 40V60';
+    const sq1Top = 'M22 0 38 60M38 0 22 60M0 22 60 38M0 38 60 22';
+    const sq2Top = sq1Top + 'M0 0 60 60M60 0 0 60';
+    const sq2Ring = ring + 'M10 0V20M50 0V20M10 40V60M50 40V60';
     const face = (matrix, color, cuts) => `<g transform="matrix(${matrix})" ${outline}>
     <rect width="60" height="60" rx="2" fill="${color}"/><path d="${cuts}" fill="none"/></g>`;
+    if (id === 'mirror') {
+        return catalogSvgPreview(face('.8 .4 -.8 .4 60 8', '#e6edf5', mirrorGrid) +
+            face('.8 .4 0 .95 12 32', '#cbd7e6', mirrorGrid) +
+            face('.8 -.4 0 .95 60 56', '#b7c7db', mirrorGrid));
+    }
+    if (id === 'gear') {
+        return catalogSvgPreview(face('.8 .4 -.8 .4 60 8', '#1874ee', gearCuts) +
+            face('.8 .4 0 .95 12 32', '#f8fafc', gearCuts) +
+            face('.8 -.4 0 .95 60 56', '#ef4248', gearCuts));
+    }
+    if (id === 'sq2') {
+        return catalogSvgPreview(face('.8 .4 -.8 .4 60 8', '#f6faff', sq2Top) +
+            face('.8 .4 0 .95 12 32', '#0eba79', sq2Ring + 'M38 20V40') +
+            face('.8 -.4 0 .95 60 56', '#ef4248', sq2Ring));
+    }
     const cuts = id === 'skewb' ? diamond : grid;
-    return catalogSvgPreview(face('.8 .4 -.8 .4 60 8', '#f6faff', id === 'sq1'
-        ? 'M22 0 38 60M38 0 22 60M0 22 60 38M0 38 60 22' : cuts) +
+    return catalogSvgPreview(face('.8 .4 -.8 .4 60 8', '#f6faff', id === 'sq1' ? sq1Top : cuts) +
         face('.8 .4 0 .95 12 32', '#0eba79', id === 'sq1' ? ring + 'M38 20V40' : cuts) +
         face('.8 -.4 0 .95 60 56', '#ef4248', id === 'sq1' ? ring : cuts));
 }
@@ -568,12 +645,20 @@ function cubeOrder() {
 function cubeSlot(id, order = cubeOrder()) {
     return id === 'cube' ? 'cube.v2.' + order.n + (order.arrows ? '.arrows' : '.plain') : id + '.v1';
 }
+function cubeEntrySlot(id) {
+    if (id === 'sq2') {
+        const lv = read('cube.sq2Layers');
+        const layers = lv === 2 || lv === 3 || lv === 4 || lv === 5 || lv === 6 ? lv : 3;
+        return `sq2_${layers}.v1`;
+    }
+    return cubeSlot(id);
+}
 const cubeEntries = Object.keys(cubeTitles).map(id => ({
     id, view: 'cube', category: 'cube', bundle: 'cube',
     scripts: ['dist/vendor/three.min.js', 'dist/games/cube.js'],
     styles: ['static/styles/cube.css'],
     titles: cubeTitles[id],
-    resumable: () => hasSavedProgress(cubeSlot(id), raw => raw.playing === true),
+    resumable: () => hasSavedProgress(cubeEntrySlot(id), raw => raw.playing === true),
     preview: () => cubePreview(id),
 }));
 function createCatalog() {
@@ -1936,7 +2021,6 @@ function launch(entries) {
         const filtered = filterCatalog(entries, activeCategory);
         const grid = document.createElement('div');
         grid.className = 'lobby-grid';
-        grid.dataset.category = activeCategory;
         for (const entry of filtered) {
             const loaded = loadedGames.get(entry.id);
             const titleText = loaded ? loaded.title() : entry.titles[locale];

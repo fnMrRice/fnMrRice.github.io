@@ -430,12 +430,6 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
 }
 .lobby-tab[aria-selected=true] small { background:rgb(255 255 255 / .22);color:#fff }
 .lobby-grid { width:100%;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:16px }
-@media(min-width:651px) {
-  .lobby-grid[data-category=cube] { grid-template-columns:repeat(3,minmax(0,1fr)) }
-}
-@media(min-width:1000px) {
-  .lobby-grid[data-category=cube] { grid-template-columns:repeat(5,minmax(0,1fr)) }
-}
 .pz-preview-wrap {
   width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;
   background:var(--surface);border:2px solid var(--grid);

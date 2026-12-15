@@ -4,7 +4,7 @@
 }
 body.cover #mineBoard,body.cover #mineCanvas { visibility:hidden }
 #mines .paper { position:relative }
-#mineWindow { position:relative; height:100%; overflow:auto; overscroll-behavior:contain; border-radius:10px; touch-action:pan-x pan-y }
+#mineWindow { position:relative; height:100%; overflow:hidden; overscroll-behavior:contain; border-radius:10px; touch-action:none }
 #mineWindow.dragging,#mineWindow.dragging * { cursor:grabbing !important }
 #mineCanvas {
   position:absolute; top:0; left:0; display:block;
@@ -17,10 +17,9 @@ body.cover #mineBoard,body.cover #mineCanvas { visibility:hidden }
 #mines.paused #minePause .clock-icon { display:none }
 #mines.paused #minePause .pause-icon { display:block }
 #mineBoard {
-  width:100%; aspect-ratio:1; background:transparent; touch-action:pan-x pan-y;
+  width:100%; height:100%; background:transparent; touch-action:none;
   outline:none;
 }
-#mineBoard.zoomed { width:calc(100% * var(--zoom, 1)) }
 .mine-preview {
   display:grid; grid-template:repeat(var(--side,10),1fr)/repeat(var(--side,10),1fr);
   gap:1px; padding:1px; border-radius:8px; overflow:hidden;
@@ -227,12 +226,8 @@ body.cover #mineBoard,body.cover #mineCanvas { visibility:hidden }
     padding:0; border:none; border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent);
     border-radius:0; background:none; box-shadow:none;
   }
-  #mineWindow { display:flex; width:100%; height:100%; border-radius:0 }
-  #mineBoard,#mineBoard.zoomed {
-    --tile:38px;
-    width:calc(var(--side,10) * var(--tile) * var(--zoom,1));
-    flex:none; margin:auto; border-radius:0;
-  }
+  #mineWindow { width:100%; height:100%; border-radius:0 }
+  #mineBoard { width:100%; height:100% }
 }
 @media(max-width:860px) {
   .mine-bar { display:contents }

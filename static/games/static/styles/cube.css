@@ -59,10 +59,13 @@
   content:"";position:absolute;top:4px;width:52%;height:4px;border-radius:4px;background:var(--face);
   box-shadow:0 0 0 1px rgb(0 0 0 / .10)
 }
-#cubeTurns:is([data-puzzle=pyraminx],[data-puzzle=skewb],[data-puzzle=sq1]) { grid-template-columns:repeat(4,minmax(0,1fr)) }
-#cube #cubeTurns[data-puzzle=pyraminx] button:nth-child(n+9) { color:var(--accent);background:var(--surface) }
-#cube #cubeTurns[data-puzzle=sq1] button { font:600 15px/1 Consolas,monospace }
-#cube #cubeTurns[data-puzzle=sq1] button:first-child { grid-column:1/-1;font-size:20px;color:var(--accent);background:var(--wash) }
+#cubeTurns:is([data-puzzle=pyraminx],[data-puzzle^=pyra],[data-puzzle=skewb],[data-puzzle^=sq]) { grid-template-columns:repeat(4,minmax(0,1fr)) }
+#cubeTurns:is([data-puzzle=gear],[data-puzzle=gearcyl],[data-puzzle=gearball]) { grid-template-columns:repeat(3,minmax(0,1fr)) }
+#cube #cubeTurns:is([data-puzzle=pyraminx],[data-puzzle^=pyra]) button:nth-child(n+9) { color:var(--accent);background:var(--surface) }
+#cube #cubeTurns[data-puzzle^=sq] button { font:600 15px/1 Consolas,monospace }
+#cube #cubeTurns[data-puzzle^=sq] button:first-child { grid-column:1/-1;font-size:20px;color:var(--accent);background:var(--wash) }
+.pyra-net { width:min(100%,340px);margin:auto;touch-action:none;user-select:none }
+.pyra-net-svg { display:block;width:100%;height:auto }
 #cubeCut { color:var(--muted);font-size:13px }
 #cubeForm button { flex:0 0 22% }
 #cubeCommand,.cube-editor textarea {
