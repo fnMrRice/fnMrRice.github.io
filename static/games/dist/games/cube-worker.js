@@ -3061,7 +3061,7 @@ var Twisty;
                     if (isEdge) {
                         // Recessed gear wheel core along the shaft axis; twisty-view adds 6 protruding 3D gear teeth!
                         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
-                        const chamfer = 0.24;
+                        const chamfer = 0.30;
                         const dirs = ix === 0
                             ? [[0, 1, 1], [0, 1, -1], [0, -1, 1], [0, -1, -1]]
                             : iy === 0

@@ -1717,12 +1717,13 @@ function parseDifficultyParam(raw) {
 function parseLaunchQuery(search, hash) {
     const searchParams = new URLSearchParams(search);
     const rawHash = hash.replace(/^#/, '');
+    const catHashMatch = /^(?:cat|category)[=/]([a-z]+)$/i.exec(rawHash.trim());
     const qIndex = rawHash.indexOf('?');
-    const hashId = (qIndex >= 0 ? rawHash.slice(0, qIndex) : rawHash).trim().toLowerCase();
+    const hashId = catHashMatch ? '' : (qIndex >= 0 ? rawHash.slice(0, qIndex) : rawHash).trim().toLowerCase();
     const hashParams = qIndex >= 0 ? new URLSearchParams(rawHash.slice(qIndex + 1)) : new URLSearchParams();
     const param = (key) => hashParams.has(key) ? hashParams.get(key) : searchParams.get(key);
     const rawGame = (param('game') ?? param('g') ?? hashId).trim().toLowerCase();
-    const rawCat = (param('category') ?? param('cat') ?? '').trim().toLowerCase();
+    const rawCat = (param('category') ?? param('cat') ?? catHashMatch?.[1] ?? '').trim().toLowerCase();
     const category = GAME_CATEGORIES.find(c => c === rawCat);
     const difficulty = parseDifficultyParam(param('difficulty') ?? param('level') ?? param('d'));
     const rawSeed = (param('seed') ?? param('s') ?? '').trim();
@@ -2032,6 +2033,16 @@ function launch(entries) {
                 if (activeCategory === cat)
                     return;
                 activeCategory = cat;
+                const targetHash = cat === 'all' ? '' : '#?cat=' + cat;
+                try {
+                    const url = new URL(location.href);
+                    url.searchParams.delete('cat');
+                    url.searchParams.delete('category');
+                    history.replaceState(null, '', url.pathname + url.search + targetHash);
+                }
+                catch {
+                    location.hash = targetHash;
+                }
                 listGames();
             };
             tabs.append(btn);
@@ -2144,6 +2155,10 @@ function launch(entries) {
         currentEntry = entry;
         const notice = get('#notice');
         if (!entry) {
+            if (launchOptions.category)
+                activeCategory = launchOptions.category;
+            else if (!location.hash && !location.search)
+                activeCategory = 'all';
             lastLaunchKey = '';
             notice.hidden = true;
             hideAllViews();
@@ -2569,10 +2584,15 @@ function launch(entries) {
     button('settings').onclick = openSettings;
     button('help').onclick = () => current?.help();
     get('#back').onclick = event => {
-        if (location.search) {
+        const targetHash = activeCategory === 'all' ? '' : '#?cat=' + activeCategory;
+        if (location.search || targetHash) {
             event.preventDefault();
-            clearLaunchSearch();
-            route();
+            if (location.search)
+                clearLaunchSearch();
+            if (location.hash !== targetHash)
+                location.hash = targetHash;
+            else
+                route();
         }
     };
     window.addEventListener('languagechange', () => { if (language === 'auto') {

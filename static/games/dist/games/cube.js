@@ -744,6 +744,7 @@ const cubeText = {
         viewOnlyHelp: '开启后在画布上拖动魔方只旋转视角，不拧动魔方层',
         solveMethod: '求解方式',
         methodLayer: '层先公式',
+        methodSqFormula: '复形公式 (Vandenbergh)',
         methodReduction: '降阶',
         methodFast: '快速求解',
         layerProgress: '第 {i}/{n} 层',
@@ -926,6 +927,7 @@ const cubeText = {
         viewOnlyHelp: '開啟後在畫布上拖動方塊只旋轉視角，不轉動方塊層',
         solveMethod: '求解方式',
         methodLayer: '層先公式',
+        methodSqFormula: '復形公式 (Vandenbergh)',
         methodReduction: '降階',
         methodFast: '快速求解',
         layerProgress: '第 {i}/{n} 層',
@@ -1108,6 +1110,7 @@ const cubeText = {
         viewOnlyHelp: 'Drag anywhere on the cube to orbit the camera without turning layers',
         solveMethod: 'Solver mode',
         methodLayer: 'Layer by layer',
+        methodSqFormula: 'Vandenbergh (CS→CP→EP)',
         methodReduction: 'Reduction',
         methodFast: 'Fast solve',
         layerProgress: 'Layer {i}/{n}',
@@ -1290,6 +1293,7 @@ const cubeText = {
         viewOnlyHelp: 'オンの間はキューブ上をドラッグしても層を回さず視点のみ回転します',
         solveMethod: '解法モード',
         methodLayer: '層先法',
+        methodSqFormula: '復形解法 (Vandenbergh)',
         methodReduction: '降階法',
         methodFast: '高速解法',
         layerProgress: '{i}/{n} 層目',
@@ -3314,7 +3318,7 @@ var Twisty;
                     if (isEdge) {
                         // Recessed gear wheel core along the shaft axis; twisty-view adds 6 protruding 3D gear teeth!
                         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
-                        const chamfer = 0.24;
+                        const chamfer = 0.30;
                         const dirs = ix === 0
                             ? [[0, 1, 1], [0, 1, -1], [0, -1, 1], [0, -1, -1]]
                             : iy === 0
@@ -6990,7 +6994,11 @@ var Rubik;
         }
         function refreshMethods() {
             const c = text();
-            const names = { layer: c.methodLayer, reduction: c.methodReduction, fast: c.methodFast };
+            const names = {
+                layer: isSqPuzzle(puzzle) ? c.methodSqFormula : c.methodLayer,
+                reduction: c.methodReduction,
+                fast: c.methodFast,
+            };
             const available = availableMethods();
             if (!available.length) {
                 method = 'fast';
