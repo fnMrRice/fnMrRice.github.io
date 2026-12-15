@@ -896,16 +896,19 @@ function createCatalog() {
             titles: { 'zh-CN': '01 填数', 'zh-TW': '01 填數', en: 'Unruly', ja: '01 パズル' },
             resumable: puzzleResumable('puzzle.unruly.v1', 'tiles'),
             preview: () => catalogSvgPreview(`
-        <rect x="4" y="4" width="26" height="26" rx="5" fill="#25323d"/><rect x="34" y="4" width="26" height="26" rx="5" fill="#f3efe4" stroke="var(--line)"/>
-        <rect x="64" y="4" width="26" height="26" rx="5" fill="#25323d"/><rect x="94" y="4" width="22" height="26" rx="5" fill="#f3efe4" stroke="var(--line)"/>
-        <rect x="4" y="34" width="26" height="26" rx="5" fill="#f3efe4" stroke="var(--line)"/><rect x="34" y="34" width="26" height="26" rx="5" fill="#25323d"/>
-        <rect x="64" y="34" width="26" height="26" rx="5" fill="#f3efe4" stroke="var(--line)"/><rect x="94" y="34" width="22" height="26" rx="5" fill="#25323d"/>
-        <rect x="4" y="64" width="26" height="26" rx="5" fill="#25323d"/><rect x="34" y="64" width="26" height="26" rx="5" fill="#25323d"/>
-        <rect x="64" y="64" width="26" height="26" rx="5" fill="#f3efe4" stroke="var(--line)"/><rect x="94" y="64" width="22" height="26" rx="5" fill="#f3efe4" stroke="var(--line)"/>
-        <rect x="4" y="94" width="26" height="22" rx="5" fill="#f3efe4" stroke="var(--line)"/><rect x="34" y="94" width="26" height="22" rx="5" fill="#f3efe4" stroke="var(--line)"/>
-        <rect x="64" y="94" width="26" height="22" rx="5" fill="#25323d"/><rect x="94" y="94" width="22" height="22" rx="5" fill="#25323d"/>
-        <circle cx="17" cy="17" r="3" fill="rgba(255,255,255,0.65)"/><circle cx="47" cy="47" r="3" fill="rgba(255,255,255,0.65)"/>
-        <circle cx="77" cy="47" r="3" fill="rgba(37,50,61,0.5)"/>
+        <rect x="4" y="4" width="26" height="26" rx="6" fill="#2563eb"/><rect x="34" y="4" width="26" height="26" rx="6" fill="#f1efe6" stroke="var(--line)"/>
+        <rect x="64" y="4" width="26" height="26" rx="6" fill="#2563eb"/><rect x="94" y="4" width="22" height="26" rx="6" fill="#f1efe6" stroke="var(--line)"/>
+        <rect x="4" y="34" width="26" height="26" rx="6" fill="#f1efe6" stroke="var(--line)"/><rect x="34" y="34" width="26" height="26" rx="6" fill="#2563eb"/>
+        <rect x="64" y="34" width="26" height="26" rx="6" fill="#f1efe6" stroke="var(--line)"/><rect x="94" y="34" width="22" height="26" rx="6" fill="#2563eb"/>
+        <rect x="4" y="64" width="26" height="26" rx="6" fill="#2563eb"/><rect x="34" y="64" width="26" height="26" rx="6" fill="#2563eb"/>
+        <rect x="64" y="64" width="26" height="26" rx="6" fill="#f1efe6" stroke="var(--line)"/><rect x="94" y="64" width="22" height="26" rx="6" fill="#f1efe6" stroke="var(--line)"/>
+        <rect x="4" y="94" width="26" height="22" rx="6" fill="#f1efe6" stroke="var(--line)"/><rect x="34" y="94" width="26" height="22" rx="6" fill="#f1efe6" stroke="var(--line)"/>
+        <rect x="64" y="94" width="26" height="22" rx="6" fill="#2563eb"/><rect x="94" y="94" width="22" height="22" rx="6" fill="#2563eb"/>
+        <g font-family="system-ui,sans-serif" font-weight="800" font-size="13" text-anchor="middle">
+          <text x="17" y="22" fill="#ffffff">1</text><text x="47" y="22" fill="#1e293b">0</text><text x="77" y="22" fill="#ffffff">1</text>
+          <text x="17" y="52" fill="#1e293b">0</text><text x="47" y="52" fill="#ffffff">1</text><text x="77" y="52" fill="#1e293b">0</text>
+          <text x="17" y="82" fill="#ffffff">1</text><text x="47" y="82" fill="#ffffff">1</text><text x="77" y="82" fill="#1e293b">0</text>
+        </g>
       `),
         },
         {
