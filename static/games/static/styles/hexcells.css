@@ -1,7 +1,4 @@
 #hexcells {
-  display:grid; margin:auto; width:max-content;
-  grid-template-columns:var(--size) clamp(300px,calc(var(--size)*.56),356px);
-  grid-template-rows:auto 1fr; gap:calc(var(--size)*.03) var(--gap);
   --hex-orange:#f0a524;
   --hex-orange-hover:#f7b944;
   --hex-orange-stroke:#c78110;
@@ -20,10 +17,9 @@ body[data-mode=dark] #hexcells {
   --hex-black-stroke:#3b4d56;
 }
 body.cover #hexBoard { visibility:hidden }
-#hexcells .paper { position:relative }
 #hexWindow {
   position:relative; height:100%; overflow:auto; overscroll-behavior:contain;
-  border-radius:10px; touch-action:pan-x pan-y; display:flex;
+  touch-action:pan-x pan-y; display:flex;
 }
 #hexWindow.dragging, #hexWindow.dragging * { cursor:grabbing !important }
 #hexBoard { flex:none; margin:auto; position:relative }
@@ -59,9 +55,10 @@ body.cover #hexBoard { visibility:hidden }
   border-radius:16px; background:color-mix(in srgb,var(--surface) 92%,transparent);
   border:1px solid color-mix(in srgb,var(--line) 65%,transparent);
   box-shadow:0 10px 30px rgb(0 0 0 / .22); backdrop-filter:blur(8px);
-  max-width:min(92%, 520px);
+  width:max-content; max-width:min(92%, 520px);
 }
-#hexOverlay.hint-only { padding-right:16px }
+#hexOverlay.hint-only { padding-right:16px; pointer-events:none }
+#hexOverlay.err #hexOutcome { color:var(--red) }
 #hexOverlay.hint-only #hexFloatNew { display:none }
 #hexOutcome { font-weight:700; font-size:14px; color:var(--accent); line-height:1.4 }
 #hexFloatNew { height:36px; padding:0 14px; font-size:14px; border-radius:10px; gap:6px; white-space:nowrap; flex:none }
@@ -74,36 +71,9 @@ body.cover #hexBoard { visibility:hidden }
   animation:hexOverlayIn .22s cubic-bezier(.2,.8,.2,1) both;
 }
 
-/* Side / top panels — mirrors mines.css */
-.hex-settings, .hex-controls {
-  display:grid; padding:calc(var(--size)*.036); gap:calc(var(--size)*.027);
-}
-.hex-controls { grid-template-rows:1fr auto auto auto }
-.hex-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px }
-.hex-actions button {
-  height:calc(var(--size)*.09); border-radius:10px; gap:6px; font-weight:600;
-  background:var(--key); color:var(--ink);
-}
-.hex-actions button[aria-pressed=true] {
-  color:var(--accent); background:var(--wash); box-shadow:inset 0 0 0 2px var(--accent);
-}
-.hex-config { display:flex; justify-content:space-between; align-items:center; gap:6px }
-.hex-tools { display:flex; align-items:center; gap:10px }
-#hexSetup {
-  display:flex; align-items:center; height:34px; padding:0 11px; border-radius:10px;
-  font-size:14px; font-weight:600; color:var(--accent); background:var(--wash);
-  white-space:nowrap;
-}
-#hexHint, #hexRestart, #hexOptions {
-  height:42px; min-width:42px; width:42px; border-radius:32px; color:var(--ink);
-  background:color-mix(in srgb,var(--surface) 72%,transparent);
-  border:1px solid color-mix(in srgb,var(--surface) 70%,transparent);
-  box-shadow:0 2px 10px #19383a07;
-}
-#hexHint svg, #hexRestart svg, #hexOptions svg { width:21px; height:21px }
-.hex-count { display:flex; gap:10px; align-items:center; font-size:15px; color:var(--muted) }
+.hex-count { display:flex; gap:10px; align-items:center }
 .hex-stat { display:flex; align-items:center; gap:6px }
-.hex-stat b { color:var(--ink); font-size:21px; font-variant-numeric:tabular-nums }
+.hex-stat b { font-variant-numeric:tabular-nums }
 .hex-stat.hex-mistakes svg { width:17px; height:17px; color:var(--red) }
 .hex-stat.hex-mistakes b.has-err { color:var(--red) }
 .hex-badge-blue {
@@ -114,23 +84,6 @@ body.cover #hexBoard { visibility:hidden }
   width:18px; height:18px; display:inline-block; flex:none;
   background:var(--hex-black); clip-path:polygon(25% 5%,75% 5%,100% 50%,75% 95%,25% 95%,0 50%);
 }
-#hexPause { gap:8px; padding:5px 10px; border-radius:10px; color:var(--ink) }
-#hexPause:disabled { opacity:1 }
-#hexPause .clock-icon { width:19px; color:var(--muted) }
-#hexPause .pause-icon { display:none; width:19px; color:var(--accent) }
-.hex-message { align-self:center }
-.hex-message h2 { color:var(--accent); margin-bottom:10px; font-size:clamp(19px,2.4vw,23px) }
-.hex-message.err h2 { color:var(--red) }
-.hex-message p { font-size:15px; color:var(--muted); line-height:1.65; text-wrap:pretty }
-.hex-progress { font-size:14px; color:var(--muted) }
-.hex-progress b { color:var(--ink); font-variant-numeric:tabular-nums }
-.hex-progress progress {
-  width:100%; margin-top:9px; height:8px; border:none; border-radius:8px;
-  overflow:hidden; background:var(--wash); accent-color:var(--accent);
-}
-.hex-progress progress::-webkit-progress-bar { background:var(--wash) }
-.hex-progress progress::-webkit-progress-value { background:var(--accent); border-radius:8px }
-
 /* Seed input inside setup dialog */
 .hex-seed-row { display:flex; gap:8px; align-items:center }
 .hex-seed-row input {
@@ -151,76 +104,11 @@ body.cover #hexBoard { visibility:hidden }
 .hex-preview canvas { width:100%; height:100%; object-fit:contain }
 .art:has(.hex-preview)::after { display:none }
 
-@media(hover:hover) {
-  .hex-actions button:hover:not(:disabled), #hexSetup:hover { background:var(--match) }
-  #hexHint:hover:not(:disabled), #hexRestart:hover:not(:disabled), #hexOptions:hover {
-    transform:translateY(-2px); box-shadow:0 3px 12px #133c3220;
-  }
-  #hexPause:not(:disabled):hover { background:var(--wash) }
-  #hexPause:not(:disabled):hover .clock-icon { display:none }
-  #hexPause:not(:disabled):hover .pause-icon { display:block }
-}
-
-/* Desktop full-bleed layout — 1:1 with mines.css */
-@media(min-width:861px) {
-  body:has(#hexcells:not([hidden])) {
-    height:100svh; padding-bottom:0; align-items:center; overflow:hidden;
-    grid-template-columns:auto 1fr auto; grid-template-rows:auto 1fr;
-  }
-  body:has(#hexcells:not([hidden])) header { display:contents }
-  body:has(#hexcells:not([hidden])) header .brand {
-    grid-column:1; grid-row:1; padding:10px 0 10px clamp(14px,2vw,28px);
-  }
-  body:has(#hexcells:not([hidden])) header .brand h1 { display:none }
-  body:has(#hexcells:not([hidden])) header nav {
-    grid-column:3; grid-row:1; padding:10px clamp(14px,2vw,28px) 10px 0;
-  }
-  #hexcells { display:contents }
-  .hex-bar {
-    grid-column:2; grid-row:1; min-width:0;
-    display:flex; align-items:center; flex-wrap:wrap;
-    gap:8px 12px; padding:8px 12px;
-  }
-  .hex-settings, .hex-controls, .hex-config { display:contents }
-  .hex-message, .hex-progress, .hex-actions { display:none }
-  #hexSetup { order:1; margin-right:auto }
-  .hex-settings > .row { order:2; gap:14px }
-  .hex-count { gap:10px; font-size:14px }
-  .hex-stat b { font-size:18px }
-  .hex-stat .hex-stat-label { display:none }
-  #hexNew { order:3; margin-left:auto; height:38px; padding:0 14px; font-size:14px; border-radius:12px; gap:5px; flex:none }
-  #hexNew svg { width:17px }
-  .hex-tools { order:4; gap:12px }
-  #hexcells .paper {
-    grid-column:1/-1; grid-row:2; width:100%; height:100%; min-height:0;
-    padding:0; border:none; border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent);
-    border-radius:0; background:none; box-shadow:none;
-  }
-  #hexWindow { display:flex; width:100%; height:100%; border-radius:0 }
-}
-
-/* Mobile layout — 1:1 with mines.css */
-@media(max-width:860px) {
-  .hex-bar { display:contents }
-  #hexOptions { display:none }
-  #hexcells { grid-template-columns:var(--size); grid-template-rows:auto auto auto; gap:10px }
-  .hex-settings, .hex-controls { padding:10px; border-radius:15px; gap:10px }
-  .hex-settings { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:6px }
-  .hex-config { grid-column:1/-1; grid-row:2 }
-  .hex-settings > .row { grid-column:1/-1; justify-content:space-between; gap:14px }
-  .hex-stat b { font-size:16px }
-  .hex-stat .hex-stat-label, .hex-progress { display:none }
-  #hexHint, #hexRestart { height:34px; min-width:34px; width:34px }
-  #hexHint svg, #hexRestart svg { width:18px; height:18px }
-  #hexPause { padding:3px 6px; gap:4px }
-  .hex-controls { grid-template:auto auto / 1.6fr 1fr }
-  .hex-message { grid-column:1/-1; padding:2px 4px }
-  .hex-message h2 { font-size:16px; margin-bottom:3px }
-  .hex-message p { font-size:14px; line-height:1.5 }
-  .hex-actions button, #hexNew { height:44px; font-size:14px; gap:4px }
-  .hex-actions svg, #hexNew svg { width:18px }
-}
 @media(max-width:390px) {
-  #hexcells .hex-settings, #hexcells .hex-controls { gap:6px; padding:7px }
-  #hexNew svg { display:none }
+  .hex-count { gap:6px }
+  .hex-stat { gap:3px }
+}
+@media(max-width:414px) {
+  #hexNew span { display:none }
+  #hexNew { width:var(--tool-size); padding:0 }
 }

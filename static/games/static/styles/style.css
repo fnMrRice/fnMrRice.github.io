@@ -407,6 +407,105 @@ dialog:has(.puzzle-options) { width:min(94vw,448px); padding:clamp(14px,4vw,24px
   .tools svg {width:24px;height:24px;padding:4px}
 }
 @media(prefers-reduced-motion:reduce) { button {transition:none} }
+
+/* Shared toolbar and full-height play area for the canvas games. */
+body:has(.canvas-game:not([hidden])) {
+  --tool-size:42px;
+  --tool-gap:12px;
+  --edge:clamp(14px,2vw,28px);
+  height:100dvh; overflow:hidden;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template-areas:"back setup play tools nav" "board board board board board";
+  grid-template-columns:auto minmax(0,max-content) minmax(min-content,1fr) auto auto;
+  grid-template-rows:auto minmax(0,1fr);
+  column-gap:var(--tool-gap);
+}
+body:has(.canvas-game:not([hidden])) header,.canvas-game,.game-bar { display:contents }
+body:has(.canvas-game:not([hidden])) .brand { grid-area:back; padding:10px 0; margin-left:var(--edge) }
+body:has(.canvas-game:not([hidden])) .brand h1 { display:none }
+body:has(.canvas-game:not([hidden])) nav { grid-area:nav; margin-right:var(--edge) }
+.canvas-game .paper {
+  grid-area:board; position:relative; min-width:0; min-height:0; width:auto; height:100%;
+  padding:0; border:none; border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent);
+  border-radius:0; background:none; box-shadow:none;
+}
+.game-setup {
+  grid-area:setup; justify-self:start; min-width:0; max-width:24vw;
+  height:34px; padding:0 11px; border-radius:10px; white-space:nowrap;
+  font-size:14px; font-weight:600; color:var(--accent); background:var(--wash);
+}
+.game-setup span:last-of-type { overflow:hidden; text-overflow:ellipsis }
+.game-play .stat-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.game-play,.game-tools { display:flex; align-items:center; gap:var(--tool-gap); white-space:nowrap }
+.game-play {
+  grid-area:play; justify-content:center; flex-wrap:wrap; padding:8px 0; font-size:18px;
+}
+.game-play .row { gap:14px }
+.game-play .timer { gap:8px; padding:5px 10px; border-radius:10px }
+.game-play .timer:disabled { opacity:1 }
+.game-play .clock-icon { display:block }
+.game-play .pause-icon { display:none; color:var(--accent) }
+.game-tools { grid-area:tools }
+.game-tools button:not(.primary) {
+  width:var(--tool-size); height:var(--tool-size); border-radius:50%;
+  background:color-mix(in srgb,var(--surface) 72%,transparent);
+  border:1px solid color-mix(in srgb,var(--surface) 70%,transparent); box-shadow:var(--shadow-sm);
+}
+.game-tools .primary,#nonoRandomBtn {
+  height:38px; width:auto; padding:0 14px; border:none; border-radius:12px;
+  font-weight:600; font-size:14px; gap:5px;
+}
+.game-tools .primary svg,#nonoRandomBtn svg { width:17px }
+.game-modes { display:none; gap:3px; padding:3px; background:var(--surface); border:1px solid var(--border); border-radius:13px }
+.game-modes button { gap:5px; height:34px; padding:0 12px; border-radius:9px; font-size:14px; font-weight:600 }
+.game-modes button[aria-pressed=true] { background:var(--wash); color:var(--accent); box-shadow:inset 0 0 0 1.5px var(--accent) }
+.game-modes svg { width:18px; height:18px }
+@media(hover:hover) {
+  .game-setup:hover,.game-modes button:hover:not(:disabled) { background:var(--match) }
+  .game-tools button:hover:not(:disabled,.primary) { transform:translateY(-2px); box-shadow:0 3px 12px #133c3220 }
+  .game-play .timer:not(:disabled):hover { background:var(--wash) }
+  .game-play .timer:not(:disabled):hover .clock-icon { display:none }
+  .game-play .timer:not(:disabled):hover .pause-icon { display:block }
+}
+@media(max-width:860px),(pointer:coarse) {
+  .game-modes { display:flex }
+}
+@media(min-width:861px) and (max-width:980px) {
+  body:has(.canvas-game:not([hidden])) { --tool-gap:8px }
+  .game-play .row { gap:8px }
+}
+@media(max-width:860px),(max-width:1100px) and (pointer:coarse) {
+  body:has(.canvas-game:not([hidden])) { --tool-size:36px; --tool-gap:8px }
+  body:has(.canvas-game:not([hidden])) .brand { padding:8px 0 }
+  body:has(.canvas-game:not([hidden])) nav button { display:none }
+  body:has(.canvas-game:not([hidden])) #settings { display:flex }
+  .game-options { display:none }
+  .game-setup { font-size:13px; padding:0 8px }
+  .game-tools .primary { padding:0 10px; height:36px }
+  .game-tools svg,.game-play .row svg { width:19px; height:19px }
+  .game-play { font-size:16px }
+  .game-play .row { gap:8px }
+  .game-play .timer { gap:5px; font-size:16px; padding:6px 3px }
+  .game-modes button { padding:0 9px }
+}
+@media(max-width:680px) {
+  body:has(.canvas-game:not([hidden])) {
+    grid-template-areas:"back setup tools nav" "play play play play" "board board board board";
+    grid-template-columns:auto minmax(0,1fr) auto auto;
+    grid-template-rows:auto auto minmax(0,1fr);
+  }
+  .game-setup { max-width:100% }
+  .game-play { min-width:0; padding:0 var(--edge) 8px; justify-content:space-between }
+}
+@media(max-width:390px) {
+  body:has(.canvas-game:not([hidden])) { --tool-gap:5px; --edge:10px }
+  .game-modes button { padding:0 6px; gap:3px; font-size:13px }
+  .game-play .row { gap:5px }
+}
+@media(max-width:359px) {
+  .game-tools .primary span { display:none }
+  .game-tools .primary { width:var(--tool-size); padding:0 }
+}
 a { text-decoration:none; color:inherit; touch-action:manipulation }
 .category,.play { display:flex;align-items:center;justify-content:center }
 #ratings span { display:grid;justify-items:center;gap:3px;color:var(--muted);font:500 13px "Segoe UI",sans-serif;flex:1 }

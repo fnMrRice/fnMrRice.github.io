@@ -1,18 +1,6 @@
-#nonogram {
-  display:grid; margin:auto; width:max-content;
-  grid-template-columns:var(--size) clamp(300px,calc(var(--size)*.56),356px);
-  grid-template-rows:auto 1fr; gap:calc(var(--size)*.03) var(--gap);
-}
-#nonogram .paper { position:relative }
-#nonoWindow {
-  position:relative; width:100%; height:100%;
-  overflow:auto; overscroll-behavior:contain;
-  border-radius:10px; display:flex;
-}
-#nonoBoard {
-  width:100%; aspect-ratio:1; margin:auto; flex:none;
-  display:grid; place-items:center;
-}
+#nonogram .paper { padding:16px }
+#nonoWindow { width:100%; height:100%; overflow:hidden; overscroll-behavior:contain }
+#nonoBoard { width:100%; height:100% }
 #nonoCanvas {
   display:block; width:100%; height:100%;
   touch-action:none; cursor:pointer; outline:none;
@@ -28,8 +16,9 @@
   border-radius:16px; background:color-mix(in srgb,var(--surface) 92%,transparent);
   border:1px solid color-mix(in srgb,var(--line) 65%,transparent);
   box-shadow:0 10px 30px rgb(0 0 0 / .22); backdrop-filter:blur(8px);
+  width:max-content; max-width:94%;
 }
-#nonoOutcome { font-weight:700; font-size:15px; color:var(--accent); white-space:nowrap }
+#nonoOutcome { font-weight:700; font-size:15px; color:var(--accent); overflow-wrap:anywhere }
 #nonoFloatNext { height:36px; padding:0 14px; font-size:14px; border-radius:10px; gap:6px; white-space:nowrap }
 #nonoFloatNext svg { width:17px }
 @keyframes nonoOverlayIn {
@@ -38,46 +27,17 @@
 }
 #nonoOverlay:not([hidden]) { animation:nonoOverlayIn .22s cubic-bezier(.2,.8,.2,1) both }
 
-/* Controls & bar */
-.nono-settings, .nono-controls { display:grid; padding:calc(var(--size)*.036); gap:calc(var(--size)*.025) }
-.nono-controls { grid-template-rows:auto auto 1fr auto }
-.nono-config { display:flex; align-items:center; justify-content:space-between; gap:6px }
-#nonoPicker {
-  display:flex; align-items:center; height:34px; padding:0 11px; border-radius:10px;
-  font-size:14px; font-weight:600; color:var(--accent); background:var(--wash); gap:6px; white-space:nowrap;
-}
-#nonoPicker svg:first-child { width:16px; height:16px }
-.nono-tools-top { display:flex; align-items:center; gap:10px }
-#nonoUndo, #nonoHint, #nonoReset, #nonoOptions {
-  height:42px; min-width:42px; width:42px; border-radius:32px; color:var(--ink);
-  background:color-mix(in srgb,var(--surface) 72%,transparent);
-  border:1px solid color-mix(in srgb,var(--surface) 70%,transparent);
-  box-shadow:0 2px 10px #19383a07;
-}
-#nonoUndo svg, #nonoHint svg, #nonoReset svg, #nonoOptions svg { width:22px; height:22px }
-.nono-count { display:flex; gap:8px; align-items:center; font-size:15px; color:var(--muted) }
-.nono-count b { color:var(--ink); font-size:19px; font-variant-numeric:tabular-nums }
+#nonoPicker { gap:6px }
+#nonoPicker svg { width:16px; height:16px }
+.nono-count { display:flex; gap:6px; align-items:center; font-variant-numeric:tabular-nums }
 .nono-count-dot {
   width:14px; height:14px; border-radius:4px; background:var(--deep); flex:none;
 }
 body[data-mode=dark] .nono-count-dot { background:var(--accent) }
 
-.nono-message h2 { color:var(--accent); font-size:clamp(18px, 2.2vw, 22px); margin-bottom:6px }
-.nono-message p { font-size:14px; color:var(--muted); line-height:1.6 }
-.nono-progress { font-size:14px; color:var(--muted) }
-.nono-progress b { color:var(--ink); font-variant-numeric:tabular-nums }
-.nono-progress progress {
-  width:100%; margin-top:8px; height:8px; border:none; border-radius:8px;
-  overflow:hidden; background:var(--wash); accent-color:var(--accent);
-}
-.nono-progress progress::-webkit-progress-bar { background:var(--wash) }
-.nono-progress progress::-webkit-progress-value { background:var(--accent); border-radius:8px }
-
-.nono-palette-wrap { display:grid; gap:8px; align-content:start }
-.nono-palette-label { font-size:13px; color:var(--muted); font-weight:600 }
 .nono-palette { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
 .nono-swatch {
-  width:38px; height:38px; border-radius:11px; position:relative;
+  width:30px; height:30px; border-radius:9px; position:relative;
   border:2px solid rgb(0 0 0 / .16); box-shadow:var(--shadow-sm);
   display:flex; align-items:center; justify-content:center;
   font-size:13px; font-weight:700;
@@ -87,23 +47,7 @@ body[data-mode=dark] .nono-count-dot { background:var(--accent) }
   box-shadow:0 0 0 2.5px var(--surface), 0 0 0 5px var(--accent);
 }
 
-.nono-actions-wrap { display:grid; gap:8px }
-.nono-mode-row { display:grid; grid-template-columns:1fr 1fr; gap:8px }
-.nono-mode-row button {
-  height:44px; border-radius:12px; background:var(--key); color:var(--ink);
-  font-weight:600; gap:6px;
-}
-.nono-mode-row button[aria-pressed=true] {
-  color:var(--accent); background:var(--wash); box-shadow:inset 0 0 0 2px var(--accent);
-}
-.nono-bottom-actions { display:grid; grid-template-columns:1fr 1.25fr; gap:8px }
-#nonoRandomBtn {
-  height:44px; border-radius:12px; background:var(--key);
-  color:var(--accent); font-weight:600; gap:5px; font-size:14px; padding:0 12px;
-}
-#nonoRandomBtn svg { width:17px; height:17px }
-#nonoNext { height:44px; font-size:14px; gap:5px; padding:0 14px }
-#nonoNext svg { width:17px; height:17px }
+#nonoRandomBtn { color:var(--accent); background:var(--key) }
 
 /* Random generator modal */
 .nono-rand-form { display:grid; gap:14px }
@@ -182,77 +126,26 @@ body[data-mode=dark] .nono-preview span.mono-px { background:var(--accent) }
 .art:has(.nono-preview)::after { display:none }
 
 @media(hover:hover) {
-  .nono-mode-row button:hover:not(:disabled),
-  #nonoRandomBtn:hover, #nonoPicker:hover { background:var(--match) }
-  #nonoUndo:hover:not(:disabled), #nonoHint:hover:not(:disabled),
-  #nonoReset:hover:not(:disabled), #nonoOptions:hover {
-    transform:translateY(-2px); box-shadow:0 3px 12px #133c3220;
-  }
+  #nonoRandomBtn:hover { background:var(--match) }
   #content .nono-card:hover { border-color:var(--accent) }
 }
-
-/* Desktop immersive full-height layout (mirroring mines.css) */
-@media(min-width:861px) {
-  body:has(#nonogram:not([hidden])) {
-    height:100svh; padding-bottom:0; align-items:center; overflow:hidden;
-    grid-template-columns:auto 1fr auto; grid-template-rows:auto 1fr;
-  }
-  body:has(#nonogram:not([hidden])) header { display:contents }
-  body:has(#nonogram:not([hidden])) header .brand {
-    grid-column:1; grid-row:1; padding:10px 0 10px clamp(14px,2vw,28px);
-  }
-  body:has(#nonogram:not([hidden])) header .brand h1 { display:none }
-  body:has(#nonogram:not([hidden])) header nav {
-    grid-column:3; grid-row:1; padding:10px clamp(14px,2vw,28px) 10px 0;
-  }
-  #nonogram { display:contents }
-  .nono-bar {
-    grid-column:2; grid-row:1; min-width:0;
-    display:flex; align-items:center; flex-wrap:wrap;
-    gap:8px 12px; padding:8px 12px;
-  }
-  .nono-settings, .nono-controls, .nono-config, .nono-actions-wrap { display:contents }
-  .nono-message, .nono-progress, .nono-mode-row, .nono-palette-label { display:none }
-  #nonoPicker { order:1; margin-right:auto }
-  .nono-status-row { order:2; gap:14px }
-  .nono-count { gap:6px; font-size:14px }
-  .nono-count b { font-size:18px }
-  .nono-count span:last-child { display:none }
-  .nono-palette-wrap { order:2; display:flex; align-items:center }
-  .nono-palette-wrap[hidden] { display:none }
-  .nono-swatch { width:30px; height:30px; border-radius:9px; font-size:12px }
-  .nono-bottom-actions { order:3; margin-left:auto; display:flex; align-items:center; gap:8px }
-  #nonoRandomBtn { height:38px; padding:0 14px; font-size:14px; border-radius:12px; gap:5px; flex:none }
-  #nonoNext { height:38px; padding:0 14px; font-size:14px; border-radius:12px; gap:5px; flex:none }
-  #nonoRandomBtn svg, #nonoNext svg { width:17px }
-  .nono-tools-top { order:4; gap:12px }
-  #nonogram .paper {
-    grid-column:1/-1; grid-row:2; width:100%; height:100%; min-height:0;
-    padding:16px; border:none; border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent);
-    border-radius:0; background:none; box-shadow:none;
-  }
-  #nonoWindow { display:flex; width:100%; height:100%; border-radius:0; overflow:hidden }
-  #nonoBoard {
-    width:100%;
-    height:100%;
-    aspect-ratio:auto; margin:auto;
-  }
+@media(min-width:681px) {
+  .nono-count,#nonogram .game-play .game-tools { margin-left:auto }
 }
-
+@media(max-width:1100px) {
+  #nonoRandomBtn span,#nonoNext span { display:none }
+  #nonoRandomBtn,#nonoNext { padding:0; width:var(--tool-size) }
+}
 @media(max-width:860px) {
-  .nono-bar { display:contents }
-  #nonoOptions { display:none }
-  #nonogram { grid-template-columns:var(--size); grid-template-rows:auto auto auto; gap:10px }
-  .nono-settings, .nono-controls { padding:10px; border-radius:15px; gap:10px }
-  .nono-settings { display:grid; grid-template-columns:1fr auto; align-items:center; gap:8px }
-  .nono-config { grid-column:1/-1 }
-  .nono-status-row { grid-column:1/-1 }
-  .nono-count b { font-size:16px }
-  #nonoUndo, #nonoHint, #nonoReset { height:34px; min-width:34px; width:34px }
-  #nonoUndo svg, #nonoHint svg, #nonoReset svg { width:18px; height:18px }
-  .nono-progress { display:none }
-  .nono-message h2 { font-size:16px; margin-bottom:3px }
-  .nono-message p { font-size:13px; line-height:1.5 }
-  .nono-mode-row button, #nonoRandomBtn, #nonoNext { height:42px; font-size:14px }
+  #nonogram .paper { padding:6px }
+}
+@media(max-width:680px) {
+  #nonoPicker svg:first-child { display:none }
+  #nonoPaletteWrap { order:1; flex-basis:100% }
+  .nono-palette { justify-content:center; gap:12px; padding:4px 0 }
   .nono-swatch { width:34px; height:34px }
+}
+@media(max-width:359px) {
+  #nonoPicker svg { display:none }
+  .nono-count { font-size:14px }
 }

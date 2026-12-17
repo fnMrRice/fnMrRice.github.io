@@ -649,8 +649,6 @@ var NxSolver;
         }
         throw Error('Missing cycle');
     }
-    // Locate a short setup for any ordered triple by breadth-first search.
-    // The graph has 24*23*22 vertices. Each edge is a single layer turn.
     function cyclePlanner(orbit, n, width) {
         const { slots } = orbit;
         // For corners and central edges the 24 slots are individual stickers,
@@ -676,9 +674,14 @@ var NxSolver;
                 }
             }
         }
-        const id = (a, b, c) => (a * 24 + b) * 24 + c;
+        return triplePlanner(slots.length, seed, generators, invert);
+    }
+    // Conjugate a known three-cycle onto any ordered triple of sticker slots.
+    // Search lazily and reuse the same tree for all cycles in the orbit.
+    function triplePlanner(size, seed, generators, inverse) {
+        const id = (a, b, c) => (a * size + b) * size + c;
         const root = id(seed.first, seed.second, seed.third);
-        const prev = new Int16Array(24 ** 3).fill(-1), via = new Uint8Array(prev.length);
+        const prev = new Int32Array(size ** 3).fill(-1), via = new Uint8Array(prev.length);
         const frontier = [root];
         prev[root] = root;
         let head = 0;
@@ -686,7 +689,7 @@ var NxSolver;
             const goal = id(a, b, c);
             while (prev[goal] === -1 && head < frontier.length) {
                 const here = frontier[head++];
-                const x = Math.floor(here / 576), y = Math.floor(here / 24) % 24, z = here % 24;
+                const x = Math.floor(here / (size * size)), y = Math.floor(here / size) % size, z = here % size;
                 for (let k = 0; k < generators.length; k++) {
                     const p = generators[k].dest;
                     const next = id(p[x], p[y], p[z]);
@@ -703,9 +706,10 @@ var NxSolver;
             for (let i = goal; i !== root; i = prev[i])
                 setup.push(generators[via[i]].move);
             setup.reverse();
-            return [...invert(setup), ...seed.moves, ...setup];
+            return [...inverse(setup), ...seed.moves, ...setup];
         };
     }
+    NxSolver.triplePlanner = triplePlanner;
     function pieceParity(dest, width) {
         return parity(dest.filter((_, i) => i % width === 0).map(v => Math.floor(v / width)));
     }
@@ -829,16 +833,21 @@ var NxSolver;
     // three-cycle acts on just one orbit, so interleaving the plans by
     // physical height preserves every completed layer at formula boundaries.
     function planLayers(orbit, n, dest, width, emit) {
+        const faces = Rubik.facelets(n);
+        const height = (i) => faces[orbit.slots[i]].pos[1] + (n + 1) / 2;
+        const order = dest.map((_, i) => i).filter(i => i % width === 0).sort((a, b) => height(a) - height(b));
+        planCycles(dest, width, order, () => cyclePlanner(orbit, n, width), (i, moves) => emit(height(i), moves));
+    }
+    // Each piece occupies 'width' consecutive slots in cyclic sticker order.
+    // dest[slot] is the home slot of the sticker currently occupying it.
+    function planCycles(dest, width, order, makePlan, emit) {
         if (pieceParity(dest, width))
             throw Error('Invalid permutation parity');
         const piece = (i) => Math.floor(i / width);
         const shift = (i, d) => piece(i) * width + (i + d + width) % width;
-        const faces = Rubik.facelets(n);
-        const height = (i) => faces[orbit.slots[i]].pos[1] + (n + 1) / 2;
-        const order = dest.map((_, i) => i).filter(i => i % width === 0).sort((a, b) => height(a) - height(b));
         let plan;
         function cycle(a, b, c) {
-            plan ??= cyclePlanner(orbit, n, width);
+            plan ??= makePlan();
             const moves = plan(a, b, c);
             for (let j = 0; j < width; j++) {
                 const x = shift(a, j), y = shift(b, j), z = shift(c, j);
@@ -856,7 +865,7 @@ var NxSolver;
                     order.find(i => piece(i) !== piece(a) && i !== b && piece(dest[i]) !== piece(i));
                 if (c === undefined)
                     throw Error('Unpaired swap');
-                emit(height(b), cycle(a, b, c));
+                emit(b, cycle(a, b, c));
             }
             else {
                 // Twist a pair in place. The spare is restored by the second cycle.
@@ -865,10 +874,11 @@ var NxSolver;
                     throw Error('Unpaired orientation');
                 const spare = order.slice().reverse().find(i => i !== b && i !== other);
                 const target = shift(other, b - dest[b]);
-                emit(height(b), [...cycle(b, other, spare), ...cycle(b, spare, target)]);
+                emit(b, [...cycle(b, other, spare), ...cycle(b, spare, target)]);
             }
         }
     }
+    NxSolver.planCycles = planCycles;
     function solveLargeLayers(input) {
         const problem = Rubik.validate(input);
         if (problem)
@@ -3036,6 +3046,7 @@ var Twisty;
     const GEAR_S = 1.08;
     const GEAR_SPLIT = 0.36;
     const GEAR_GAP = 0.018;
+    Twisty.GEAR_SCRAMBLE_LENGTH = 12;
     Twisty.GEAR_SLOTS = [];
     Twisty.GEAR_EDGE_INDICES = [];
     const gearPieces = (() => {
@@ -3186,7 +3197,7 @@ var Twisty;
             scramble(rand = Math.random) {
                 const out = [];
                 let prev = '';
-                for (let i = 0; i < 12; i++) {
+                for (let i = 0; i < Twisty.GEAR_SCRAMBLE_LENGTH; i++) {
                     const choices = ['R', 'U', 'F'].filter(b => b !== prev);
                     const b = choices[Math.floor(rand() * choices.length)];
                     prev = b;
@@ -5967,7 +5978,8 @@ var TwistySolver;
             out.reverse();
             return out;
         };
-        for (let depth = 0; depth < 8; depth++) {
+        // Each expansion adds one turn to the combined search radius.
+        for (let depth = 0; depth < Twisty.GEAR_SCRAMBLE_LENGTH; depth++) {
             const expandFwd = fFront.length <= bFront.length;
             const src = expandFwd ? fwd : bwd;
             const dst = expandFwd ? bwd : fwd;
@@ -5994,9 +6006,55 @@ var TwistySolver;
             else
                 bFront = nextFront;
         }
-        throw Error('Unreachable Gear Cube state');
+        throw Error('Gear Cube search limit reached');
     }
     TwistySolver.solveGear = solveGear;
+    // ---- 6. Megaminx -------------------------------------------------------
+    function megaOrbit(width, turns, formula) {
+        const { MEGA_NORMALS: normals, ICOSA_GROUP, vCross, vDot } = Twisty;
+        const faces = ICOSA_GROUP.quats.map(q => normals.map(n => {
+            const rotated = qRot(q, n);
+            return normals.findIndex(f => vDot(f, rotated) > 0.999);
+        }));
+        // An ordered pair of adjacent faces identifies one edge sticker, or
+        // one corner sticker when all corners follow the same winding.
+        const pieces = MEGAMINX.pieces.filter(p => p.stickers.length === width);
+        const slots = pieces.flatMap(p => {
+            const colors = p.stickers.map(s => s.color);
+            const [x, y, z] = p.stickers;
+            if (z && vDot(vCross(x.normal, y.normal), z.normal) < 0)
+                colors.reverse();
+            return colors.map((a, i) => ({ id: p.id, a, b: colors[(i + 1) % width] }));
+        });
+        const key = (a, b) => a * normals.length + b;
+        const home = new Map(slots.map(({ a, b }, i) => [key(a, b), i]));
+        function permutation(state) {
+            return slots.map(({ id, a, b }) => {
+                const rotation = faces[state[id]];
+                return home.get(key(rotation[a], rotation[b]));
+            });
+        }
+        const seed = MEGAMINX.parse(formula);
+        if (!seed.ok)
+            throw Error('Invalid Megaminx cycle');
+        const solved = MEGAMINX.solved();
+        const cycle = permutation(MEGAMINX.applyMoves(solved, seed.moves));
+        const first = cycle.findIndex((to, i) => to !== i), second = cycle[first], third = cycle[second];
+        const generators = turns.map(move => ({ move, dest: permutation(MEGAMINX.applyMove(solved, move)) }));
+        const plan = NxSolver.triplePlanner(slots.length, { moves: seed.moves, first, second, third }, generators, MEGAMINX.invert);
+        const order = pieces.map((_, i) => i * width);
+        return (state) => {
+            const dest = new Array(slots.length).fill(-1);
+            permutation(state).forEach((to, i) => { dest[to] = i; });
+            if (dest.includes(-1))
+                throw Error('Invalid Megaminx position');
+            const moves = [];
+            NxSolver.planCycles(dest, width, order, () => plan, (_, sequence) => moves.push(...sequence));
+            return moves;
+        };
+    }
+    let megaEdges;
+    let megaCorners;
     function solveMegaminx(input) {
         if (MEGAMINX.isSolved(input))
             return [];
@@ -6005,7 +6063,16 @@ var TwistySolver;
         const short = shortSolution(MEGAMINX, input, turns);
         if (short)
             return short;
-        throw Error('Megaminx deep state requires history');
+        // The first commutator cycles three edges and can disturb corners.
+        // The second cycles only corners, so it preserves every solved edge.
+        megaEdges ??= megaOrbit(2, turns, "U F U' F'");
+        megaCorners ??= megaOrbit(3, turns, "U F' r F U' F' r' F");
+        const edges = megaEdges(input);
+        const corners = megaCorners(MEGAMINX.applyMoves(input, edges));
+        const moves = MEGAMINX.simplify([...edges, ...corners]);
+        if (!MEGAMINX.isSolved(MEGAMINX.applyMoves(input, moves)))
+            throw Error('Invalid Megaminx state');
+        return moves;
     }
     TwistySolver.solveMegaminx = solveMegaminx;
     function solvePyra2(input) {

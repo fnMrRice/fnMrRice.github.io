@@ -731,7 +731,6 @@ function minesGame() {
     const canvas = get('#mineCanvas');
     const ctx = canvas.getContext('2d');
     const timer = get('#mines time');
-    const progress = get('#mines progress');
     const text = () => mineText[document.documentElement.lang];
     const saved = read(key);
     const savedPrefs = read(prefsKey);
@@ -866,15 +865,15 @@ function minesGame() {
     let dragX = 0;
     let dragY = 0;
     let dragging = false;
-    let originX = 0;
-    let originY = 0;
-    let cameraReady = false;
-    let pendingCenterCell = -1;
+    // Keep the same board position under the viewport center across rotations.
+    let centerX = 0.5;
+    let centerY = 0.5;
     const dragThreshold = 12;
     function baseBoardSize() {
         if (isDesktopLayout())
             return game.board.side * defaultTile;
-        return Math.min(viewport.clientWidth || 320, viewport.clientHeight || 320);
+        const available = Math.min(viewport.clientWidth || 320, viewport.clientHeight || 320);
+        return Math.max(1, available - 24);
     }
     function boardPixelSize(z = zoom) {
         return baseBoardSize() * z;
@@ -887,12 +886,15 @@ function minesGame() {
             return;
         const keepX = Math.min(72, bw * 0.3, vpW * 0.3);
         const keepY = Math.min(72, bw * 0.3, vpH * 0.3);
-        originX = Math.max(keepX - bw, Math.min(vpW - keepX, originX));
-        originY = Math.max(keepY - bw, Math.min(vpH - keepY, originY));
+        const marginX = (vpW / 2 - keepX) / bw;
+        const marginY = (vpH / 2 - keepY) / bw;
+        centerX = Math.max(-marginX, Math.min(1 + marginX, centerX));
+        centerY = Math.max(-marginY, Math.min(1 + marginY, centerY));
     }
     function panBy(dx, dy) {
-        originX += dx;
-        originY += dy;
+        const size = boardPixelSize();
+        centerX -= dx / size;
+        centerY -= dy / size;
         clampCamera();
         scheduleCanvas();
     }
@@ -1033,8 +1035,8 @@ function minesGame() {
         const bw = boardPixelSize();
         if (!bw)
             return -1;
-        const x = clientX - vRect.left - originX;
-        const y = clientY - vRect.top - originY;
+        const x = clientX - vRect.left - vRect.width / 2 + centerX * bw;
+        const y = clientY - vRect.top - vRect.height / 2 + centerY * bw;
         if (x < 0 || x >= bw || y < 0 || y >= bw)
             return -1;
         const { side } = game.board;
@@ -1219,39 +1221,12 @@ function minesGame() {
     });
     window.addEventListener('blur', () => { resetMouseState(); stopPan(); });
     function centerViewport() {
-        const vpW = viewport.clientWidth;
-        const vpH = viewport.clientHeight;
-        if (!vpW || !vpH) {
-            cameraReady = false;
-            pendingCenterCell = -1;
-            return;
-        }
-        const bw = boardPixelSize();
-        originX = (vpW - bw) / 2;
-        originY = (vpH - bw) / 2;
-        cameraReady = true;
-        pendingCenterCell = -1;
-        clampCamera();
+        centerX = centerY = 0.5;
     }
     function centerOnCell(i) {
-        const vpW = viewport.clientWidth;
-        const vpH = viewport.clientHeight;
-        if (!vpW || !vpH) {
-            cameraReady = false;
-            pendingCenterCell = i;
-            return;
-        }
         const { side } = game.board;
-        const pitch = boardPixelSize() / side;
-        if (!pitch) {
-            centerViewport();
-            return;
-        }
-        originX = vpW / 2 - (i % side + 0.5) * pitch;
-        originY = vpH / 2 - (Math.floor(i / side) + 0.5) * pitch;
-        cameraReady = true;
-        pendingCenterCell = -1;
-        clampCamera();
+        centerX = (i % side + 0.5) / side;
+        centerY = (Math.floor(i / side) + 0.5) / side;
     }
     function reset(mode, side = game.board.side, level = game.board.level, seed, autoOpen = false, startAt) {
         closeModal();
@@ -1397,7 +1372,7 @@ function minesGame() {
             reset(game.mode, side, level, typedSeed || undefined, !!typedSeed);
         });
     }
-    button('mineNew').onclick = configure;
+    button('mineSetup').onclick = button('mineNew').onclick = configure;
     button('mineRestart').onclick = button('mineFloatRestart').onclick = () => reset(game.mode, game.board.side, game.board.level);
     function minZoom() {
         if (!isDesktopLayout())
@@ -1408,8 +1383,7 @@ function minesGame() {
     function maxZoom() {
         if (isDesktopLayout())
             return 3;
-        const width = viewport.clientWidth || 320;
-        return Math.min(game.board.side > Mines.maxNoGuessSide ? 80 : 6, Math.max(3, (game.board.side * 48) / width));
+        return Math.min(game.board.side > Mines.maxNoGuessSide ? 80 : 6, Math.max(3, (game.board.side * 48) / baseBoardSize()));
     }
     function stopZoom() {
         if (zoomFrame) {
@@ -1426,18 +1400,13 @@ function minesGame() {
             zoom = next;
             return;
         }
-        if (!cameraReady)
-            centerViewport();
         const vRect = viewport.getBoundingClientRect();
-        const ox = clientX !== undefined ? clientX - vRect.left : vpW / 2;
-        const oy = clientY !== undefined ? clientY - vRect.top : vpH / 2;
-        const oldSize = boardPixelSize(zoom);
-        const rx = oldSize > 0 ? (ox - originX) / oldSize : 0.5;
-        const ry = oldSize > 0 ? (oy - originY) / oldSize : 0.5;
+        const dx = clientX === undefined ? 0 : clientX - vRect.left - vpW / 2;
+        const dy = clientY === undefined ? 0 : clientY - vRect.top - vpH / 2;
+        const delta = 1 / boardPixelSize(zoom) - 1 / boardPixelSize(next);
+        centerX += dx * delta;
+        centerY += dy * delta;
         zoom = next;
-        const newSize = boardPixelSize(zoom);
-        originX = ox - rx * newSize;
-        originY = oy - ry * newSize;
         clampCamera();
         scheduleCanvas();
     }
@@ -1555,12 +1524,14 @@ function minesGame() {
         }
     }, { passive: true });
     viewport.addEventListener('touchcancel', () => { pinchDist = 0; tapTile = -1; touchDragging = false; }, { passive: true });
-    window.addEventListener('resize', () => {
-        if (!root.hidden) {
-            clampCamera();
-            scheduleCanvas();
-        }
-    });
+    new ResizeObserver(() => {
+        if (root.hidden)
+            return;
+        stopZoom();
+        zoom = targetZoom = Math.max(minZoom(), Math.min(maxZoom(), zoom));
+        clampCamera();
+        scheduleCanvas();
+    }).observe(viewport);
     function scheduleCanvas() {
         if (canvasFrame || root.hidden)
             return;
@@ -1598,12 +1569,6 @@ function minesGame() {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
         const { side } = game.board;
-        if (!cameraReady) {
-            if (pendingCenterCell >= 0)
-                centerOnCell(pendingCenterCell);
-            else
-                centerViewport();
-        }
         const bw = boardPixelSize();
         if (!bw)
             return;
@@ -1654,8 +1619,8 @@ function minesGame() {
         else {
             detailVis = targetDetail;
         }
-        const ox = originX + shakeOffset;
-        const oy = originY;
+        const ox = w / 2 - centerX * bw + shakeOffset;
+        const oy = h / 2 - centerY * bw;
         const c0 = Math.max(0, Math.floor(-ox / pitch));
         const c1 = Math.min(side - 1, Math.ceil((w - ox) / pitch));
         const r0 = Math.max(0, Math.floor(-oy / pitch));
@@ -1949,10 +1914,6 @@ function minesGame() {
         modal(text().settings);
         renderSettings(content);
     };
-    button('mineNormal').onclick = () => { if (game.mode !== 'normal')
-        start('normal'); };
-    button('mineExpert').onclick = () => { if (game.mode !== 'expert')
-        start('expert'); };
     button('mineDig').onclick = () => { marking = false; render(); };
     button('mineFlag').onclick = () => { marking = true; render(); };
     button('minePause').onclick = () => {
@@ -1977,40 +1938,30 @@ function minesGame() {
         root.classList.toggle('no-anim', !animations);
         board.style.setProperty('--side', String(side));
         const colon = document.documentElement.lang === 'en' ? ': ' : '：';
-        get('#mineSetup span').textContent = t.difficulty + colon + side + '×' + side + ' · ' + t[level];
+        const setup = side + '×' + side + ' · ' + t[level];
+        get('#mineSetup span').textContent = t.difficulty + colon;
+        get('#mineSetup span:last-child').textContent = setup;
+        label('mineSetup', m.setup + colon + setup);
+        label('mineNew', t.newGame);
         label('mineRestart', m.restart);
         label('mineOptions', m.settings);
         const lost = game.hit >= 0;
-        const expert = game.mode === 'expert';
         const remaining = game.board.total - game.flagCount;
         showTime();
         label('mineBoard', m.title);
         label('minePause', paused ? t.resume : t.pause);
         button('minePause').setAttribute('aria-pressed', String(paused));
         button('minePause').disabled = !game.openCount || game.over;
-        button('mineNormal').textContent = m.normal;
-        button('mineExpert').textContent = m.expert;
-        button('mineNormal').setAttribute('aria-pressed', String(!expert));
-        button('mineExpert').setAttribute('aria-pressed', String(expert));
         get('.mine-count b').textContent = String(remaining);
         get('.mine-count span').textContent = m.flags;
         get('.mine-count').title = m.flags;
         const statusText = game.won ? m.win : game.guessed ? m.guess : lost ? m.loss :
             game.openCount ? m.playing : m.ready;
-        get('.mine-message').classList.toggle('lost', lost);
-        get('.mine-message h2').textContent = statusText;
-        get('.mine-message p').textContent = game.won ? m.result : game.guessed ? m.changed : lost ? m.exploded :
-            expert ? m.expertRule : m.normalRule;
         const overlay = get('#mineOverlay');
         overlay.hidden = !game.over;
         overlay.classList.toggle('lost', lost);
         get('#mineOutcome').textContent = statusText;
         get('#mineFloatRestart span').textContent = m.restart;
-        progress.max = game.cellCount - game.board.total;
-        progress.value = game.openCount;
-        progress.setAttribute('aria-label', m.progress);
-        get('.mine-progress span').textContent = m.progress;
-        get('.mine-progress b').textContent = progress.value + ' / ' + progress.max;
         get('#mineDig span').textContent = m.dig;
         get('#mineFlag span').textContent = m.flag;
         button('mineDig').setAttribute('aria-pressed', String(!marking));
@@ -2204,15 +2155,6 @@ function minesGame() {
         render: () => {
             last = performance.now();
             render();
-            if (!cameraReady) {
-                requestAnimationFrame(() => {
-                    if (pendingCenterCell >= 0)
-                        centerOnCell(pendingCenterCell);
-                    else
-                        centerViewport();
-                    scheduleCanvas();
-                });
-            }
         },
         leave: () => { setPaused(false); stopPan(); stopZoom(); resetMouseState(); tick(); persist(true); if (game.over)
             start(game.mode); },

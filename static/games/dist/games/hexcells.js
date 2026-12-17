@@ -1439,7 +1439,6 @@ function hexcellsGame() {
     const canvas = get('#hexCanvas');
     const ctx = canvas.getContext('2d');
     const timer = get('#hexcells time');
-    const progress = get('#hexcells progress');
     const text = () => hexcellsText[document.documentElement.lang];
     const saved = read(key);
     const savedPrefs = read(prefsKey);
@@ -2521,8 +2520,8 @@ function hexcellsGame() {
             heldDirs.delete(dir);
     });
     window.addEventListener('blur', () => { resetMouseState(); stopPan(); });
-    window.addEventListener('resize', () => { if (!root.hidden)
-        scheduleDraw(); });
+    new ResizeObserver(() => { if (!root.hidden)
+        scheduleDraw(); }).observe(viewport);
     // ---- Zoom & Pinch (mirrors mines-ui.ts) ----
     function minZoom() {
         if (!isDesktopLayout())
@@ -2852,48 +2851,19 @@ function hexcellsGame() {
     }
     function updateMessage() {
         const h = text();
-        const msg = get('.hex-message');
-        const heading = get('.hex-message h2');
-        const note = get('.hex-message p');
-        msg.classList.toggle('err', wrongFlashCell >= 0);
+        overlay.hidden = !game.won && !activeHint && wrongFlashCell < 0;
+        overlay.classList.toggle('hint-only', !game.won);
+        overlay.classList.toggle('err', wrongFlashCell >= 0);
         if (game.won) {
-            const winText = game.mistakes === 0
+            outcomeEl.textContent = game.mistakes === 0
                 ? h.win
                 : h.winWithMistakes.replace('{n}', String(game.mistakes));
-            heading.textContent = winText;
-            note.textContent = h.summary
-                .replace('{cells}', String(game.puzzle.cells.length))
-                .replace('{blue}', String(game.puzzle.totalBlue))
-                .replace('{lines}', String(game.puzzle.lines.length));
-            outcomeEl.textContent = winText;
-            overlay.classList.remove('hint-only');
-            overlay.hidden = false;
         }
         else if (wrongFlashCell >= 0) {
-            heading.textContent = h.wrongMove;
-            note.textContent = h.rules;
-            overlay.hidden = true;
+            outcomeEl.textContent = h.wrongMove;
         }
         else if (activeHint) {
-            const msgText = hintMessage(activeHint);
-            heading.textContent = h.hint;
-            note.textContent = msgText;
-            outcomeEl.textContent = msgText;
-            overlay.classList.add('hint-only');
-            overlay.hidden = !isDesktopLayout();
-        }
-        else if (!game.started) {
-            heading.textContent = h.ready;
-            note.textContent = h.rules;
-            overlay.hidden = true;
-        }
-        else {
-            heading.textContent = h.playing;
-            note.textContent = h.summary
-                .replace('{cells}', String(game.puzzle.cells.length))
-                .replace('{blue}', String(game.puzzle.totalBlue))
-                .replace('{lines}', String(game.puzzle.lines.length));
-            overlay.hidden = true;
+            outcomeEl.textContent = hintMessage(activeHint);
         }
     }
     function render() {
@@ -2914,19 +2884,16 @@ function hexcellsGame() {
         errEl.textContent = String(game.mistakes);
         errEl.classList.toggle('has-err', game.mistakes > 0);
         get('#hexMistakesLabel').textContent = h.mistakes;
-        get('#hexBlue span').textContent = h.blue;
-        get('#hexBlack span').textContent = h.black;
+        get('#hexBlue span:last-child').textContent = h.blue;
+        get('#hexBlack span:last-child').textContent = h.black;
         button('hexBlue').setAttribute('aria-pressed', String(!modeBlack));
         button('hexBlack').setAttribute('aria-pressed', String(modeBlack));
+        label('hexNew', t.newGame);
         get('#hexNew span').textContent = t.newGame;
         get('#hexFloatNew span').textContent = t.newGame;
         label('hexPause', paused ? t.resume : t.pause);
         button('hexPause').disabled = !game.started || game.won;
         updateMessage();
-        get('.hex-progress span').textContent = h.progress;
-        get('.hex-progress b').textContent = game.progressCount + ' / ' + game.progressTotal;
-        progress.max = game.progressTotal;
-        progress.value = game.progressCount;
         showTime();
         scheduleDraw();
     }
