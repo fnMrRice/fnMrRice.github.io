@@ -519,27 +519,7 @@ const crosssumsGame = () => {
         rules: tx => [tx.crosssumsRules1, tx.crosssumsRules2, tx.crosssumsRules3],
         modeLabels: tx => [tx.crosssumsModeA, tx.crosssumsModeB],
         numberPad: () => 9,
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="8" y="8" width="104" height="104" rx="8" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
-      <rect x="8" y="8" width="104" height="35" fill="#25323d"/>
-      <rect x="8" y="8" width="35" height="104" fill="#25323d"/>
-      <g stroke="var(--line)" stroke-width="1.2">
-        <line x1="43" y1="8" x2="43" y2="112"/><line x1="77" y1="8" x2="77" y2="112"/>
-        <line x1="8" y1="43" x2="112" y2="43"/><line x1="8" y1="77" x2="112" y2="77"/>
-      </g>
-      <g stroke="rgba(255,255,255,0.4)" stroke-width="1">
-        <line x1="43" y1="8" x2="77" y2="43"/><line x1="77" y1="8" x2="112" y2="43"/>
-        <line x1="8" y1="43" x2="43" y2="77"/><line x1="8" y1="77" x2="43" y2="112"/>
-      </g>
-      <g font-family="system-ui,sans-serif" font-weight="700" font-size="11" fill="#f8fafc" text-anchor="middle">
-        <text x="54" y="36">4</text><text x="88" y="36">6</text>
-        <text x="33" y="56">3</text><text x="33" y="90">7</text>
-      </g>
-      <g font-family="system-ui,sans-serif" font-weight="700" font-size="18" fill="var(--ink)" text-anchor="middle">
-        <text x="60" y="66">1</text><text x="95" y="66" fill="var(--accent)">2</text>
-        <text x="60" y="100">3</text><text x="95" y="100">4</text>
-      </g>
-    `),
+        preview: () => svgPreviewById('crosssums'),
         resumable: () => !CrossSums.validate(puzzle, values).solved && values.some(v => v !== 0),
         getInfo: tx => {
             const v = CrossSums.validate(puzzle, values);

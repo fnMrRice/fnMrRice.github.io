@@ -387,18 +387,7 @@ function mosaicGame() {
         return r * game.puzzle.width + c;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="30" height="30" fill="#25323d"/><rect x="30" y="0" width="30" height="30" fill="#25323d"/>
-      <rect x="0" y="30" width="30" height="30" fill="#25323d"/><rect x="60" y="30" width="30" height="30" fill="#25323d"/>
-      <rect x="30" y="60" width="30" height="30" fill="#25323d"/><rect x="60" y="60" width="30" height="30" fill="#25323d"/>
-      <rect x="90" y="60" width="30" height="30" fill="#25323d"/><rect x="60" y="90" width="30" height="30" fill="#25323d"/>
-      <path d="M30 0v120M60 0v120M90 0v120M0 30h120M0 60h120M0 90h120" stroke="var(--line)" stroke-width="1.2"/>
-      <g font-size="16" font-weight="700" text-anchor="middle" font-family="system-ui,sans-serif">
-        <text x="15" y="21" fill="#f8fafc">3</text><text x="45" y="51" fill="var(--ink)">5</text>
-        <text x="75" y="81" fill="#f8fafc">5</text><text x="105" y="21" fill="var(--ink)">1</text>
-        <text x="15" y="111" fill="var(--ink)">1</text>
-      </g>
-    `);
+        return svgPreviewById('mosaic');
     }
     return puzzleShell.register({
         id: 'mosaic',

@@ -632,18 +632,7 @@ function galaxiesGame() {
         return best;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="60" height="60" fill="var(--wash)" opacity="0.7"/>
-      <rect x="60" y="60" width="60" height="60" fill="var(--wash)" opacity="0.7"/>
-      <rect x="60" y="0" width="60" height="60" fill="var(--match)" opacity="0.5"/>
-      <rect x="0" y="60" width="60" height="60" fill="var(--match)" opacity="0.5"/>
-      <path d="M30 0v120M60 0v120M90 0v120M0 30h120M0 60h120M0 90h120" stroke="var(--line)" stroke-width="1"/>
-      <path d="M60 0v120M0 60h120" stroke="var(--ink)" stroke-width="3"/>
-      <circle cx="30" cy="30" r="6.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.4"/>
-      <circle cx="90" cy="30" r="6.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.4"/>
-      <circle cx="30" cy="90" r="6.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.4"/>
-      <circle cx="90" cy="90" r="6.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.4"/>
-    `);
+        return svgPreviewById('galaxies');
     }
     return puzzleShell.register({
         id: 'galaxies',

@@ -441,19 +441,7 @@ function dominosaGame() {
         return best;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="6" y="10" width="50" height="28" rx="6" fill="var(--wash)" stroke="var(--accent)" stroke-width="2.2"/>
-      <rect x="64" y="10" width="50" height="28" rx="6" fill="var(--wash)" stroke="var(--accent)" stroke-width="2.2"/>
-      <rect x="6" y="46" width="28" height="64" rx="6" fill="var(--match)" stroke="var(--ink)" stroke-width="2"/>
-      <rect x="42" y="46" width="72" height="28" rx="6" fill="var(--wash)" stroke="var(--accent)" stroke-width="2.2"/>
-      <rect x="42" y="82" width="72" height="28" rx="6" fill="var(--match)" stroke="var(--ink)" stroke-width="2"/>
-      <g font-size="14" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
-        <text x="19" y="29">0</text><text x="43" y="29">1</text><text x="77" y="29">2</text><text x="101" y="29">2</text>
-        <text x="20" y="65">1</text><text x="20" y="99">3</text>
-        <text x="60" y="65">0</text><text x="96" y="65">3</text>
-        <text x="60" y="101">2</text><text x="96" y="101">1</text>
-      </g>
-    `);
+        return svgPreviewById('dominosa');
     }
     return puzzleShell.register({
         id: 'dominosa',

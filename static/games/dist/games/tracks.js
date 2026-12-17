@@ -479,16 +479,7 @@ function tracksGame() {
         return best;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <g font-size="11" font-weight="700" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif">
-        <text x="43" y="20">2</text><text x="69" y="20">3</text><text x="95" y="20">2</text>
-        <text x="19" y="45">3</text><text x="19" y="71">2</text><text x="19" y="97">2</text>
-      </g>
-      <rect x="30" y="28" width="78" height="78" rx="6" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/>
-      <path d="M56 28v78M82 28v78M30 54h78M30 80h78" stroke="var(--line)" stroke-width="1"/>
-      <path d="M30 41 H95 V67 H69 V106" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
-      <circle cx="43" cy="41" r="6" fill="#10b981"/><circle cx="69" cy="93" r="6" fill="#ef4444"/>
-    `);
+        return svgPreviewById('tracks');
     }
     return puzzleShell.register({
         id: 'tracks',

@@ -538,20 +538,7 @@ function towersGame() {
         }
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <g font-size="11" font-weight="700" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif">
-        <text x="40" y="18">2</text><text x="60" y="18">1</text><text x="80" y="18">3</text>
-        <text x="18" y="44">2</text><text x="18" y="64">3</text><text x="18" y="84">1</text>
-        <text x="102" y="44">2</text><text x="102" y="84">2</text>
-      </g>
-      <rect x="28" y="26" width="64" height="64" rx="5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
-      <path d="M49.3 26v64M70.7 26v64M28 47.3h64M28 68.7h64" stroke="var(--line)" stroke-width="1.2"/>
-      <g font-size="15" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
-        <text x="38.7" y="42">2</text><text x="60" y="42" fill="var(--accent)">3</text><text x="81.3" y="42">1</text>
-        <text x="38.7" y="63">1</text><text x="60" y="63">2</text><text x="81.3" y="63">3</text>
-        <text x="38.7" y="85">3</text><text x="60" y="85">1</text><text x="81.3" y="85">2</text>
-      </g>
-    `);
+        return svgPreviewById('towers');
     }
     return puzzleShell.register({
         id: 'towers',

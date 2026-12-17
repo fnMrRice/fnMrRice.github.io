@@ -278,17 +278,7 @@ function netGame() {
         return r * n + c;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <path d="M40 0v120M80 0v120M0 40h120M0 80h120" stroke="var(--line)" stroke-width="1"/>
-      <g stroke="var(--accent)" stroke-width="6" stroke-linecap="round" fill="none">
-        <path d="M60 20v80M20 60h80M20 20v40M100 60v40"/>
-      </g>
-      <circle cx="60" cy="60" r="10" fill="#f5b82e" stroke="#b45309" stroke-width="2"/>
-      <circle cx="20" cy="20" r="6" fill="var(--accent)"/>
-      <circle cx="60" cy="20" r="6" fill="var(--accent)"/>
-      <circle cx="60" cy="100" r="6" fill="var(--accent)"/>
-      <circle cx="100" cy="100" r="6" fill="var(--accent)"/>
-    `);
+        return svgPreviewById('net');
     }
     return puzzleShell.register({
         id: 'net',

@@ -886,25 +886,7 @@ const zebraGame = () => {
         title: () => tx().title,
         category: () => t.catDeduction,
         description: () => tx().intro,
-        preview: () => {
-            const wrap = document.createElement('div');
-            wrap.className = 'pz-preview-wrap';
-            wrap.innerHTML = `<svg viewBox="0 0 120 120" class="pz-preview" aria-hidden="true">
-        <rect x="10" y="10" width="100" height="100" rx="9" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
-        <rect x="10" y="10" width="100" height="24" fill="var(--key)"/>
-        <rect x="10" y="10" width="26" height="100" fill="var(--key)"/>
-        <g stroke="var(--line)" stroke-width="1.4">
-          <line x1="36" y1="10" x2="36" y2="110"/><line x1="61" y1="10" x2="61" y2="110"/><line x1="86" y1="10" x2="86" y2="110"/>
-          <line x1="10" y1="34" x2="110" y2="34"/><line x1="10" y1="59" x2="110" y2="59"/><line x1="10" y1="84" x2="110" y2="84"/>
-        </g>
-        <g font-family="system-ui,sans-serif" font-weight="800" font-size="14" text-anchor="middle">
-          <text x="48" y="52" fill="#10b981">✓</text><text x="73" y="52" fill="var(--muted)">×</text><text x="98" y="52" fill="var(--muted)">×</text>
-          <text x="48" y="77" fill="var(--muted)">×</text><text x="73" y="77" fill="var(--muted)">×</text><text x="98" y="77" fill="#10b981">✓</text>
-          <text x="48" y="102" fill="var(--muted)">×</text><text x="73" y="102" fill="#10b981">✓</text><text x="98" y="102" fill="var(--muted)">×</text>
-        </g>
-      </svg>`;
-            return wrap;
-        },
+        preview: () => svgPreviewById('zebra'),
         resumable: () => !Zebra.validate(puzzle, grid).solved && grid.some(r => r.some(v => v !== 0)),
         launch: (opts) => {
             const diff = opts.difficulty ?? puzzle.difficulty;

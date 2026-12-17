@@ -660,18 +660,7 @@ function islandsGame() {
         return r * game.puzzle.width + c;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="30" y="0" width="30" height="30" fill="#25323d"/>
-      <rect x="0" y="30" width="30" height="30" fill="#25323d"/><rect x="30" y="30" width="30" height="30" fill="#25323d"/><rect x="60" y="30" width="30" height="30" fill="#25323d"/>
-      <rect x="60" y="60" width="30" height="30" fill="#25323d"/><rect x="90" y="60" width="30" height="30" fill="#25323d"/>
-      <rect x="30" y="90" width="30" height="30" fill="#25323d"/><rect x="60" y="90" width="30" height="30" fill="#25323d"/>
-      <path d="M30 0v120M60 0v120M90 0v120M0 30h120M0 60h120M0 90h120" stroke="var(--line)" stroke-width="1.2"/>
-      <g font-size="16" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
-        <text x="15" y="21">1</text><text x="75" y="21">3</text><text x="15" y="81">3</text><text x="105" y="111">1</text>
-      </g>
-      <circle cx="105" cy="15" r="3.5" fill="var(--accent)"/><circle cx="105" cy="45" r="3.5" fill="var(--accent)"/>
-      <circle cx="45" cy="75" r="3.5" fill="var(--accent)"/><circle cx="15" cy="105" r="3.5" fill="var(--accent)"/>
-    `);
+        return svgPreviewById('islands');
     }
     return puzzleShell.register({
         id: 'islands',

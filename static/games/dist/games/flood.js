@@ -194,22 +194,7 @@ const floodGame = () => {
         rules: tx => [tx.floodRules1, tx.floodRules2, tx.floodRules3],
         modeLabels: tx => [tx.floodModeA, tx.floodModeB],
         numberPad: () => puzzle.numColors,
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="8" y="8" width="52" height="52" rx="4" fill="#3b82f6"/>
-      <rect x="60" y="8" width="26" height="26" fill="#3b82f6"/>
-      <rect x="86" y="8" width="26" height="26" fill="#ef4444"/>
-      <rect x="60" y="34" width="26" height="26" fill="#f59e0b"/>
-      <rect x="86" y="34" width="26" height="26" fill="#10b981"/>
-      <rect x="8" y="60" width="26" height="26" fill="#3b82f6"/>
-      <rect x="34" y="60" width="26" height="26" fill="#10b981"/>
-      <rect x="60" y="60" width="26" height="26" fill="#8b5cf6"/>
-      <rect x="86" y="60" width="26" height="26" fill="#f59e0b"/>
-      <rect x="8" y="86" width="26" height="26" fill="#ef4444"/>
-      <rect x="34" y="86" width="26" height="26" fill="#8b5cf6"/>
-      <rect x="60" y="86" width="26" height="26" fill="#ec4899"/>
-      <rect x="86" y="86" width="26" height="26" fill="#ef4444"/>
-      <rect x="8" y="8" width="104" height="104" rx="8" fill="none" stroke="var(--ink)" stroke-width="2.4"/>
-    `),
+        preview: () => svgPreviewById('flood'),
         resumable: () => !Flood.isSolved(grid) && history.length > 0,
         getInfo: tx => {
             const solved = Flood.isSolved(grid);

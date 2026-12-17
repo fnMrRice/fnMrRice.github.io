@@ -2225,11 +2225,5 @@ const puzzleShell = (() => {
     function setBanner(msg) {
         bannerText = msg;
     }
-    function svgPreview(inner) {
-        const wrap = document.createElement('div');
-        wrap.className = 'pz-preview-wrap';
-        wrap.innerHTML = `<svg viewBox="0 0 120 120" class="pz-preview" aria-hidden="true">${inner}</svg>`;
-        return wrap;
-    }
-    return { register, setBanner, svgPreview };
+    return { register, setBanner };
 })();

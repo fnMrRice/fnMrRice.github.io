@@ -622,21 +622,7 @@ function bridgesGame() {
         return best;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <line x1="28" y1="28" x2="92" y2="28" stroke="var(--accent)" stroke-width="2.8"/>
-      <line x1="28" y1="35" x2="92" y2="35" stroke="var(--accent)" stroke-width="2.8"/>
-      <line x1="28" y1="31.5" x2="28" y2="88.5" stroke="var(--accent)" stroke-width="3.2"/>
-      <line x1="92" y1="31.5" x2="92" y2="88.5" stroke="var(--accent)" stroke-width="3.2"/>
-      <line x1="28" y1="88.5" x2="92" y2="88.5" stroke="var(--accent)" stroke-width="3.2"/>
-      <circle cx="28" cy="31.5" r="14.5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.4"/>
-      <circle cx="92" cy="31.5" r="14.5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.4"/>
-      <circle cx="28" cy="88.5" r="14.5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.4"/>
-      <circle cx="92" cy="88.5" r="14.5" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.4"/>
-      <text x="28" y="37" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">3</text>
-      <text x="92" y="37" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">3</text>
-      <text x="28" y="94" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">2</text>
-      <text x="92" y="94" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">2</text>
-    `);
+        return svgPreviewById('bridges');
     }
     return puzzleShell.register({
         id: 'bridges',

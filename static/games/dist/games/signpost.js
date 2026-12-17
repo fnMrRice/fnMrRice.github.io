@@ -485,21 +485,7 @@ function signpostGame() {
         ctx.restore();
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="40" height="40" fill="var(--wash)" opacity="0.8"/>
-      <rect x="40" y="0" width="40" height="40" fill="var(--wash)" opacity="0.6"/>
-      <rect x="80" y="40" width="40" height="40" fill="var(--wash)" opacity="0.6"/>
-      <rect x="80" y="80" width="40" height="40" fill="rgba(245,184,46,0.28)"/>
-      <path d="M40 0v120M80 0v120M0 40h120M0 80h120" stroke="var(--line)" stroke-width="1.2"/>
-      <g font-size="14" font-weight="800" fill="var(--ink)" font-family="system-ui,sans-serif">
-        <text x="10" y="20">1</text><text x="50" y="20">2</text><text x="90" y="102">9</text>
-      </g>
-      <g stroke="var(--accent)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M18 30h14m-4-4 4 4-4 4"/>
-        <path d="M58 26l10 10m-5 0h5v-5"/>
-        <path d="M98 60v12m-4-4 4 4 4-4"/>
-      </g>
-    `);
+        return svgPreviewById('signpost');
     }
     return puzzleShell.register({
         id: 'signpost',

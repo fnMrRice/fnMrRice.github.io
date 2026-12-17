@@ -454,19 +454,7 @@ function singlesGame() {
         return r * n + c;
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="30" height="30" fill="#25323d"/><rect x="60" y="30" width="30" height="30" fill="#25323d"/>
-      <rect x="30" y="90" width="30" height="30" fill="#25323d"/><rect x="90" y="60" width="30" height="30" fill="#25323d"/>
-      <path d="M30 0v120M60 0v120M90 0v120M0 30h120M0 60h120M0 90h120" stroke="var(--line)" stroke-width="1.2"/>
-      <circle cx="45" cy="15" r="10" fill="none" stroke="var(--accent)" stroke-width="2"/>
-      <circle cx="15" cy="45" r="10" fill="none" stroke="var(--accent)" stroke-width="2"/>
-      <g font-size="15" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
-        <text x="45" y="21">2</text><text x="75" y="21">3</text><text x="105" y="21">1</text>
-        <text x="15" y="51">3</text><text x="45" y="51">1</text><text x="105" y="51">4</text>
-        <text x="15" y="81">1</text><text x="45" y="81">4</text><text x="75" y="81">2</text>
-        <text x="15" y="111">4</text><text x="75" y="111">1</text><text x="105" y="111">2</text>
-      </g>
-    `);
+        return svgPreviewById('singles');
     }
     return puzzleShell.register({
         id: 'singles',

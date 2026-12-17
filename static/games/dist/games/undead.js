@@ -451,28 +451,7 @@ const undeadGame = () => {
         rules: tx => [tx.undeadRules1, tx.undeadRules2, tx.undeadRules3],
         modeLabels: tx => [tx.undeadModeA, tx.undeadModeB],
         numberPad: () => 3,
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="20" y="20" width="80" height="80" rx="8" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.8"/>
-      <g stroke="var(--line)" stroke-width="1.2">
-        <line x1="47" y1="20" x2="47" y2="100"/><line x1="73" y1="20" x2="73" y2="100"/>
-        <line x1="20" y1="47" x2="100" y2="47"/><line x1="20" y1="73" x2="100" y2="73"/>
-      </g>
-      <g stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round">
-        <line x1="25" y1="42" x2="42" y2="25"/>
-        <line x1="78" y1="52" x2="95" y2="69"/>
-        <line x1="52" y1="95" x2="69" y2="78"/>
-      </g>
-      <g font-family="system-ui,sans-serif" font-weight="800" font-size="14" text-anchor="middle">
-        <text x="60" y="38" fill="#a78bfa">G</text>
-        <text x="33" y="65" fill="#f43f5e">V</text>
-        <text x="87" y="92" fill="#10b981">Z</text>
-      </g>
-      <g font-family="system-ui,sans-serif" font-weight="700" font-size="11" text-anchor="middle" fill="var(--muted)">
-        <text x="33" y="15">2</text><text x="60" y="15">1</text><text x="87" y="15">1</text>
-        <text x="12" y="37">1</text><text x="12" y="64">2</text><text x="12" y="90">1</text>
-        <text x="108" y="37">2</text><text x="108" y="64">1</text><text x="108" y="90">2</text>
-      </g>
-    `),
+        preview: () => svgPreviewById('undead'),
         resumable: () => !Undead.validate(puzzle, values).solved && values.some(v => v !== 0),
         getInfo: tx => {
             const v = Undead.validate(puzzle, values);

@@ -6877,11 +6877,11 @@ var Rubik;
         <canvas id="twistyCanvas" role="img" hidden></canvas>
         <canvas id="cubeCanvas" role="img"></canvas>
         <div id="cubeFallback" hidden><div class="cube-net"></div><p></p></div>
-        <button id="cubeView"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M7 9l5-3 5 3v6l-5 3-5-3zM7 9l5 3 5-3M12 12v6"/></svg></button>
+        <button id="cubeView"><svg><use href="#cubeView"/></svg></button>
         <div class="cube-modes">
           <select id="cubeOrder"></select>
-          <button id="cubeLock"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span></span></button>
-          <button id="cubeArrows"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span></span></button>
+          <button id="cubeLock"><svg><use href="#cubeLock"/></svg><span></span></button>
+          <button id="cubeArrows"><svg><use href="#cubeArrows"/></svg><span></span></button>
         </div>
         <div id="cubeHistory" dir="ltr"></div>
       </section>
@@ -6911,7 +6911,7 @@ var Rubik;
           <div class="cube-row" id="cubeSolveBar">
             <select id="cubeMethod"></select>
             <button id="cubeSolve"><svg><use href="#bulb"/></svg><span></span></button>
-            <button id="cubeBook"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13ZM4 18.5A2.5 2.5 0 0 1 6.5 16H20"/></svg><span></span></button>
+            <button id="cubeBook"><svg><use href="#cubeBook"/></svg><span></span></button>
           </div>
           <div id="cubeSolution" hidden>
             <div class="row"><b></b><button id="cubeClose"><svg><use href="#cross"/></svg></button></div>

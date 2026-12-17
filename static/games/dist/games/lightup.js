@@ -703,23 +703,7 @@ function lightupGame() {
         ctx.restore();
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="30" y="0" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="60" y="0" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="90" y="0" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="0" y="30" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="0" y="60" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="60" y="60" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="90" y="60" width="30" height="30" fill="rgba(245,184,46,0.28)"/>
-      <rect x="30" y="30" width="30" height="30" fill="#25323d"/>
-      <rect x="90" y="90" width="30" height="30" fill="#25323d"/>
-      <text x="45" y="51" text-anchor="middle" font-size="18" font-weight="700" fill="#f8fafc">2</text>
-      <text x="105" y="111" text-anchor="middle" font-size="18" font-weight="700" fill="#f8fafc">1</text>
-      <circle cx="15" cy="15" r="8.5" fill="#f5b82e" stroke="#b45309" stroke-width="1.6"/>
-      <circle cx="75" cy="75" r="8.5" fill="#f5b82e" stroke="#b45309" stroke-width="1.6"/>
-      <path d="M30 0v120M60 0v120M90 0v120M0 30h120M0 60h120M0 90h120" stroke="var(--line)" stroke-width="1.4"/>
-    `);
+        return svgPreviewById('lightup');
     }
     return puzzleShell.register({
         id: 'lightup',

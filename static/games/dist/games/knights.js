@@ -763,23 +763,7 @@ const knightsGame = () => {
         title: () => tx().title,
         category: () => t.catDeduction,
         description: () => tx().intro,
-        preview: () => {
-            const wrap = document.createElement('div');
-            wrap.className = 'pz-preview-wrap';
-            wrap.innerHTML = `<svg viewBox="0 0 120 120" class="pz-preview" aria-hidden="true">
-        <rect x="10" y="14" width="100" height="42" rx="9" fill="rgba(59,130,246,0.18)" stroke="#3b82f6" stroke-width="2"/>
-        <rect x="10" y="64" width="100" height="42" rx="9" fill="rgba(239,68,68,0.18)" stroke="#ef4444" stroke-width="2"/>
-        <circle cx="28" cy="35" r="10" fill="#3b82f6"/>
-        <text x="28" y="39" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">T</text>
-        <rect x="46" y="28" width="52" height="5" rx="2.5" fill="var(--ink)" opacity="0.75"/>
-        <rect x="46" y="38" width="36" height="4" rx="2" fill="var(--muted)" opacity="0.65"/>
-        <circle cx="28" cy="85" r="10" fill="#ef4444"/>
-        <text x="28" y="89" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">F</text>
-        <rect x="46" y="78" width="52" height="5" rx="2.5" fill="var(--ink)" opacity="0.75"/>
-        <rect x="46" y="88" width="42" height="4" rx="2" fill="var(--muted)" opacity="0.65"/>
-      </svg>`;
-            return wrap;
-        },
+        preview: () => svgPreviewById('knights'),
         resumable: () => !Knights.validate(puzzle, guesses).solved && guesses.some(g => g !== 0),
         launch: (opts) => {
             const diff = opts.difficulty ?? puzzle.difficulty;

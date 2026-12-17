@@ -790,20 +790,7 @@ const cryptarithmGame = () => {
         title: () => tx().title,
         category: () => t.catDeduction,
         description: () => tx().intro,
-        preview: () => {
-            const wrap = document.createElement('div');
-            wrap.className = 'pz-preview-wrap';
-            wrap.innerHTML = `<svg viewBox="0 0 120 120" class="pz-preview" aria-hidden="true">
-        <rect x="10" y="10" width="100" height="100" rx="10" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
-        <g font-family="ui-monospace,monospace" font-weight="800" font-size="16" text-anchor="end">
-          <text x="98" y="39" fill="var(--ink)">SEND</text>
-          <text x="98" y="62" fill="var(--accent)">+MORE</text>
-          <line x1="22" y1="71" x2="100" y2="71" stroke="var(--ink)" stroke-width="2.4"/>
-          <text x="98" y="94" fill="var(--ink)">MONEY</text>
-        </g>
-      </svg>`;
-            return wrap;
-        },
+        preview: () => svgPreviewById('cryptarithm'),
         resumable: () => !Cryptarithm.validate(puzzle, mapping).solved && Object.keys(mapping).length > 0,
         launch: (opts) => {
             const diff = opts.difficulty ?? puzzle.difficulty;

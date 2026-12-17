@@ -252,19 +252,7 @@ const fifteenGame = () => {
         intro: tx => tx.fifteenIntro,
         rules: tx => [tx.fifteenRules1, tx.fifteenRules2, tx.fifteenRules3],
         modeLabels: tx => [tx.fifteenModeA, tx.fifteenModeB],
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="8" y="8" width="104" height="104" rx="10" fill="var(--key)"/>
-      <g fill="var(--surface)" stroke="var(--line)" stroke-width="1.4">
-        <rect x="13" y="13" width="29" height="29" rx="5"/><rect x="45.5" y="13" width="29" height="29" rx="5"/><rect x="78" y="13" width="29" height="29" rx="5"/>
-        <rect x="13" y="45.5" width="29" height="29" rx="5"/><rect x="45.5" y="45.5" width="29" height="29" rx="5"/><rect x="78" y="45.5" width="29" height="29" rx="5"/>
-        <rect x="13" y="78" width="29" height="29" rx="5"/><rect x="45.5" y="78" width="29" height="29" rx="5"/>
-      </g>
-      <g font-family="system-ui,sans-serif" font-weight="800" font-size="14" text-anchor="middle" fill="var(--ink)">
-        <text x="27.5" y="33">1</text><text x="60" y="33">2</text><text x="92.5" y="33">3</text>
-        <text x="27.5" y="65.5">4</text><text x="60" y="65.5">5</text><text x="92.5" y="65.5">6</text>
-        <text x="27.5" y="98">7</text><text x="60" y="98" fill="var(--accent)">8</text>
-      </g>
-    `),
+        preview: () => svgPreviewById('fifteen'),
         resumable: () => !Fifteen.isSolved(board) && history.length > 0,
         getInfo: tx => {
             const solved = Fifteen.isSolved(board);

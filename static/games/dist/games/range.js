@@ -513,23 +513,7 @@ const rangeGame = () => {
         intro: tx => tx.rangeIntro,
         rules: tx => [tx.rangeRules1, tx.rangeRules2, tx.rangeRules3],
         modeLabels: tx => [tx.rangeModeA, tx.rangeModeB],
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="8" y="8" width="104" height="104" rx="10" fill="var(--surface)"/>
-      <g stroke="var(--line)" stroke-width="1.5">
-        <line x1="34" y1="8" x2="34" y2="112"/><line x1="60" y1="8" x2="60" y2="112"/><line x1="86" y1="8" x2="86" y2="112"/>
-        <line x1="8" y1="34" x2="112" y2="34"/><line x1="8" y1="60" x2="112" y2="60"/><line x1="8" y1="86" x2="112" y2="86"/>
-      </g>
-      <rect x="35" y="9" width="24" height="24" rx="3" fill="#25323d"/>
-      <rect x="87" y="35" width="24" height="24" rx="3" fill="#25323d"/>
-      <rect x="9" y="61" width="24" height="24" rx="3" fill="#25323d"/>
-      <rect x="61" y="87" width="24" height="24" rx="3" fill="#25323d"/>
-      <g font-family="system-ui,sans-serif" font-weight="700" font-size="14" text-anchor="middle" fill="var(--ink)">
-        <text x="21" y="26">2</text>
-        <text x="73" y="52">4</text>
-        <text x="47" y="78">5</text>
-        <text x="99" y="104">2</text>
-      </g>
-    `),
+        preview: () => svgPreviewById('range'),
         resumable: () => !RangePuzzle.validate(puzzle, marks).solved && marks.some(m => m !== 0),
         getInfo: tx => {
             const v = RangePuzzle.validate(puzzle, marks);

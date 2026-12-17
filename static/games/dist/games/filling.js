@@ -537,29 +537,7 @@ const fillingGame = () => {
         rules: tx => [tx.fillingRules1, tx.fillingRules2, tx.fillingRules3],
         modeLabels: tx => [tx.fillingModeA, tx.fillingModeB],
         numberPad: () => puzzle.maxDigit,
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="8" y="8" width="104" height="104" rx="10" fill="var(--surface)"/>
-      <rect x="9" y="9" width="50" height="50" fill="rgba(59,130,246,0.18)"/>
-      <rect x="61" y="9" width="50" height="24" fill="rgba(245,158,11,0.2)"/>
-      <rect x="61" y="35" width="50" height="50" fill="rgba(16,185,129,0.18)"/>
-      <rect x="9" y="61" width="50" height="50" fill="rgba(139,92,246,0.18)"/>
-      <g stroke="var(--line)" stroke-width="1.2">
-        <line x1="34" y1="8" x2="34" y2="112"/><line x1="86" y1="8" x2="86" y2="112"/>
-        <line x1="8" y1="34" x2="112" y2="34"/><line x1="8" y1="86" x2="112" y2="86"/>
-      </g>
-      <g stroke="var(--ink)" stroke-width="2.4" fill="none">
-        <line x1="60" y1="8" x2="60" y2="112"/>
-        <line x1="8" y1="60" x2="60" y2="60"/>
-        <line x1="60" y1="34" x2="112" y2="34"/>
-        <line x1="60" y1="86" x2="112" y2="86"/>
-      </g>
-      <g font-family="system-ui,sans-serif" font-weight="700" font-size="14" text-anchor="middle" fill="var(--ink)">
-        <text x="21" y="26">4</text><text x="47" y="52">4</text>
-        <text x="73" y="26">2</text><text x="99" y="26">2</text>
-        <text x="21" y="104">4</text><text x="73" y="78">4</text>
-        <text x="73" y="104">2</text>
-      </g>
-    `),
+        preview: () => svgPreviewById('filling'),
         resumable: () => !Filling.validate(puzzle, values).solved && values.some((v, i) => v !== puzzle.givens[i]),
         getInfo: tx => {
             const v = Filling.validate(puzzle, values);

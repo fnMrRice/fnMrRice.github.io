@@ -291,16 +291,7 @@ const mapGame = () => {
         rules: tx => [tx.mapRules1, tx.mapRules2, tx.mapRules3],
         modeLabels: tx => [tx.mapModeA, tx.mapModeB],
         numberPad: () => 4,
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="8" y="8" width="52" height="44" rx="4" fill="#ef4444" opacity="0.82"/>
-      <rect x="60" y="8" width="52" height="60" rx="4" fill="#3b82f6" opacity="0.82"/>
-      <rect x="8" y="52" width="52" height="60" rx="4" fill="#10b981" opacity="0.82"/>
-      <rect x="60" y="68" width="52" height="44" rx="4" fill="#f59e0b" opacity="0.85"/>
-      <path d="M60 8v104M8 52h52M60 68h52" stroke="var(--ink)" stroke-width="2.6"/>
-      <rect x="8" y="8" width="104" height="104" rx="6" fill="none" stroke="var(--ink)" stroke-width="2.6"/>
-      <circle cx="34" cy="30" r="4" fill="#ffffff"/>
-      <circle cx="86" cy="90" r="4" fill="#ffffff"/>
-    `),
+        preview: () => svgPreviewById('map'),
         resumable: () => !MapPuzzle.validate(puzzle, regionColors).solved && regionColors.some((c, i) => c !== puzzle.givens[i]),
         getInfo: tx => {
             const v = MapPuzzle.validate(puzzle, regionColors);

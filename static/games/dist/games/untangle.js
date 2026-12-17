@@ -260,21 +260,7 @@ const untangleGame = () => {
         intro: tx => tx.untangleIntro,
         rules: tx => [tx.untangleRules1, tx.untangleRules2, tx.untangleRules3],
         modeLabels: tx => [tx.untangleModeA, tx.untangleModeB],
-        preview: () => puzzleShell.svgPreview(`
-      <g stroke="var(--accent)" stroke-width="2.4" fill="none">
-        <line x1="60" y1="18" x2="22" y2="52"/><line x1="60" y1="18" x2="98" y2="52"/>
-        <line x1="60" y1="18" x2="60" y2="62"/>
-        <line x1="22" y1="52" x2="60" y2="62"/><line x1="98" y1="52" x2="60" y2="62"/>
-        <line x1="22" y1="52" x2="36" y2="98"/><line x1="98" y1="52" x2="84" y2="98"/>
-        <line x1="60" y1="62" x2="36" y2="98"/><line x1="60" y1="62" x2="84" y2="98"/>
-        <line x1="36" y1="98" x2="84" y2="98"/>
-      </g>
-      <g fill="var(--surface)" stroke="var(--ink)" stroke-width="2.4">
-        <circle cx="60" cy="18" r="7"/><circle cx="22" cy="52" r="7"/><circle cx="98" cy="52" r="7"/>
-        <circle cx="60" cy="62" r="7" fill="var(--accent)"/>
-        <circle cx="36" cy="98" r="7"/><circle cx="84" cy="98" r="7"/>
-      </g>
-    `),
+        preview: () => svgPreviewById('untangle'),
         resumable: () => !Untangle.evaluate(puzzle.edges, points).solved && history.length > 0,
         getInfo: tx => {
             const info = Untangle.evaluate(puzzle.edges, points);

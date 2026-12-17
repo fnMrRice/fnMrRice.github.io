@@ -1264,23 +1264,7 @@ const cluesGame = () => {
         title: () => tx().title,
         category: () => t.catDeduction,
         description: () => tx().intro,
-        preview: () => {
-            const wrap = document.createElement('div');
-            wrap.className = 'pz-preview-wrap';
-            wrap.innerHTML = `<svg viewBox="0 0 120 120" class="pz-preview" aria-hidden="true">
-        <rect x="8" y="8" width="48" height="48" rx="8" fill="rgba(16,185,129,0.2)" stroke="#10b981" stroke-width="2"/>
-        <rect x="64" y="8" width="48" height="48" rx="8" fill="rgba(239,68,68,0.2)" stroke="#ef4444" stroke-width="2"/>
-        <rect x="8" y="64" width="48" height="48" rx="8" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/>
-        <rect x="64" y="64" width="48" height="48" rx="8" fill="rgba(16,185,129,0.2)" stroke="#10b981" stroke-width="2"/>
-        <g fill="var(--ink)" opacity="0.75">
-          <rect x="16" y="20" width="24" height="4" rx="2"/><rect x="16" y="30" width="32" height="3" rx="1.5"/><rect x="16" y="38" width="20" height="3" rx="1.5"/>
-          <rect x="72" y="20" width="24" height="4" rx="2"/><rect x="72" y="30" width="32" height="3" rx="1.5"/><rect x="72" y="38" width="26" height="3" rx="1.5"/>
-          <rect x="72" y="76" width="24" height="4" rx="2"/><rect x="72" y="86" width="30" height="3" rx="1.5"/>
-        </g>
-        <text x="32" y="96" font-family="system-ui,sans-serif" font-weight="800" font-size="22" text-anchor="middle" fill="var(--accent)">?</text>
-      </svg>`;
-            return wrap;
-        },
+        preview: () => svgPreviewById('clues'),
         resumable: () => !isWon() && revealed.filter(Boolean).length > puzzle.initialRevealed.length,
         launch: (opts) => {
             const diff = opts.difficulty ?? puzzle.difficulty;

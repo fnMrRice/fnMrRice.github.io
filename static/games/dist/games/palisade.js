@@ -582,18 +582,7 @@ const palisadeGame = () => {
         intro: tx => tx.palisadeIntro,
         rules: tx => [tx.palisadeRules1, tx.palisadeRules2, tx.palisadeRules3],
         modeLabels: tx => [tx.palisadeModeA, tx.palisadeModeB],
-        preview: () => puzzleShell.svgPreview(`
-      <rect x="10" y="10" width="100" height="100" rx="8" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.6"/>
-      <g stroke="var(--line)" stroke-width="1.2">
-        <line x1="35" y1="10" x2="35" y2="110"/><line x1="60" y1="10" x2="60" y2="110"/><line x1="85" y1="10" x2="85" y2="110"/>
-        <line x1="10" y1="35" x2="110" y2="35"/><line x1="10" y1="60" x2="110" y2="60"/><line x1="10" y1="85" x2="110" y2="85"/>
-      </g>
-      <path d="M60 10V60H10 M60 60H110 M60 60V110" fill="none" stroke="var(--accent)" stroke-width="3.6" stroke-linecap="round"/>
-      <g font-family="system-ui,sans-serif" font-weight="700" font-size="14" text-anchor="middle" fill="var(--ink)">
-        <text x="22" y="28">2</text><text x="97" y="53">2</text>
-        <text x="47" y="78">2</text><text x="72" y="103">2</text>
-      </g>
-    `),
+        preview: () => svgPreviewById('palisade'),
         resumable: () => !Palisade.validate(puzzle, marks).solved && marks.some(m => m !== 0),
         getInfo: tx => {
             const v = Palisade.validate(puzzle, marks);

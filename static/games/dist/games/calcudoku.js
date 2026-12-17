@@ -519,21 +519,7 @@ function calcudokuGame() {
         }
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="80" height="40" fill="var(--wash)" opacity="0.5"/>
-      <rect x="80" y="0" width="40" height="80" fill="var(--match)" opacity="0.45"/>
-      <rect x="0" y="40" width="40" height="80" fill="var(--match)" opacity="0.45"/>
-      <rect x="40" y="80" width="80" height="40" fill="var(--wash)" opacity="0.5"/>
-      <path d="M40 0v120M80 0v120M0 40h120M0 80h120" stroke="var(--line)" stroke-width="1"/>
-      <path d="M80 0v80H40V40H0 M40 40v80 M40 80h80" fill="none" stroke="var(--ink)" stroke-width="2.8"/>
-      <g font-size="11" font-weight="700" fill="var(--accent)" font-family="system-ui,sans-serif">
-        <text x="6" y="14">5+</text><text x="86" y="14">6×</text><text x="6" y="54">1−</text><text x="46" y="54">2</text><text x="46" y="94">3+</text>
-      </g>
-      <g font-size="17" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
-        <text x="20" y="32">2</text><text x="60" y="32">3</text><text x="100" y="32">1</text>
-        <text x="60" y="72">2</text>
-      </g>
-    `);
+        return svgPreviewById('calcudoku');
     }
     return puzzleShell.register({
         id: 'calcudoku',

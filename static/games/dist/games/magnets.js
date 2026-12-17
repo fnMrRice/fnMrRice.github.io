@@ -511,19 +511,7 @@ function magnetsGame() {
         return game.puzzle.cellSlot[r * game.puzzle.width + c];
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="8" y="16" width="50" height="26" rx="5" fill="#ef4444"/><rect x="33" y="16" width="25" height="26" rx="3" fill="#3b82f6"/>
-      <rect x="64" y="16" width="48" height="26" rx="5" fill="var(--key)" stroke="var(--line)" stroke-width="1.5"/>
-      <rect x="8" y="48" width="26" height="56" rx="5" fill="#3b82f6"/><rect x="8" y="76" width="26" height="28" rx="3" fill="#ef4444"/>
-      <rect x="40" y="48" width="72" height="26" rx="5" fill="#ef4444"/><rect x="76" y="48" width="36" height="26" rx="3" fill="#3b82f6"/>
-      <rect x="40" y="80" width="72" height="24" rx="5" fill="#3b82f6"/><rect x="76" y="80" width="36" height="24" rx="3" fill="#ef4444"/>
-      <g font-size="14" font-weight="800" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif">
-        <text x="20" y="34">+</text><text x="45" y="34">−</text>
-        <text x="21" y="66">−</text><text x="21" y="95">+</text>
-        <text x="58" y="66">+</text><text x="94" y="66">−</text>
-        <text x="58" y="97">−</text><text x="94" y="97">+</text>
-      </g>
-    `);
+        return svgPreviewById('magnets');
     }
     return puzzleShell.register({
         id: 'magnets',

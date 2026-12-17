@@ -379,17 +379,7 @@ function starsGame() {
         ctx.restore();
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="60" height="40" fill="rgba(59,130,246,0.28)"/>
-      <rect x="60" y="0" width="60" height="60" fill="rgba(16,185,129,0.26)"/>
-      <rect x="0" y="40" width="60" height="80" fill="rgba(245,158,11,0.24)"/>
-      <rect x="60" y="60" width="60" height="60" fill="rgba(168,85,247,0.26)"/>
-      <path d="M60 0v120M0 40h60M60 60h60" stroke="var(--ink)" stroke-width="2.6"/>
-      <polygon points="24,10 27,17 34,17 28,22 30,29 24,25 18,29 20,22 14,17 21,17" fill="#f5b82e" stroke="#b45309" stroke-width="1.2"/>
-      <polygon points="90,20 93,27 100,27 94,32 96,39 90,35 84,39 86,32 80,27 87,27" fill="#f5b82e" stroke="#b45309" stroke-width="1.2"/>
-      <polygon points="36,75 39,82 46,82 40,87 42,94 36,90 30,94 32,87 26,82 33,82" fill="#f5b82e" stroke="#b45309" stroke-width="1.2"/>
-      <polygon points="90,82 93,89 100,89 94,94 96,101 90,97 84,101 86,94 80,89 87,89" fill="#f5b82e" stroke="#b45309" stroke-width="1.2"/>
-    `);
+        return svgPreviewById('stars');
     }
     return puzzleShell.register({
         id: 'stars',

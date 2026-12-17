@@ -389,17 +389,7 @@ function rectanglesGame() {
         return { r, c };
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <rect x="0" y="0" width="60" height="40" fill="rgba(59,130,246,0.22)"/>
-      <rect x="60" y="0" width="60" height="80" fill="rgba(16,185,129,0.22)"/>
-      <rect x="0" y="40" width="60" height="80" fill="rgba(245,158,11,0.24)"/>
-      <rect x="60" y="80" width="60" height="40" fill="rgba(168,85,247,0.22)"/>
-      <path d="M30 0v120M60 0v120M90 0v120M0 40h120M0 80h120" stroke="var(--line)" stroke-width="1"/>
-      <path d="M60 0v120M0 40h60M60 80h60" stroke="var(--ink)" stroke-width="2.6"/>
-      <g font-size="16" font-weight="700" text-anchor="middle" fill="var(--ink)" font-family="system-ui,sans-serif">
-        <text x="15" y="26">2</text><text x="105" y="66">4</text><text x="45" y="106">4</text><text x="75" y="106">2</text>
-      </g>
-    `);
+        return svgPreviewById('rectangles');
     }
     return puzzleShell.register({
         id: 'rectangles',

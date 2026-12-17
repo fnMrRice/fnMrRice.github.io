@@ -704,22 +704,7 @@ function tentsGame() {
         ctx.restore();
     }
     function preview() {
-        return puzzleShell.svgPreview(`
-      <text x="43" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">1</text>
-      <text x="69" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">0</text>
-      <text x="95" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">1</text>
-      <text x="19" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">1</text>
-      <text x="19" y="71" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">0</text>
-      <text x="19" y="97" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">1</text>
-      <rect x="30" y="28" width="78" height="78" rx="6" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/>
-      <rect x="30" y="54" width="26" height="26" fill="rgba(46,139,87,0.16)"/>
-      <rect x="56" y="28" width="26" height="26" fill="rgba(46,139,87,0.16)"/>
-      <path d="M56 28v78M82 28v78M30 54h78M30 80h78" stroke="var(--line)" stroke-width="1.2"/>
-      <polygon points="43,33 52,49 34,49" fill="#e06d3b"/>
-      <polygon points="69,59 78,74 60,74" fill="#2e8b57"/>
-      <polygon points="95,85 104,101 86,101" fill="#e06d3b"/>
-      <polygon points="69,85 78,100 60,100" fill="#2e8b57"/>
-    `);
+        return svgPreviewById('tents');
     }
     return puzzleShell.register({
         id: 'tents',
