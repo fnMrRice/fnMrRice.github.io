@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>逻辑游戏</title>
-  <link rel="stylesheet" href="static/styles/style.css?v=8401494-20261217023834">
-  <script src="dist/core.js?v=8401494-20261217023834" defer></script>
-  <meta name="app-version" content="8401494-20261217023834">
+  <link rel="stylesheet" href="static/styles/style.css?v=60d4787-20261217025705">
+  <script src="dist/core.js?v=60d4787-20261217025705" defer></script>
+  <meta name="app-version" content="60d4787-20261217025705">
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -16,6 +16,7 @@
     <symbol id="vibrateIcon" viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M5 8v8M2 10v4M19 8v8M22 10v4"/></symbol>
     <symbol id="palette" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20c4 0-1-6 3-6h2a5 5 0 0 0 5-5c0-5-5-9-10-9Z"/><g fill="currentColor" stroke="none"><circle cx="6.8" cy="13" r="1.4"/><circle cx="8.5" cy="8" r="1.4"/><circle cx="13.5" cy="6.7" r="1.4"/><circle cx="17.4" cy="10" r="1.4"/></g></symbol>
     <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1-1.5 2.4M12 17h.01"/></symbol>
+    <symbol id="infoIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M11 11h1v5h1M11 16h1"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor" stroke="none"/></symbol>
     <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="bars" viewBox="0 0 24 24"><path stroke-width="3.6" d="M5 19v-4m7 4V9m7 10V4"/></symbol>
     <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></symbol>
@@ -101,7 +102,7 @@
       </div>
     </section>
   </main>
-  <main id="mines" class="canvas-game" hidden>
+  <main id="mines" class="canvas-game sweeper" hidden>
     <div class="panel paper">
       <div id="mineWindow">
         <div id="mineBoard" role="group" tabindex="0"></div>
@@ -129,13 +130,14 @@
         </div>
       </div>
       <div class="game-tools">
+        <button class="board-info" id="mineInfo" aria-haspopup="dialog"><svg><use href="#infoIcon"/></svg></button>
         <button class="primary" id="mineNew"><svg><use href="#plus"/></svg><span></span></button>
         <button id="mineRestart"><svg><use href="#restart"/></svg></button>
         <button class="game-options" id="mineOptions"><svg><use href="#gear"/></svg></button>
       </div>
     </div>
   </main>
-  <main id="hexcells" class="canvas-game" hidden>
+  <main id="hexcells" class="canvas-game sweeper" hidden>
     <div class="panel paper">
       <div id="hexWindow"><div id="hexBoard"><canvas id="hexCanvas" role="img"></canvas></div></div>
       <div id="hexTooltip" role="tooltip" hidden></div>
@@ -164,6 +166,7 @@
         </div>
       </div>
       <div class="game-tools">
+        <button class="board-info" id="hexInfo" aria-haspopup="dialog"><svg><use href="#infoIcon"/></svg></button>
         <button class="primary" id="hexNew"><svg><use href="#plus"/></svg><span></span></button>
         <button id="hexHint"><svg><use href="#bulb"/></svg></button>
         <button id="hexRestart"><svg><use href="#restart"/></svg></button>

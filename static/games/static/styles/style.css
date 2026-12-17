@@ -506,6 +506,45 @@ body:has(.canvas-game:not([hidden])) nav { grid-area:nav; margin-right:var(--edg
   .game-tools .primary span { display:none }
   .game-tools .primary { width:var(--tool-size); padding:0 }
 }
+.board-info { display:none }
+.board-details {
+  margin:0; display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px 16px;
+  background:var(--key); border-radius:14px; padding:16px; font-size:15px;
+}
+.board-details dt { color:var(--muted) }
+.board-details dd { margin:0; text-align:right; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.board-details dd:last-child { color:var(--accent); user-select:all }
+#content .detail-restart { background:var(--key); font-weight:600 }
+@media(orientation:portrait) {
+  body:has(.sweeper:not([hidden])) {
+    grid-template-areas:"back play tools nav" "board board board board";
+    grid-template-columns:auto minmax(0,1fr) auto auto;
+    grid-template-rows:auto minmax(0,1fr);
+    --tool-gap:6px;
+    --edge:10px;
+  }
+  .sweeper :is(.game-setup,.game-modes,.hex-mistakes) { display:none }
+  .sweeper .board-info { display:flex }
+  .sweeper .game-play { padding:0; justify-content:center; flex-wrap:nowrap; font-size:16px; container-type:inline-size }
+  .sweeper .game-play .timer { padding:6px 0; gap:4px; font-size:16px }
+  .sweeper .game-play .row { gap:10px }
+  .sweeper .game-tools .primary { width:var(--tool-size); padding:0 }
+  .sweeper .game-tools .primary span { display:none }
+  .sweeper .game-tools svg { width:20px; height:20px }
+  .sweeper .paper { -webkit-touch-callout:none }
+  @container (max-width:155px) {
+    .sweeper .game-play .row,.sweeper .game-play .timer { font-size:14px }
+    .sweeper .game-play .row { gap:7px }
+    .sweeper .mine-count { gap:3px }
+  }
+  @container (max-width:112px) {
+    .sweeper .game-play .clock-icon { display:none }
+  }
+}
+@media(orientation:portrait) and (max-width:374px) {
+  body:has(.sweeper:not([hidden])) { --tool-gap:4px; --edge:6px }
+  #mineRestart,#hexRestart { display:none }
+}
 a { text-decoration:none; color:inherit; touch-action:manipulation }
 .category,.play { display:flex;align-items:center;justify-content:center }
 #ratings span { display:grid;justify-items:center;gap:3px;color:var(--muted);font:500 13px "Segoe UI",sans-serif;flex:1 }

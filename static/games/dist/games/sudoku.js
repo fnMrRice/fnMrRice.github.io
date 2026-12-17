@@ -2088,7 +2088,7 @@ function sudokuGames() {
         const frame = suggestion && hintFrame(suggestion, stage, t, locationText);
         const pattern = frame?.pattern;
         drawRegions(board, game.entry[4]);
-        label('board', variant === 'jigsaw' ? t.jigsaw : t.board);
+        board.setAttribute('aria-label', variant === 'jigsaw' ? t.jigsaw : t.board);
         label('difficulty', t.difficulty + ' · ' + t[levels[level()]]);
         label('pause', t.pause);
         label('records', t.standings);
