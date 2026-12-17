@@ -1359,73 +1359,172 @@ const cubeText = {
 var Rubik;
 (function (Rubik) {
     Rubik.colors = ['#f8fafc', '#ef3344', '#08bc76', '#ffdb19', '#ff8217', '#1874ee'];
-    function stickerShape() {
+    function stickerShape(curveSegments) {
         const path = new THREE.Shape();
         const r = .453, k = .335;
         path.moveTo(-k, -r).lineTo(k, -r).quadraticCurveTo(r, -r, r, -k)
             .lineTo(r, k).quadraticCurveTo(r, r, k, r)
             .lineTo(-k, r).quadraticCurveTo(-r, r, -r, k)
             .lineTo(-r, -k).quadraticCurveTo(-r, -r, -k, -r);
-        return new THREE.ShapeGeometry(path, 6);
+        return new THREE.ShapeGeometry(path, curveSegments);
     }
     function createView(canvas, turn) {
         const { facelets, moveAxis, quarterTurns, layerTurn, rotate } = Rubik;
         const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
         const scene = new THREE.Scene(), pivot = new THREE.Group();
-        const camera = new THREE.PerspectiveCamera(32, 1, .1, 250);
-        const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+        const camera = new THREE.PerspectiveCamera(32, 1, 1, 250);
+        const sun = new THREE.DirectionalLight(0xffffff, 2.0);
         sun.position.set(4, 8, 5);
-        const fill = new THREE.DirectionalLight(0xdbeaff, 1.1);
+        const fill = new THREE.DirectionalLight(0xdbeaff, 1.0);
         fill.position.set(-4, 1, -5);
-        scene.add(pivot, sun, fill, new THREE.AmbientLight(0xffffff, 1.85));
-        const body = new THREE.RoundedBoxGeometry(.987, .987, .987, 3, .078);
-        const plastic = new THREE.MeshStandardMaterial({ color: '#151a23', roughness: .39 });
-        const pieces = [], stickers = [], arrows = [];
-        const shape = stickerShape();
-        const materials = Rubik.colors.map(color => new THREE.MeshStandardMaterial({ color, roughness: .54 }));
-        const lightInk = new THREE.MeshStandardMaterial({ color: '#ffffff' });
-        const darkInk = new THREE.MeshStandardMaterial({ color: '#112031' });
-        const path = new THREE.Shape();
-        path.moveTo(0, .29).lineTo(.25, .025).lineTo(.085, .025).lineTo(.085, -.24)
+        scene.add(pivot, sun, fill, new THREE.AmbientLight(0xffffff, 1.75));
+        // Adaptive LOD geometries keep low-order cubes rounded and high-order cubes lightweight.
+        const bodyGeos = [
+            new THREE.RoundedBoxGeometry(.984, .984, .984, 2, .078),
+            new THREE.RoundedBoxGeometry(.984, .984, .984, 1, .072),
+            new THREE.BoxGeometry(.984, .984, .984),
+        ];
+        const stickerGeos = [
+            stickerShape(4),
+            stickerShape(2),
+            new THREE.PlaneGeometry(.9, .9),
+        ];
+        const arrowPath = new THREE.Shape();
+        arrowPath.moveTo(0, .29).lineTo(.25, .025).lineTo(.085, .025).lineTo(.085, -.24)
             .lineTo(-.085, -.24).lineTo(-.085, .025).lineTo(-.25, .025).lineTo(0, .29);
-        const arrowShape = new THREE.ShapeGeometry(path);
-        let n = 3;
+        const arrowGeo = new THREE.ShapeGeometry(arrowPath);
+        // Push plastic slightly back and pull arrows slightly forward to prevent Z-fighting at any order.
+        const plastic = new THREE.MeshLambertMaterial({
+            color: '#151a23',
+            polygonOffset: true,
+            polygonOffsetFactor: 1,
+            polygonOffsetUnits: 1,
+        });
+        const stickerMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const arrowMat = new THREE.MeshLambertMaterial({
+            color: 0xffffff,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1,
+        });
+        const palette = Rubik.colors.map(c => new THREE.Color(c));
+        const lightInk = new THREE.Color('#ffffff');
+        const darkInk = new THREE.Color('#112031');
+        const arrowRotZ = [0, 1, 2, 3].map(a => new THREE.Matrix4().makeRotationZ(-a * Math.PI / 2));
+        const unitScale = new THREE.Vector3(1, 1, 1);
+        const tmpPos = new THREE.Vector3();
+        const tmpEuler = new THREE.Euler();
+        const tmpQuat = new THREE.Quaternion();
+        let n = 0;
+        let faces = [];
+        let pieceCoords = [];
+        let pieceMatrices = [];
+        let stickerMatrices = [];
+        let arrowBaseMatrices = [];
+        let stickerColors = [];
+        let arrowMatrices = [];
+        let arrowColors = [];
+        let marked = false;
+        let animating = false;
+        let staticBodies;
+        let movingBodies;
+        let staticStickers;
+        let movingStickers;
+        let staticArrows;
+        let movingArrows;
+        function disposeMesh(mesh, parent) {
+            if (!mesh)
+                return;
+            parent.remove(mesh);
+            mesh.dispose();
+        }
+        function makeInstanced(geo, mat, capacity, initColor) {
+            const mesh = new THREE.InstancedMesh(geo, mat, capacity);
+            mesh.frustumCulled = false;
+            if (initColor && capacity > 0) {
+                for (let i = 0; i < capacity; i++)
+                    mesh.setColorAt(i, initColor);
+                if (mesh.instanceColor)
+                    mesh.instanceColor.needsUpdate = true;
+            }
+            return mesh;
+        }
         function rebuild(order) {
             n = order;
-            if (pieces.length)
-                scene.remove(...pieces, ...stickers);
-            pieces.length = stickers.length = arrows.length = 0;
+            animating = false;
+            pivot.rotation.set(0, 0, 0);
+            disposeMesh(staticBodies, scene);
+            disposeMesh(movingBodies, pivot);
+            disposeMesh(staticStickers, scene);
+            disposeMesh(movingStickers, pivot);
+            disposeMesh(staticArrows, scene);
+            disposeMesh(movingArrows, pivot);
+            const lod = n <= 5 ? 0 : n <= 9 ? 1 : 2;
+            const bodyGeo = bodyGeos[lod];
+            const stickerGeo = stickerGeos[lod];
+            pieceCoords = [];
+            pieceMatrices = [];
             const r = (n - 1) / 2;
             for (let x = -r; x <= r; x++)
                 for (let y = -r; y <= r; y++)
                     for (let z = -r; z <= r; z++) {
                         if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < r)
                             continue;
-                        const piece = new THREE.Mesh(body, plastic);
-                        piece.position.set(x, y, z);
-                        pieces.push(piece);
-                        scene.add(piece);
+                        pieceCoords.push([x, y, z]);
+                        pieceMatrices.push(new THREE.Matrix4().makeTranslation(x, y, z));
                     }
-            facelets(n).forEach(({ pos, normal }, index) => {
-                const sticker = new THREE.Mesh(shape, materials[Math.floor(index / (n * n))]);
-                const [x, y, z] = normal;
-                sticker.position.set(pos[0] + x * .495, pos[1] + y * .495, pos[2] + z * .495);
+            faces = facelets(n);
+            stickerMatrices = [];
+            arrowBaseMatrices = [];
+            stickerColors = new Array(faces.length);
+            arrowMatrices = new Array(faces.length);
+            arrowColors = new Array(faces.length);
+            faces.forEach(({ pos, normal }, index) => {
+                const [nx, ny, nz] = normal;
                 // Match the URFDLB face frames, including the two poles.
-                sticker.rotation.set(-y * Math.PI / 2, z < 0 ? Math.PI : x * Math.PI / 2, 0);
-                sticker.userData.index = index;
-                const arrow = new THREE.Mesh(arrowShape, darkInk);
-                arrow.position.z = .003;
-                sticker.add(arrow);
-                arrows.push(arrow);
-                stickers.push(sticker);
-                scene.add(sticker);
+                tmpEuler.set(-ny * Math.PI / 2, nz < 0 ? Math.PI : nx * Math.PI / 2, 0);
+                tmpQuat.setFromEuler(tmpEuler);
+                tmpPos.set(pos[0] + nx * .4975, pos[1] + ny * .4975, pos[2] + nz * .4975);
+                stickerMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, unitScale));
+                tmpPos.set(pos[0] + nx * .4995, pos[1] + ny * .4995, pos[2] + nz * .4995);
+                arrowBaseMatrices.push(new THREE.Matrix4().compose(tmpPos, tmpQuat, unitScale));
+                arrowMatrices[index] = new THREE.Matrix4();
+                stickerColors[index] = palette[Math.floor(index / (n * n))];
+                arrowColors[index] = darkInk;
             });
+            const bodyCount = pieceMatrices.length;
+            const stickerCount = faces.length;
+            staticBodies = makeInstanced(bodyGeo, plastic, bodyCount);
+            movingBodies = makeInstanced(bodyGeo, plastic, bodyCount);
+            movingBodies.count = 0;
+            for (let i = 0; i < bodyCount; i++)
+                staticBodies.setMatrixAt(i, pieceMatrices[i]);
+            staticBodies.instanceMatrix.needsUpdate = true;
+            staticStickers = makeInstanced(stickerGeo, stickerMat, stickerCount, palette[0]);
+            movingStickers = makeInstanced(stickerGeo, stickerMat, stickerCount, palette[0]);
+            movingStickers.count = 0;
+            for (let i = 0; i < stickerCount; i++)
+                staticStickers.setMatrixAt(i, stickerMatrices[i]);
+            staticStickers.instanceMatrix.needsUpdate = true;
+            staticStickers.computeBoundingSphere();
+            staticArrows = makeInstanced(arrowGeo, arrowMat, stickerCount, darkInk);
+            movingArrows = makeInstanced(arrowGeo, arrowMat, stickerCount, darkInk);
+            staticArrows.visible = false;
+            movingArrows.visible = false;
+            movingArrows.count = 0;
+            scene.add(staticBodies, staticStickers, staticArrows);
+            pivot.add(movingBodies, movingStickers, movingArrows);
             zoom = 1;
         }
         let yaw = .62, pitch = .49, zoom = 1;
         function draw() { renderer.render(scene, camera); }
         function orbit() {
-            const r = 10.9 * n / 3 / (Math.min(1, camera.aspect) * zoom);
+            const order = n || 3;
+            const r = 10.9 * order / 3 / (Math.min(1, camera.aspect) * zoom);
+            const radius = order * .9;
+            camera.near = Math.max(.2, r - radius * 1.15);
+            camera.far = r + radius * 1.25 + 10;
+            camera.updateProjectionMatrix();
             camera.position.set(r * Math.sin(yaw) * Math.cos(pitch), r * Math.sin(pitch), r * Math.cos(yaw) * Math.cos(pitch));
             camera.lookAt(0, 0, 0);
             draw();
@@ -1438,64 +1537,141 @@ var Rubik;
             renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
             renderer.setSize(w, h, false);
             camera.aspect = w / h;
-            camera.updateProjectionMatrix();
             orbit();
         }
         new ResizeObserver(resize).observe(canvas);
         resize();
         canvas.addEventListener('webglcontextrestored', resize);
-        // Only the temporary parent moves. Recolor fixed slots after each turn
+        // Only the temporary pivot moves. Recolor fixed slots after each turn
         // so the rendered cube never accumulates floating-point rotations.
         function show(state) {
             pivot.rotation.set(0, 0, 0);
-            if (pivot.children.length)
-                scene.add(...pivot.children);
-            const changed = stickers.length !== state.length;
+            const changed = faces.length !== state.length;
             if (changed)
                 rebuild(Rubik.orderOf(state));
-            const marked = Rubik.directed(state);
-            stickers.forEach((mesh, i) => {
-                const v = state[i], color = v % 6;
-                mesh.material = materials[color];
-                const arrow = arrows[i];
-                arrow.visible = marked;
-                if (marked) {
-                    arrow.material = color === 5 || color === 1 ? lightInk : darkInk;
-                    arrow.rotation.z = -Rubik.angle(v) * Math.PI / 2;
+            else if (animating && staticBodies && movingBodies && staticStickers && movingStickers && movingArrows) {
+                animating = false;
+                movingBodies.count = 0;
+                movingStickers.count = 0;
+                movingArrows.count = 0;
+                movingArrows.visible = false;
+                staticBodies.count = pieceMatrices.length;
+                for (let i = 0; i < pieceMatrices.length; i++)
+                    staticBodies.setMatrixAt(i, pieceMatrices[i]);
+                staticBodies.instanceMatrix.needsUpdate = true;
+                staticStickers.count = stickerMatrices.length;
+                for (let i = 0; i < stickerMatrices.length; i++)
+                    staticStickers.setMatrixAt(i, stickerMatrices[i]);
+                staticStickers.instanceMatrix.needsUpdate = true;
+            }
+            marked = Rubik.directed(state);
+            if (staticStickers && staticArrows) {
+                for (let i = 0; i < state.length; i++) {
+                    const v = state[i], color = v % 6;
+                    const col = palette[color];
+                    stickerColors[i] = col;
+                    staticStickers.setColorAt(i, col);
+                    if (marked) {
+                        const ink = color === 5 || color === 1 ? lightInk : darkInk;
+                        arrowColors[i] = ink;
+                        const mat = arrowMatrices[i];
+                        mat.copy(arrowBaseMatrices[i]).multiply(arrowRotZ[Rubik.angle(v) & 3]);
+                        staticArrows.setMatrixAt(i, mat);
+                        staticArrows.setColorAt(i, ink);
+                    }
                 }
-            });
+                if (staticStickers.instanceColor)
+                    staticStickers.instanceColor.needsUpdate = true;
+                staticArrows.visible = marked;
+                if (marked) {
+                    staticArrows.count = faces.length;
+                    staticArrows.instanceMatrix.needsUpdate = true;
+                    if (staticArrows.instanceColor)
+                        staticArrows.instanceColor.needsUpdate = true;
+                }
+            }
             if (changed)
                 orbit();
             else
                 draw();
         }
         function animate(move, progress) {
+            if (!staticBodies || !movingBodies || !staticStickers || !movingStickers || !staticArrows || !movingArrows)
+                return;
             const { axis, layers } = moveAxis(move, n);
             const key = ['x', 'y', 'z'][axis];
-            if (!pivot.children.length) {
-                for (const piece of pieces)
-                    if (layers.includes(piece.position[key]))
-                        pivot.add(piece);
-                stickers.forEach((mesh, i) => {
-                    if (layers.includes(facelets(n)[i].pos[axis]))
-                        pivot.add(mesh);
-                });
+            if (!animating) {
+                animating = true;
+                const movingLayer = new Set(layers);
+                let sb = 0, mb = 0;
+                for (let i = 0; i < pieceCoords.length; i++) {
+                    if (movingLayer.has(pieceCoords[i][axis]))
+                        movingBodies.setMatrixAt(mb++, pieceMatrices[i]);
+                    else
+                        staticBodies.setMatrixAt(sb++, pieceMatrices[i]);
+                }
+                staticBodies.count = sb;
+                movingBodies.count = mb;
+                staticBodies.instanceMatrix.needsUpdate = true;
+                movingBodies.instanceMatrix.needsUpdate = true;
+                let ss = 0, ms = 0;
+                for (let i = 0; i < faces.length; i++) {
+                    if (movingLayer.has(faces[i].pos[axis])) {
+                        movingStickers.setMatrixAt(ms, stickerMatrices[i]);
+                        movingStickers.setColorAt(ms, stickerColors[i]);
+                        if (marked) {
+                            movingArrows.setMatrixAt(ms, arrowMatrices[i]);
+                            movingArrows.setColorAt(ms, arrowColors[i]);
+                        }
+                        ms++;
+                    }
+                    else {
+                        staticStickers.setMatrixAt(ss, stickerMatrices[i]);
+                        staticStickers.setColorAt(ss, stickerColors[i]);
+                        if (marked) {
+                            staticArrows.setMatrixAt(ss, arrowMatrices[i]);
+                            staticArrows.setColorAt(ss, arrowColors[i]);
+                        }
+                        ss++;
+                    }
+                }
+                staticStickers.count = ss;
+                movingStickers.count = ms;
+                staticStickers.instanceMatrix.needsUpdate = true;
+                movingStickers.instanceMatrix.needsUpdate = true;
+                if (staticStickers.instanceColor)
+                    staticStickers.instanceColor.needsUpdate = true;
+                if (movingStickers.instanceColor)
+                    movingStickers.instanceColor.needsUpdate = true;
+                staticArrows.visible = marked && ss > 0;
+                movingArrows.visible = marked && ms > 0;
+                if (marked) {
+                    staticArrows.count = ss;
+                    movingArrows.count = ms;
+                    staticArrows.instanceMatrix.needsUpdate = true;
+                    movingArrows.instanceMatrix.needsUpdate = true;
+                    if (staticArrows.instanceColor)
+                        staticArrows.instanceColor.needsUpdate = true;
+                    if (movingArrows.instanceColor)
+                        movingArrows.instanceColor.needsUpdate = true;
+                }
             }
             pivot.rotation[key] = quarterTurns(move) * Math.PI / 2 * progress * progress * (3 - 2 * progress);
             draw();
         }
         const ray = new THREE.Raycaster();
         function pick(e) {
-            if (pivot.children.length)
+            if (animating || !staticStickers)
                 return undefined;
             const rect = canvas.getBoundingClientRect();
             ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - rect.left) / rect.width - 1, 1 - 2 * (e.clientY - rect.top) / rect.height), camera);
-            return ray.intersectObjects(stickers, false)[0];
+            const hit = ray.intersectObjects([staticStickers], false)[0];
+            return hit && hit.instanceId !== undefined ? hit : undefined;
         }
         // Compare the swipe with the two possible positive rotation tangents
         // projected at the actual hit point, including perspective foreshortening.
         function swipe(hit, dx, dy) {
-            const face = facelets(n)[hit.object.userData.index];
+            const face = faces[hit.instanceId];
             const from = hit.point.clone().project(camera);
             let best = 0, move;
             for (const axis of [0, 1, 2]) {
@@ -1529,7 +1705,7 @@ var Rubik;
             if (drag.hit) {
                 if (Math.hypot(dx, dy) < 12)
                     return;
-                if (!pivot.children.length)
+                if (!animating)
                     swipe(drag.hit, dx, dy);
                 drag = undefined;
             }
@@ -5612,7 +5788,13 @@ var Twisty;
         const fill = new THREE.DirectionalLight(0xdbeaff, 1.15);
         fill.position.set(-4, -2, -5);
         scene.add(pivotA, pivotB, sun, fill, new THREE.AmbientLight(0xffffff, 1.85));
-        const plastic = new THREE.MeshStandardMaterial({ color: '#151a23', roughness: 0.39 });
+        const plastic = new THREE.MeshStandardMaterial({
+            color: '#151a23',
+            roughness: 0.39,
+            polygonOffset: true,
+            polygonOffsetFactor: 1,
+            polygonOffsetUnits: 1,
+        });
         let materials = [];
         let geometries = [];
         let pieceGroups = [];
@@ -5633,6 +5815,9 @@ var Twisty;
         }
         function orbit() {
             const r = (fallback && adapter.id === 'mastermorphix' ? 11.4 : adapter.cameraDist) / (Math.min(1, camera.aspect) * zoom);
+            camera.near = Math.max(0.2, r - 4.5);
+            camera.far = r + 12;
+            camera.updateProjectionMatrix();
             camera.position.set(r * Math.sin(yaw) * Math.cos(pitch), r * Math.sin(pitch), r * Math.cos(yaw) * Math.cos(pitch));
             camera.lookAt(0, 0, 0);
             draw();
@@ -6877,11 +7062,11 @@ var Rubik;
         <canvas id="twistyCanvas" role="img" hidden></canvas>
         <canvas id="cubeCanvas" role="img"></canvas>
         <div id="cubeFallback" hidden><div class="cube-net"></div><p></p></div>
-        <button id="cubeView"><svg><use href="#cubeView"/></svg></button>
+        <button id="cubeView"><svg><use href="#cubeViewIcon"/></svg></button>
         <div class="cube-modes">
           <select id="cubeOrder"></select>
-          <button id="cubeLock"><svg><use href="#cubeLock"/></svg><span></span></button>
-          <button id="cubeArrows"><svg><use href="#cubeArrows"/></svg><span></span></button>
+          <button id="cubeLock"><svg><use href="#cubeLockIcon"/></svg><span></span></button>
+          <button id="cubeArrows"><svg><use href="#cubeArrowsIcon"/></svg><span></span></button>
         </div>
         <div id="cubeHistory" dir="ltr"></div>
       </section>
@@ -6911,7 +7096,7 @@ var Rubik;
           <div class="cube-row" id="cubeSolveBar">
             <select id="cubeMethod"></select>
             <button id="cubeSolve"><svg><use href="#bulb"/></svg><span></span></button>
-            <button id="cubeBook"><svg><use href="#cubeBook"/></svg><span></span></button>
+            <button id="cubeBook"><svg><use href="#cubeBookIcon"/></svg><span></span></button>
           </div>
           <div id="cubeSolution" hidden>
             <div class="row"><b></b><button id="cubeClose"><svg><use href="#cross"/></svg></button></div>
