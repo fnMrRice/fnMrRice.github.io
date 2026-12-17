@@ -430,7 +430,7 @@ body:has(.canvas-game:not([hidden])) nav { grid-area:nav; margin-right:var(--edg
   border-radius:0; background:none; box-shadow:none;
 }
 .game-setup {
-  grid-area:setup; justify-self:start; min-width:0; max-width:24vw;
+  grid-area:setup; min-width:0; max-width:24vw;
   height:34px; padding:0 11px; border-radius:10px; white-space:nowrap;
   font-size:14px; font-weight:600; color:var(--accent); background:var(--wash);
 }
@@ -438,7 +438,7 @@ body:has(.canvas-game:not([hidden])) nav { grid-area:nav; margin-right:var(--edg
 .game-play .stat-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 .game-play,.game-tools { display:flex; align-items:center; gap:var(--tool-gap); white-space:nowrap }
 .game-play {
-  grid-area:play; justify-content:center; flex-wrap:wrap; padding:8px 0; font-size:18px;
+  grid-area:play; justify-content:center; padding:8px 0; font-size:18px;
 }
 .game-play .row { gap:14px }
 .game-play .timer { gap:8px; padding:5px 10px; border-radius:10px }
@@ -488,23 +488,10 @@ body:has(.canvas-game:not([hidden])) nav { grid-area:nav; margin-right:var(--edg
   .game-play .timer { gap:5px; font-size:16px; padding:6px 3px }
   .game-modes button { padding:0 9px }
 }
-@media(max-width:680px) {
-  body:has(.canvas-game:not([hidden])) {
-    grid-template-areas:"back setup tools nav" "play play play play" "board board board board";
-    grid-template-columns:auto minmax(0,1fr) auto auto;
-    grid-template-rows:auto auto minmax(0,1fr);
-  }
-  .game-setup { max-width:100% }
-  .game-play { min-width:0; padding:0 var(--edge) 8px; justify-content:space-between }
-}
 @media(max-width:390px) {
   body:has(.canvas-game:not([hidden])) { --tool-gap:5px; --edge:10px }
   .game-modes button { padding:0 6px; gap:3px; font-size:13px }
   .game-play .row { gap:5px }
-}
-@media(max-width:359px) {
-  .game-tools .primary span { display:none }
-  .game-tools .primary { width:var(--tool-size); padding:0 }
 }
 .board-info { display:none }
 .board-details {
@@ -515,21 +502,22 @@ body:has(.canvas-game:not([hidden])) nav { grid-area:nav; margin-right:var(--edg
 .board-details dd { margin:0; text-align:right; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .board-details dd:last-child { color:var(--accent); user-select:all }
 #content .detail-restart { background:var(--key); font-weight:600 }
-@media(orientation:portrait) {
+@media(max-width:980px),(orientation:portrait) {
+  .sweeper .game-tools .primary { width:var(--tool-size); padding:0 }
+  .sweeper .game-tools .primary span { display:none }
+}
+@media(max-width:800px),(orientation:portrait) {
   body:has(.sweeper:not([hidden])) {
     grid-template-areas:"back play tools nav" "board board board board";
     grid-template-columns:auto minmax(0,1fr) auto auto;
-    grid-template-rows:auto minmax(0,1fr);
     --tool-gap:6px;
     --edge:10px;
   }
   .sweeper :is(.game-setup,.game-modes,.hex-mistakes) { display:none }
   .sweeper .board-info { display:flex }
-  .sweeper .game-play { padding:0; justify-content:center; flex-wrap:nowrap; font-size:16px; container-type:inline-size }
+  .sweeper .game-play { padding:0; font-size:16px; container-type:inline-size }
   .sweeper .game-play .timer { padding:6px 0; gap:4px; font-size:16px }
   .sweeper .game-play .row { gap:10px }
-  .sweeper .game-tools .primary { width:var(--tool-size); padding:0 }
-  .sweeper .game-tools .primary span { display:none }
   .sweeper .game-tools svg { width:20px; height:20px }
   .sweeper .paper { -webkit-touch-callout:none }
   @container (max-width:155px) {
@@ -541,9 +529,15 @@ body:has(.canvas-game:not([hidden])) nav { grid-area:nav; margin-right:var(--edg
     .sweeper .game-play .clock-icon { display:none }
   }
 }
-@media(orientation:portrait) and (max-width:374px) {
+@media(max-width:374px) {
   body:has(.sweeper:not([hidden])) { --tool-gap:4px; --edge:6px }
   #mineRestart,#hexRestart { display:none }
+}
+@media(max-width:319px) {
+  body:has(.canvas-game:not([hidden])) { --tool-size:30px; --tool-gap:2px; --edge:4px }
+  body:has(.canvas-game:not([hidden])) :is(.back-btn,#settings) {
+    width:var(--tool-size); min-width:var(--tool-size); height:var(--tool-size);
+  }
 }
 a { text-decoration:none; color:inherit; touch-action:manipulation }
 .category,.play { display:flex;align-items:center;justify-content:center }
@@ -567,6 +561,22 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
   background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--muted);font-variant-numeric:tabular-nums
 }
 .lobby-tab[aria-selected=true] small { background:rgb(255 255 255 / .22);color:#fff }
+@media(orientation:portrait) {
+  body:has(#lobby:not([hidden])) header {
+    position:fixed; z-index:10; width:auto; margin:0; padding:0;
+    top:calc(env(safe-area-inset-top) + 10px); right:calc(env(safe-area-inset-right) + 10px);
+  }
+  body:has(#lobby:not([hidden])) nav button { display:none }
+  body:has(#lobby:not([hidden])) #settings { display:flex; box-shadow:var(--shadow-md) }
+  #lobby { padding-top:calc(env(safe-area-inset-top) + 12px) }
+  .lobby-tabs { display:block; text-align:center; margin:-3px }
+  .lobby-tab { vertical-align:top; margin:3px }
+  /* Only the first line of tabs needs to clear the floating settings button. */
+  .lobby-tabs::before {
+    content:""; float:right; height:38px;
+    width:max(0px,calc(50% - 50vw + 60px + env(safe-area-inset-right)));
+  }
+}
 .lobby-grid { width:100%;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:16px }
 .pz-preview-wrap {
   width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;

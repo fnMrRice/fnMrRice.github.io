@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>逻辑游戏</title>
-  <link rel="stylesheet" href="static/styles/style.css?v=60d4787-20261217025705">
-  <script src="dist/core.js?v=60d4787-20261217025705" defer></script>
-  <meta name="app-version" content="60d4787-20261217025705">
+  <link rel="stylesheet" href="static/styles/style.css?v=f51de52-20261217032142">
+  <script src="dist/core.js?v=f51de52-20261217032142" defer></script>
+  <meta name="app-version" content="f51de52-20261217032142">
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -188,9 +188,11 @@
     </div>
     <div class="game-bar">
       <button class="game-setup" id="nonoPicker"><svg><use href="#gridIcon"/></svg><span></span><svg class="down"><use href="#chevron"/></svg></button>
+      <button class="game-setup board-info" id="nonoInfo" aria-haspopup="dialog"><svg><use href="#infoIcon"/></svg></button>
       <div class="game-play">
         <div class="nono-count"><span class="nono-count-dot" aria-hidden="true"></span><b id="nonoCountText"></b><span class="stat-label" id="nonoCountLabel"></span></div>
         <div id="nonoPaletteWrap">
+          <button class="nono-swatch" id="nonoColor" aria-haspopup="dialog"></button>
           <div class="nono-palette" id="nonoPalette" role="group"></div>
         </div>
         <div class="game-modes">

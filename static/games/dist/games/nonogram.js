@@ -3970,8 +3970,17 @@ function nonogramGames() {
         paletteWrap.hidden = !isColor;
         if (!isColor)
             return;
+        const color = button('nonoColor');
+        const hex = game.puzzle.palette[activeColor - 1].hex;
+        color.style.background = hex;
+        color.style.color = contrastInk(hex);
+        color.textContent = String(activeColor);
+        label('nonoColor', text().palette + ' · ' + text().colorN.replace('{n}', String(activeColor)));
         paletteEl.setAttribute('aria-label', text().palette);
-        paletteEl.replaceChildren();
+        renderSwatches(paletteEl);
+    }
+    function renderSwatches(target) {
+        target.replaceChildren();
         game.puzzle.palette.forEach((c, idx) => {
             const colorNum = idx + 1;
             const btn = document.createElement('button');
@@ -3983,11 +3992,13 @@ function nonogramGames() {
             btn.setAttribute('aria-pressed', String(tool === 'fill' && activeColor === colorNum));
             btn.setAttribute('aria-label', text().colorN.replace('{n}', String(colorNum)));
             btn.onclick = () => {
+                if (target !== paletteEl)
+                    closeModal();
                 activeColor = colorNum;
                 tool = 'fill';
                 render();
             };
-            paletteEl.append(btn);
+            target.append(btn);
         });
     }
     function buildMiniArt(puzzle) {
@@ -4218,6 +4229,24 @@ function nonogramGames() {
             selectPuzzle(nextPuzzleInMode(currentMode));
     }
     button('nonoPicker').onclick = openGallery;
+    button('nonoColor').onclick = () => {
+        modal(text().palette);
+        const colors = document.createElement('div');
+        colors.className = 'nono-palette';
+        renderSwatches(colors);
+        content.append(colors);
+    };
+    button('nonoInfo').onclick = () => {
+        const m = text();
+        modal(t.boardInfo);
+        paragraph(get('#nonoPicker span').textContent + ' · ' + m.progress + ' ' + get('#nonoCountText').textContent);
+        action(m.gallery, openGallery);
+        action(m.random, openRandomDialog).className = 'choice';
+        action(button('nonoNext').title, goNext).className = 'choice';
+        const reset = action(m.reset, doReset);
+        reset.className = 'choice';
+        reset.disabled = button('nonoReset').disabled;
+    };
     button('nonoRandomBtn').onclick = openRandomDialog;
     button('nonoNext').onclick = goNext;
     button('nonoFloatNext').onclick = goNext;
@@ -4252,6 +4281,9 @@ function nonogramGames() {
         label('nonoHint', m.hint);
         label('nonoReset', m.reset);
         label('nonoOptions', m.settings);
+        label('nonoInfo', t.boardInfo);
+        label('nonoFill', m.fill);
+        label('nonoCross', m.cross);
         label('nonoRandomBtn', m.random);
         label('nonoNext', nextLabel);
         get('#nonoFill span').textContent = m.fill;

@@ -108,7 +108,3 @@ body.cover #hexBoard { visibility:hidden }
   .hex-count { gap:6px }
   .hex-stat { gap:3px }
 }
-@media(max-width:414px) {
-  #hexNew span { display:none }
-  #hexNew { width:var(--tool-size); padding:0 }
-}
