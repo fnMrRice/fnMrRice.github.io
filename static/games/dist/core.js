@@ -1691,11 +1691,11 @@ function launch(entries) {
                 start.onclick = () => {
                     modal(titleText + ' · ' + t.newGame);
                     paragraph(t.abandonGame);
-                    action(t.cancel, closeModal).className = 'choice';
                     action(t.newGame, () => {
                         history.pushState(null, '', play.hash);
                         route(true);
                     });
+                    action(t.cancel, closeModal).className = 'cancel-reset';
                 };
                 controls.append(start);
             }

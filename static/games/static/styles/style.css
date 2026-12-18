@@ -111,16 +111,15 @@ body[data-mode=dark] .mark-6 { --mark:#633519; --swatch:#fb923c }
 #board .cell.bad { background:var(--pink); color:var(--red) }
 .cell:focus-visible { outline-offset:-3px }
 .pencil { position:absolute; inset:2%; grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
-  color:inherit;font:400 2.55cqw/1 Arial }
+  color:inherit;font:400 2.7cqw/1 Arial,sans-serif }
 .pencil span { width:100%;height:100%;display:grid;place-items:center;border-radius:50%;transition:background .1s,color .1s,opacity .1s }
-#board:has(.match-digit) .pencil span:not(.match-digit) { opacity:.55 }
+#board:has(.match-digit) .pencil span:not(.match-digit) { opacity:.85 }
 #board .cell.hint-main { background:var(--match);box-shadow:inset 0 0 0 2px var(--accent) }
 #board .cell.hint-other { background:color-mix(in srgb,#ffc357 36%,var(--surface));box-shadow:inset 0 0 0 2px #d69625 }
 #board .cell.hint-remove { box-shadow:inset 0 0 0 2px var(--red) }
 #board .hint-remove:not(.hint-main,.hint-other) { background:var(--pink) }
 .pencil .focus-digit,.pencil .strike { font-weight:800;color:color-mix(in srgb,white 90%,var(--deep));background:var(--deep) }
-.pencil .match-digit { font-weight:900;font-size:1.3em;color:var(--deep);text-shadow:0 0 .6px currentColor }
-body[data-mode=dark] .pencil .match-digit { color:color-mix(in srgb,var(--accent) 45%,#fff);text-shadow:0 0 .6px currentColor,0 0 8px color-mix(in srgb,var(--accent) 75%,transparent) }
+.pencil .match-digit { font-weight:700;font-size:1.1em;color:color-mix(in srgb,var(--surface) 90%,var(--accent));background:var(--accent) }
 .hint-other .pencil .focus-digit { background:#92550a }
 .pencil .strike { background:var(--pink);color:var(--red);text-decoration:line-through 2px }
 .row { justify-content:space-between; gap:8px }
