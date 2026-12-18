@@ -1678,7 +1678,7 @@ function launch(entries) {
             const play = document.createElement('a');
             play.href = '#' + entry.id;
             play.className = 'play';
-            play.textContent = isResumable ? t.resume : t.play;
+            play.textContent = isResumable ? t.resume : t.newGame;
             play.setAttribute('aria-label', titleText + ' · ' + play.textContent);
             play.insertAdjacentHTML('beforeend', '<svg><use href="#arrowRight"/></svg>');
             controls.append(play);
@@ -1686,13 +1686,13 @@ function launch(entries) {
                 const start = document.createElement('button');
                 start.type = 'button';
                 start.className = 'play';
-                start.textContent = t.play;
-                start.setAttribute('aria-label', titleText + ' · ' + t.play);
+                start.textContent = t.newGame;
+                start.setAttribute('aria-label', titleText + ' · ' + t.newGame);
                 start.onclick = () => {
                     modal(titleText + ' · ' + t.newGame);
                     paragraph(t.abandonGame);
                     action(t.cancel, closeModal).className = 'choice';
-                    action(t.start, () => {
+                    action(t.newGame, () => {
                         history.pushState(null, '', play.hash);
                         route(true);
                     });

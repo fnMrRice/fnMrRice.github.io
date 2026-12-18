@@ -603,7 +603,7 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
 .copy h2 { font:bold 17px/1.3 "Songti SC",SimSun,Georgia,serif;letter-spacing:.03em;margin:0 }
 :lang(en) .copy h2 {letter-spacing:-.02em}
 .lobby-actions {
-  display:grid;gap:6px;width:100%;pointer-events:none;
+  display:grid;grid-template-rows:repeat(2,1fr);gap:6px;width:100%;pointer-events:none;
   position:absolute;bottom:calc(100% + 6px);z-index:1;opacity:0;transform:translateY(4px);
   transition:opacity .15s,transform .15s
 }
