@@ -595,7 +595,7 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
 }
 .pz-preview { width:100%;height:100%;display:block }
 .feature {
-  cursor:pointer;
+  cursor:default;
   display:flex;flex-direction:column-reverse;align-items:center;justify-content:space-between;overflow:hidden;
   padding:18px 16px 14px;gap:14px;border-radius:16px;container-type:inline-size;background:var(--surface)
 }
@@ -610,6 +610,8 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
 .feature:is(.is-open,:has(:focus-visible)) .lobby-actions { opacity:1;transform:none;pointer-events:auto }
 @media (hover:hover) {
   .feature:hover .lobby-actions { opacity:1;transform:none;pointer-events:auto }
+  .feature .art { transition:filter .15s }
+  .feature:hover .art { filter:blur(4px) }
 }
 .play {
   width:100%;gap:8px;padding:0 12px;background:var(--deep);color:white;height:34px;

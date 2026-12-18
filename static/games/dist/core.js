@@ -1704,9 +1704,7 @@ function launch(entries) {
                     return;
                 const pointer = event.pointerType;
                 const mouse = pointer ? pointer === 'mouse' : matchMedia('(hover: hover)').matches;
-                if (mouse || card.classList.contains('is-open'))
-                    play.click();
-                else
+                if (!mouse)
                     card.classList.add('is-open');
             };
             copy.append(h2, controls);
