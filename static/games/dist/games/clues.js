@@ -1264,7 +1264,7 @@ const cluesGame = () => {
         msgPanel.appendChild(newBtn);
         side.appendChild(msgPanel);
         root.appendChild(side);
-        deductionControls(root, stats, t[puzzle.difficulty], puzzle.seed, formatTime(elapsed), won, () => { lastTick = performance.now(); }, () => { initForPuzzle(puzzle); persist(); renderView(); }, openSetupDialog);
+        deductionControls(root, stats, t[puzzle.difficulty], puzzle.seed, formatTime(elapsed), won, () => { lastTick = performance.now(); }, () => { initForPuzzle(puzzle); persist(); renderView(); }, openSetupDialog, () => newBtn.click());
         shakeIdx = -1;
     }
     return {

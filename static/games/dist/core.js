@@ -1402,11 +1402,21 @@ function roundControls(root, options) {
             toggle();
         options.restart();
     };
+    const newGame = button('roundNew');
+    newGame.hidden = !options.newGame;
+    if (options.newGame) {
+        label('roundNew', t.newGame);
+        get('#roundNew span').textContent = t.newGame;
+        newGame.onclick = options.newGame;
+    }
+    else {
+        newGame.onclick = null;
+    }
     updateRoundTimer(options.paused ?? root.inert);
 }
-function deductionControls(root, stats, level, seed, time, finished, sync, restart, setup) {
+function deductionControls(root, stats, level, seed, time, finished, sync, restart, setup, newGame) {
     roundControls(root, {
-        level, time, finished, sync, restart,
+        level, time, finished, sync, restart, newGame,
         details: () => roundDetails(level, seed, setup, () => {
             for (const item of stats.querySelectorAll('.cl-stat-item')) {
                 paragraph(item.lastElementChild.textContent + ' · ' + item.firstElementChild.textContent);

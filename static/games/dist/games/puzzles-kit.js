@@ -1795,6 +1795,7 @@ const puzzleShell = (() => {
         roundControls(root(), {
             level: diffLabel, time: formatTime(active.getElapsed()), finished: info.won, paused,
             toggle: () => button('pzPause').click(), restart: () => button('pzReset').click(),
+            newGame: () => button('pzNew').click(),
             details: () => roundDetails(diffLabel, info.seed, openSetup, () => {
                 paragraph(info.statLabel + ' · ' + info.statValue);
                 if (info.errorCount)

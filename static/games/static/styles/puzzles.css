@@ -152,3 +152,33 @@ body.cover #pzBoard { visibility:hidden }
   .pz-controls { padding:12px; gap:10px }
   .pz-tools,main .cl-tools { gap:24px }
 }
+
+/* Desktop places difficulty, clock, restart and new round in the shared header. */
+@media (min-width:861px) {
+  #puzzleView #pzSetup,#pzReset,#pzPause,#pzNew,
+  main .cl-config>button,main .cl-tools button:last-child,main .cl-stats time,
+  main .cl-side .primary,main .kn-side .primary,main .zb-side .primary,main .cr-side .primary { display:none }
+
+  #puzzleView .pz-settings { display:flex; align-items:center; justify-content:space-between; gap:12px }
+  #puzzleView .pz-config { order:2; justify-content:flex-end; flex:none }
+  #puzzleView .pz-stat-row { order:1; flex:1; justify-content:flex-start; min-width:0 }
+
+  main :is(.cl-side,.kn-side,.zb-side,.cr-side)>.panel:has(>.cl-config) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:12px; row-gap:10px;
+  }
+  main :is(.cl-side,.kn-side,.zb-side,.cr-side)>.panel:has(>.cl-config)>.cl-config {
+    grid-column:2; grid-row:1; justify-content:flex-end;
+  }
+  main :is(.cl-side,.kn-side,.zb-side,.cr-side)>.panel:has(>.cl-config)>.cl-stats {
+    grid-column:1; grid-row:1; justify-content:flex-start; flex-wrap:wrap; gap:8px 14px;
+  }
+  main :is(.cl-side,.kn-side,.zb-side,.cr-side)>.panel:has(>.cl-config)>:not(.cl-config):not(.cl-stats) {
+    grid-column:1/-1;
+  }
+}
+
+/* In portrait the shared settings dialog owns the new-round action. */
+@media (orientation:portrait) {
+  #pzNew,
+  main .cl-side .primary,main .kn-side .primary,main .zb-side .primary,main .cr-side .primary { display:none }
+}

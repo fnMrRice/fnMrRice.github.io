@@ -791,7 +791,7 @@ const cryptarithmGame = () => {
         msgPanel.appendChild(newBtn);
         side.appendChild(msgPanel);
         root.appendChild(side);
-        deductionControls(root, stats, t[puzzle.difficulty], puzzle.seed, formatTime(elapsed), v.solved, () => { lastTick = performance.now(); }, () => { initFor(puzzle); persist(); renderView(); }, openSetupDialog);
+        deductionControls(root, stats, t[puzzle.difficulty], puzzle.seed, formatTime(elapsed), v.solved, () => { lastTick = performance.now(); }, () => { initFor(puzzle); persist(); renderView(); }, openSetupDialog, () => newBtn.click());
     }
     return {
         id: 'cryptarithm', newGame: openSetupDialog,

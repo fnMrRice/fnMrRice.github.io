@@ -105,9 +105,11 @@ body[data-mode=dark] .mark-6 { --mark:#633519; --swatch:#fb923c }
 #board .cell.cell-marked.match:not(.selected) { background:color-mix(in srgb,var(--mark) 74%,var(--match));box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent) }
 #board .cell.cell-marked.selected { background:var(--mark);box-shadow:inset 0 0 0 2.5px var(--accent) }
 #sudoku { --digit-strength:90%; color:color-mix(in srgb,var(--ink) 90%,var(--surface)) }
-#board .digit-complete, #pad .digit-complete { --digit-strength:64% }
+#pad .digit-complete { --digit-strength:64% }
+#board .digit-complete { --digit-strength:50% }
 #board .cell { color:color-mix(in srgb,var(--ink) var(--digit-strength),var(--surface)) }
 #board .cell.entered { color:color-mix(in srgb,var(--entry) var(--digit-strength),var(--surface));font-weight:600 }
+#board .cell.match { --digit-strength:97%;font-weight:700;text-shadow:0 0 .6px currentColor }
 #board .cell.bad { background:var(--pink); color:var(--red) }
 .cell:focus-visible { outline-offset:-3px }
 .pencil { position:absolute; inset:2%; grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
@@ -119,7 +121,8 @@ body[data-mode=dark] .mark-6 { --mark:#633519; --swatch:#fb923c }
 #board .cell.hint-remove { box-shadow:inset 0 0 0 2px var(--red) }
 #board .hint-remove:not(.hint-main,.hint-other) { background:var(--pink) }
 .pencil .focus-digit,.pencil .strike { font-weight:800;color:color-mix(in srgb,white 90%,var(--deep));background:var(--deep) }
-.pencil .match-digit { font-weight:700;font-size:1.1em;color:color-mix(in srgb,var(--surface) 90%,var(--accent));background:var(--accent) }
+.pencil .match-digit { font-weight:900;font-size:1.3em;color:var(--deep);text-shadow:0 0 .6px currentColor }
+body[data-mode=dark] .pencil .match-digit { color:color-mix(in srgb,var(--accent) 45%,#fff);text-shadow:0 0 .6px currentColor,0 0 8px color-mix(in srgb,var(--accent) 75%,transparent) }
 .hint-other .pencil .focus-digit { background:#92550a }
 .pencil .strike { background:var(--pink);color:var(--red);text-decoration:line-through 2px }
 .row { justify-content:space-between; gap:8px }
@@ -688,6 +691,7 @@ button.play:hover { background:var(--wash);color:var(--accent) }
 
 
 .compact-level,#roundBar,.portrait-pause,.portrait-resume { display:none }
+#roundNew { display:none }
 /* The header reserves one touch row. Game controls share its middle slot. */
 @media (orientation:portrait) {
   body:has(#back:not([hidden])) #brand, .full-level { display:none }
@@ -763,4 +767,40 @@ button.play:hover { background:var(--wash);color:var(--accent) }
     #roundDetails { font-size:13px; padding:0 5px }
     #roundTimer,.sweeper .game-play .timer { font-size:14px; gap:2px }
   }
+}
+
+/* Desktop rounds keep their status and actions in the header instead of repeating them in the side panels. */
+@media (min-width:861px) {
+  body:has(#back:not([hidden])) #brand { display:none }
+  #roundBar {
+    display:grid; flex:1; min-width:0; margin:0 16px; column-gap:10px;
+    grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center;
+  }
+  #roundBar button { height:42px; font-weight:600 }
+  #roundDetails {
+    justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    padding:0 14px; border-radius:21px; color:var(--accent); background:var(--wash); font-size:14px;
+  }
+  #roundDetails:has(svg) { width:42px; padding:0 }
+  #roundTimer {
+    gap:6px; padding:0 4px; font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;
+  }
+  #roundTimer svg { width:18px; height:18px; color:var(--accent) }
+  #roundTimer[aria-pressed=true] { color:var(--accent) }
+  #roundRestart {
+    width:42px; border-radius:50%; background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow-sm);
+  }
+  #roundRestart svg { width:19px }
+  #roundNew { display:flex; height:42px; padding:0 18px; border-radius:21px; gap:7px; font-size:15px; white-space:nowrap }
+  #roundNew svg { width:18px; height:18px }
+
+  #sudoku .status>.row:first-child,#sudoku #reset,#sudoku #newGame { display:none }
+  #sudoku .status .stats { border-top:0; padding-top:0 }
+  #sudoku .sudoku-actions { grid-template-columns:1fr }
+  #cube .cube-status>.timer,#cubeReset { display:none }
+}
+
+@media (orientation:portrait) {
+  #sudoku #reset,#sudoku #newGame { display:none }
+  #sudoku .sudoku-actions { grid-template-columns:1fr }
 }
