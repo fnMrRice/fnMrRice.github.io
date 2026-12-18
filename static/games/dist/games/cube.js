@@ -5704,7 +5704,11 @@ var Twisty;
             for (let i = 1; i + 1 < verts.length; i++) {
                 const b = verts[i], c = verts[i + 1];
                 const span = Math.max(vLen(vSub(a, b)), vLen(vSub(a, c)), vLen(vSub(b, c)));
-                triangle(a, b, c, normal, subdiv ? Math.max(0, Math.min(3, Math.ceil(Math.log2(span / 0.14)))) : 0);
+                // Adjacent gear sectors must share the same samples along their
+                // radial seams, otherwise the curved projection opens pinholes.
+                const depth = warp === 'ball' || warp === 'cyl' ? 2
+                    : subdiv ? Math.max(0, Math.min(3, Math.ceil(Math.log2(span / 0.14)))) : 0;
+                triangle(a, b, c, normal, depth);
             }
         }
         const geo = new THREE.BufferGeometry();
@@ -5712,46 +5716,95 @@ var Twisty;
         geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
         return geo;
     }
-    // Keep the two cube-face normals for solved checks. The visible wheel
-    // instead has six sloped sectors around the outward edge bisector.
+    // Fold the six-tooth outline along the cube edge. Each color occupies
+    // one continuous plane parallel to its cube face, including all three tips.
     function gearWheel(piece) {
-        const { vNorm, vSub, vCross, vAdd, vDot, vScale } = Twisty;
+        const { vNorm, vSub, vCross, vAdd, vScale } = Twisty;
         const { homeCenter, stickers } = piece;
         const axis = vNorm(homeCenter);
-        const u = vNorm(vSub(stickers[0].normal, stickers[1].normal));
-        const v = vCross(axis, u);
-        const body = [], caps = [];
-        function face(verts) {
-            const normal = vNorm(vCross(vSub(verts[1], verts[0]), vSub(verts[2], verts[0])));
-            body.push({ verts, normal, tag: -1 });
-        }
-        const apex = vAdd(homeCenter, vScale(axis, 0.46));
+        const ridge = vAdd(homeCenter, vScale(axis, 0.484));
         const back = vAdd(homeCenter, vScale(axis, -0.21));
-        for (let k = 0; k < 6; k++) {
-            const a = k * Math.PI / 3;
-            const radial = vAdd(vScale(u, Math.cos(a)), vScale(v, Math.sin(a)));
-            const tangent = vCross(axis, radial);
-            const point = (x, y, lift = 0) => vAdd(vAdd(apex, vScale(axis, lift - 0.78 * x)), vAdd(vScale(radial, x), vScale(tangent, y)));
-            const half = 0.21 / Math.sqrt(3);
-            const rim = [point(0.21, -half), point(0.21, -0.089), point(0.34, -0.065),
-                point(0.34, 0.065), point(0.21, 0.089), point(0.21, half)];
-            const base = rim.map(p => vAdd(p, vScale(axis, vDot(vSub(back, p), axis))));
-            for (let j = 1; j < rim.length; j++) {
-                face([apex, rim[j - 1], rim[j]]);
-                face([back, base[j], base[j - 1]]);
-                face([rim[j - 1], base[j - 1], base[j], rim[j]]);
+        const body = [], caps = [];
+        const half = 0.21 / Math.sqrt(3);
+        const tooth = [
+            [0.21, -half], [0.224, -0.1], [0.33, -0.087], [0.37, -0.069],
+            [0.38, -0.045], [0.38, 0.045], [0.37, 0.069], [0.33, 0.087], [0.224, 0.1],
+        ];
+        const outline = [];
+        for (const angle of [-Math.PI / 3, 0, Math.PI / 3]) {
+            for (const [r, t] of tooth) {
+                outline.push([r * Math.cos(angle) - t * Math.sin(angle),
+                    r * Math.sin(angle) + t * Math.cos(angle)]);
             }
-            const color = stickers[Math.cos(a) > 0 ? 0 : 1].color;
-            const normal = vNorm(vAdd(axis, vScale(radial, 0.78)));
-            function cap(x0, w0, x1, w1) {
-                const verts = [point(x0, -w0, 0.006), point(x1, -w1, 0.006),
-                    point(x1, w1, 0.006), point(x0, w0, 0.006)];
-                caps.push({ verts, normal, color, center: point((x0 + x1) / 2, 0, 0.006) });
+        }
+        outline.push([0, 2 * half]);
+        for (const { normal, color } of stickers) {
+            const u = vNorm(vSub(normal, vScale(axis, Math.SQRT1_2)));
+            const v = vCross(axis, u);
+            const across = vSub(u, axis);
+            const hub = vAdd(ridge, vScale(across, 0.015));
+            const ink = vAdd(hub, vScale(normal, 0.006));
+            const top = outline.map(([x, y]) => vAdd(ridge, vAdd(vScale(across, x), vScale(v, y))));
+            const base = outline.map(([x, y]) => vAdd(back, vAdd(vScale(u, x), vScale(v, y))));
+            const paint = outline.map(([x, y]) => vAdd(ink, vAdd(vScale(across, x * 0.9), vScale(v, y * 0.92))));
+            for (let i = 1; i < top.length; i++) {
+                const a = top[i - 1], b = top[i], c = base[i - 1], d = base[i];
+                body.push({ verts: [ridge, a, b], normal, tag: -1 });
+                body.push({ verts: [back, d, c], normal: vScale(axis, -1), tag: -1 });
+                body.push({ verts: [a, c, d, b], normal: vNorm(vCross(vSub(c, a), vSub(b, a))), tag: -1 });
+                const p = paint[i - 1], q = paint[i];
+                caps.push({ verts: [ink, p, q], normal, color, center: vScale(vAdd(ink, vAdd(p, q)), 1 / 3) });
             }
-            cap(0.065, 0.029, 0.19, 0.101);
-            cap(0.19, 0.073, 0.319, 0.048);
         }
         return { id: piece.id, homeCenter, body, stickers: caps };
+    }
+    // One side of the corner, from the outer tip through the socket to the
+    // tooth next to the center. Reflect it to meet the other edge wheel.
+    const cornerSide = [
+        [0.304, 0.304], [-0.178, 0.304], [-0.197, 0.273], [-0.186, 0.222],
+        [-0.131, 0.181], [-0.119, 0.125], [-0.14, 0.06], [-0.202, 0.017],
+        [-0.31, -0.01], [-0.424, -0.078], [-0.438, -0.144], [-0.41, -0.187],
+        [-0.31, -0.21], [-0.205, -0.205],
+    ];
+    const cornerRim = cornerSide.concat(cornerSide.slice(1, -1).reverse().map(([x, y]) => [y, x]));
+    const centerRim = Array.from({ length: 64 }, (_, i) => {
+        const a = i * Math.PI / 32;
+        const r = 0.09 + 0.29 * Math.abs(Math.sin(2 * a)) ** 2.8;
+        return [r * Math.cos(a), r * Math.sin(a)];
+    });
+    function gearMesh(piece) {
+        if (piece.stickers.length === 2)
+            return gearWheel(piece);
+        const { vAdd, vScale, vCross, vDot, vSub, vNorm } = Twisty;
+        const corner = piece.stickers.length === 3;
+        const rim = corner ? cornerRim : centerRim;
+        const body = piece.body.slice(), stickers = [];
+        for (const { normal, color, center } of piece.stickers) {
+            // Orient both positive axes toward the outside corner on every face.
+            let u = normal[0] === 0 ? [1, 0, 0] : [0, 1, 0];
+            let v = vCross(normal, u);
+            if (corner) {
+                if (vDot(u, center) < 0)
+                    u = vScale(u, -1);
+                if (vDot(v, center) < 0)
+                    v = vScale(v, -1);
+                if (vDot(vCross(u, v), normal) < 0)
+                    [u, v] = [v, u];
+            }
+            const point = (x, y, z) => vAdd(center, vAdd(vAdd(vScale(u, x), vScale(v, y)), vScale(normal, z)));
+            // The offset fan origin keeps all triangles inside the concave socket.
+            const offset = corner ? 0.08 : 0;
+            const hub = point(offset, offset, 0.018);
+            const top = rim.map(([x, y]) => point(x, y, 0.018));
+            const base = rim.map(([x, y]) => point(x * 1.08, y * 1.08, -0.045));
+            for (let i = 0; i < rim.length; i++) {
+                const j = (i + 1) % rim.length;
+                const a = top[i], b = top[j], c = base[i], d = base[j];
+                stickers.push({ verts: [hub, a, b], normal, color, center: vScale(vAdd(hub, vAdd(a, b)), 1 / 3) });
+                body.push({ verts: [a, c, d, b], normal: vNorm(vCross(vSub(c, a), vSub(b, a))), tag: -1 });
+            }
+        }
+        return { ...piece, body, stickers };
     }
     // Canvas fallback uses the same scene transforms, ray picking and animation.
     function drawProjection(ctx, camera, puzzle, pieces, groups, spins) {
@@ -5901,7 +5954,7 @@ var Twisty;
                         : adapter.id === 'gearball' ? 'ball'
                             : 'none';
             meshes = isGear
-                ? adapter.pieces.map(p => Twisty.GEAR_EDGE_INDICES.includes(p.id) ? gearWheel(p) : p)
+                ? adapter.pieces.map(gearMesh)
                 : adapter.pieces;
             for (const spec of meshes) {
                 const group = new THREE.Group();
@@ -5915,11 +5968,11 @@ var Twisty;
                 geometries.push(bodyGeo);
                 const bodyMesh = new THREE.Mesh(bodyGeo, plastic);
                 target.add(bodyMesh);
-                if (isGear && Twisty.GEAR_EDGE_INDICES.includes(spec.id)) {
+                if (isGear) {
                     bodyMesh.userData.meshId = spec.id;
                     stickerMeshes.push(bodyMesh);
                 }
-                // Batch the six facets of each wheel color into a single draw call.
+                // Batch each color into a single draw call.
                 const byColor = new Map();
                 for (const st of spec.stickers) {
                     const faces = byColor.get(st.color);
@@ -5935,38 +5988,6 @@ var Twisty;
                     stMesh.userData.meshId = spec.id;
                     target.add(stMesh);
                     stickerMeshes.push(stMesh);
-                }
-                if (isGear) {
-                    const sl = Twisty.GEAR_SLOTS[spec.id];
-                    if (sl) {
-                        const absSum = Math.abs(sl.ix) + Math.abs(sl.iy) + Math.abs(sl.iz);
-                        if (absSum === 1 && spec.stickers[0]) {
-                            // Iconic X-shaped dark gear cross on each center face (both bars strictly front-facing)
-                            const st = spec.stickers[0];
-                            const n = st.normal;
-                            const uAx = Math.abs(n[0]) < 0.5 ? [1, 0, 0] : [0, 1, 0];
-                            const vAx = Twisty.vCross(n, uAx);
-                            const d1 = Twisty.vNorm(Twisty.vAdd(uAx, vAx));
-                            const d2 = Twisty.vNorm(Twisty.vSub(uAx, vAx));
-                            const crossFaces = [];
-                            const len = 0.25, wid = 0.055, lift = 0.022;
-                            for (const [ax, perp] of [[d1, d2], [d2, d1]]) {
-                                const base = Twisty.vAdd(st.center, Twisty.vScale(n, lift));
-                                const c0 = Twisty.vAdd(base, Twisty.vAdd(Twisty.vScale(ax, -len), Twisty.vScale(perp, -wid)));
-                                const c1 = Twisty.vAdd(base, Twisty.vAdd(Twisty.vScale(ax, len), Twisty.vScale(perp, -wid)));
-                                const c2 = Twisty.vAdd(base, Twisty.vAdd(Twisty.vScale(ax, len), Twisty.vScale(perp, wid)));
-                                const c3 = Twisty.vAdd(base, Twisty.vAdd(Twisty.vScale(ax, -len), Twisty.vScale(perp, wid)));
-                                const fn = Twisty.vCross(Twisty.vSub(c1, c0), Twisty.vSub(c2, c0));
-                                crossFaces.push({
-                                    verts: Twisty.vDot(fn, n) >= 0 ? [c0, c1, c2, c3] : [c0, c3, c2, c1],
-                                    normal: n,
-                                });
-                            }
-                            const crossGeo = polyGeometry(crossFaces, warp, shift);
-                            geometries.push(crossGeo);
-                            target.add(new THREE.Mesh(crossGeo, plastic));
-                        }
-                    }
                 }
                 pieceGroups.push(group);
                 spinGroups.push(isGear ? target : undefined);
@@ -7197,9 +7218,9 @@ var Rubik;
         const turn = (s, move) => 'token' in move ? puzzle.applyMove(s, move) : applyMove(s, move);
         const currentView = () => puzzle ? twistyView : view;
         const elapsedMs = () => elapsed + (since === undefined ? 0 : performance.now() - since);
-        function tick() { get('#cubeTime').textContent = clock(elapsedMs()); }
+        function tick() { displayTime(get('#cubeTime'), clock(elapsedMs())); }
         function syncClock() {
-            if (active && !document.hidden && (playing() || queue.length)) {
+            if (active && !host.inert && !dialog.open && !document.hidden && (playing() || queue.length)) {
                 since ??= performance.now();
                 if (!timer)
                     timer = window.setInterval(tick, 500);
@@ -7212,6 +7233,8 @@ var Rubik;
             }
             tick();
         }
+        dialog.addEventListener('toggle', () => { if (active)
+            syncClock(); });
         function slot() { return cubeSlot(puzzle?.id ?? 'cube', { n, arrows }); }
         function persist() {
             save(slot(), { initial: puzzle ? puzzle.serialize(initial) : toColorString(initial),
@@ -7439,6 +7462,21 @@ var Rubik;
             button('cubeLock').setAttribute('aria-pressed', String(viewOnly));
             button('cubeArrows').setAttribute('aria-pressed', String(arrows));
             get('#cubeCount').textContent = String(history.length);
+            if (active)
+                roundControls(host, {
+                    level: order.hidden ? '' : order.selectedOptions[0]?.text ?? n + '×' + n, time: clock(elapsedMs()),
+                    finished: done || busy || solving, sync: syncClock,
+                    restart: () => start(initial, algorithm),
+                    details: () => {
+                        modal(document.title + ' · ' + t.boardInfo);
+                        if (!order.hidden)
+                            paragraph(c.order + ' · ' + order.selectedOptions[0]?.text);
+                        paragraph(c.moves + ' · ' + history.length + '　' + t.time + ' · ' + clock(elapsedMs()));
+                        if (algorithm)
+                            paragraph(c.scrambleDesc.replace('{alg}', algorithm));
+                        action(t.newGame, chooseScramble);
+                    },
+                });
             get('#cubeHistory').textContent = describe(history.slice(isSq ? -5 : -10));
             get('#cubeMessage h2').textContent = done ? c.wonTitle :
                 !puzzle && playing() ? c.playingTitle : cubeTitles[entryIdOf(puzzle)][activeLocale()];
@@ -7533,6 +7571,28 @@ var Rubik;
             stop();
             status();
             persist();
+        }
+        function chooseScramble() {
+            modal(t.newGame);
+            const select = document.createElement('select');
+            if (!order.hidden) {
+                select.setAttribute('aria-label', text().order);
+                select.className = 'round-order';
+                for (const option of order.options)
+                    select.add(new Option(option.text, option.value));
+                select.value = order.value;
+                content.append(select);
+            }
+            action(text().scramble, () => {
+                closeModal();
+                if (host.inert)
+                    pauseRound(host, false);
+                if (!order.hidden && order.value !== select.value) {
+                    order.value = select.value;
+                    order.dispatchEvent(new Event('change'));
+                }
+                scramble();
+            });
         }
         function scramble() {
             if (puzzle) {
@@ -8084,7 +8144,7 @@ var Rubik;
             const select = () => changeMode(n, arrows, resolveAdapter());
             const title = () => titles[activeLocale()];
             return {
-                id, view, title, preview, resumable,
+                id, view, title, preview, resumable, newGame: chooseScramble,
                 category: () => t.catCube,
                 description: () => {
                     const ad = resolveAdapter();

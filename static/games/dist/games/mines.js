@@ -270,6 +270,15 @@ var Mines;
             this.useSeedRng = seed !== undefined && seed.trim().length > 0;
             this.seed = this.useSeedRng ? seed.trim() : randomSeed();
         }
+        restart() {
+            const first = this.open.values().next().value;
+            this.open.clear();
+            this.flags.clear();
+            this.hit = -1;
+            this.guessed = false;
+            if (first !== undefined)
+                this.reveal(first);
+        }
         fresh() { return new Game(this.mode, this.board.side, this.board.level); }
         benchmark = 0;
         open = new Set();
@@ -406,6 +415,14 @@ var Mines;
             this.clues = new Uint8Array(this.cellCount);
             this.opened = new Uint8Array(this.cellCount);
             this.flagged = new Uint8Array(this.cellCount);
+        }
+        restart() {
+            this.opened.fill(0);
+            this.flagged.fill(0);
+            this.openCount = this.flagCount = 0;
+            this.hit = -1;
+            this.guessed = false;
+            this.lastOpened = [];
         }
         fresh() { return new LargeGame(this.mode, this.board.side, this.board.level); }
         get won() { return this.openCount === this.cellCount - this.board.total; }
@@ -1229,10 +1246,14 @@ function minesGame() {
         centerY = (Math.floor(i / side) + 0.5) / side;
     }
     function reset(mode, side = game.board.side, level = game.board.level, seed, autoOpen = false, startAt) {
+        resetBoard(Mines.create(mode, side, level, seed), autoOpen, startAt);
+    }
+    function resetBoard(next, autoOpen = false, startAt) {
         closeModal();
         setPaused(false);
         gameEpoch++;
-        game = Mines.create(mode, side, level, seed);
+        game = next;
+        last = performance.now();
         elapsed = focus = 0;
         hoverTile = -1;
         showFocus = false;
@@ -1383,9 +1404,23 @@ function minesGame() {
         if (game.benchmark)
             rows.push(['3BV', game.benchmark]);
         showBoardDetails(rows, game.seed, marking ? m.flag : m.dig, marking ? m.dig : m.flag, button('mineRestart'));
+        if (portrait.matches)
+            action(t.newGame, configure);
     };
-    button('mineSetup').onclick = button('mineNew').onclick = configure;
-    button('mineRestart').onclick = button('mineFloatRestart').onclick = () => reset(game.mode, game.board.side, game.board.level);
+    button('mineSetup').onclick = () => {
+        if (portrait.matches)
+            button('mineInfo').click();
+        else
+            configure();
+    };
+    button('mineNew').onclick = configure;
+    button('mineRestart').onclick = () => {
+        if (!portrait.matches)
+            return reset(game.mode);
+        game.restart();
+        resetBoard(game);
+    };
+    button('mineFloatRestart').onclick = () => reset(game.mode);
     function minZoom() {
         if (!isDesktopLayout())
             return 1;
@@ -1939,7 +1974,7 @@ function minesGame() {
     button('mineDig').onclick = () => { marking = false; render(); };
     button('mineFlag').onclick = () => { marking = true; render(); };
     button('minePause').onclick = () => {
-        if (!game.openCount || game.over)
+        if (game.over)
             return;
         setPaused(!paused);
     };
@@ -1974,7 +2009,7 @@ function minesGame() {
         board.setAttribute('aria-label', m.title);
         label('minePause', paused ? t.resume : t.pause);
         button('minePause').setAttribute('aria-pressed', String(paused));
-        button('minePause').disabled = !game.openCount || game.over;
+        button('minePause').disabled = game.over;
         get('.mine-count b').textContent = String(remaining);
         get('.mine-count span').textContent = m.flags;
         get('.mine-count').title = m.flags;
@@ -2200,6 +2235,7 @@ function minesGame() {
             section(m.gameplayTitle, [m.rules, m.modes]);
             section(m.controlsTitle, [m.controls, m.keyControls]);
         },
+        newGame: configure,
         settings: renderSettings
     };
 }

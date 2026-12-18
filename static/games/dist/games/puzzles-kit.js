@@ -1791,15 +1791,23 @@ const puzzleShell = (() => {
         label('pzUndo', m.undo);
         label('pzHint', m.hint);
         label('pzReset', m.reset);
-        label('pzPause', m.pause);
+        label('pzPause', paused ? t.resume : m.pause);
+        roundControls(root(), {
+            level: diffLabel, time: formatTime(active.getElapsed()), finished: info.won, paused,
+            toggle: () => button('pzPause').click(), restart: () => button('pzReset').click(),
+            details: () => roundDetails(diffLabel, info.seed, openSetup, () => {
+                paragraph(info.statLabel + ' · ' + info.statValue);
+                if (info.errorCount)
+                    paragraph(get('#pzErrValue').textContent);
+            }),
+        });
         get('#pzStatLabel').textContent = info.statLabel;
         get('#pzStatValue').textContent = info.statValue;
         const errBox = get('#pzErrBox');
         errBox.hidden = info.errorCount === 0;
-        errBox.dataset.count = String(info.errorCount);
         errBox.classList.toggle('has-error', info.errorCount > 0);
         get('#pzErrValue').textContent = (info.errorCount === 1 ? m.errors : m.errorsPlural).replace('{n}', String(info.errorCount));
-        get('#pzTime').textContent = formatTime(active.getElapsed());
+        displayTime(get('#pzTime'), formatTime(active.getElapsed()));
         const msgH = get('#puzzleView .pz-message h2');
         const msgP = get('#puzzleView .pz-message p');
         if (paused) {
@@ -1864,10 +1872,10 @@ const puzzleShell = (() => {
             return;
         }
         const info = active.getInfo(tx());
-        if (!paused && !info.won && active.resumable()) {
+        if (!paused && !dialog.open && !info.won && active.resumable()) {
             const dt = Math.min(1000, Math.max(0, now - lastTick));
             active.setElapsed(active.getElapsed() + dt);
-            get('#pzTime').textContent = formatTime(active.getElapsed());
+            displayTime(get('#pzTime'), formatTime(active.getElapsed()));
         }
         lastTick = now;
         drawNow();
@@ -1914,7 +1922,7 @@ const puzzleShell = (() => {
         const seedRow = document.createElement('div');
         seedRow.className = 'pz-seed-row';
         const input = document.createElement('input');
-        input.value = info.seed;
+        input.value = portrait.matches ? PuzzleCore.randomSeed() : info.seed;
         input.placeholder = m.seedPlaceholder;
         input.setAttribute('aria-label', m.seed);
         const shuf = document.createElement('button');
@@ -2182,7 +2190,7 @@ const puzzleShell = (() => {
         wireEvents();
         return {
             id: controller.id,
-            view: 'puzzleView',
+            view: 'puzzleView', newGame: openSetup,
             title: () => controller.title(tx()),
             category: () => tx().category,
             description: () => controller.intro(tx()),

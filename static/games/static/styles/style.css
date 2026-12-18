@@ -253,6 +253,10 @@ dialog:has(.puzzle-options) { width:min(94vw,448px); padding:clamp(14px,4vw,24px
 .choice[aria-pressed=true] { color:var(--accent);background:var(--wash);font-weight:bold }
 .settings-divider { border:0; border-top:1px solid color-mix(in srgb,var(--line) 50%,transparent); margin:2px 0 }
 .settings-menu { display:grid; gap:8px }
+.round-order {
+  height:42px; border-radius:10px; padding:0 12px; font:inherit;
+  color:var(--ink); background:var(--key); border:1px solid var(--border);
+}
 .settings-menu .choice svg { margin-left:0; width:20px; height:20px; color:var(--accent) }
 .settings-menu .choice small { margin-left:auto; color:var(--muted); font-size:13px; font-weight:400 }
 .theme-panel { display:grid; gap:16px }
@@ -650,7 +654,7 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
 }
 
 
-.compact-level { display:none }
+.compact-level,#roundBar,.portrait-pause,.portrait-resume { display:none }
 /* The header reserves one touch row. Game controls share its middle slot. */
 @media (orientation:portrait) {
   body:has(#back:not([hidden])) #brand, .full-level { display:none }
@@ -658,8 +662,6 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
   body:has(main:not([hidden],.canvas-game,#lobby)) {
     --bar-width:min(96vw,560px);
     --bar-top:calc(env(safe-area-inset-top) + 8px);
-    --bar-start:calc((100% - var(--bar-width)) / 2 + 46px);
-    --level-width:clamp(64px,20vw,92px);
     align-content:start;
     grid-template-rows:auto auto;
     padding-top:var(--bar-top);
@@ -672,44 +674,60 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
   body:has(main:not([hidden],.canvas-game,#lobby)) :is(.back-btn,#settings) {
     width:40px; min-width:40px; height:40px;
   }
-  #sudoku .status,#cube .cube-status,#puzzleView .pz-stat-row,main .cl-stats {
-    position:absolute; top:var(--bar-top); inset-inline:var(--bar-start);
-    display:flex; align-items:center; justify-content:space-between; height:40px;
-    background:none; border:none; box-shadow:none; padding:0; gap:5px; white-space:nowrap;
-  }
-  @media (max-width:860px) { #sudoku .paper,#cube .cube-stage { grid-row:1 } }
-  #sudoku .status>.row:first-child { display:contents }
-  #sudoku .timer { order:3; gap:2px }
-  #sudoku #difficulty { height:40px; padding:0 6px; font-size:13px }
-  #sudoku #pause { width:34px; height:40px; margin:0 }
-  #sudoku #ratings { border:0; padding:0; min-width:0; height:40px; gap:0 }
-  #sudoku #ratings span { padding:0 2px; font-size:10px }
-  #sudoku #ratings b { font-size:13px; margin:0 }
-  #sudoku .timer,#cube .timer { font-size:15px }
-  #cube .cube-status .row { gap:4px }
-  #cube .cube-status button { width:36px; height:38px }
-  #cube .timer { order:0 }
+  #sudoku .status,#cube .cube-status>.timer,#cubeReset { display:none }
+  #cube .cube-status { padding:0; box-shadow:none; background:none; border:0 }
   #cubeCount { font-size:17px }
-  @media (min-width:861px) { #cube .cube-side { grid-template-rows:1fr } }
-
+  @media (max-width:860px) {
+    #sudoku .paper,#cube .cube-stage { grid-row:1 }
+    #sudoku { grid-template-rows:auto auto }
+    #cube .cube-status { grid-row:2 }
+  }
+  #roundBar {
+    display:grid; flex:1; min-width:0; margin:0 6px;
+    grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center;
+  }
+  #roundBar button { height:40px; font-weight:600 }
+  #roundDetails {
+    justify-self:start; max-width:100%; white-space:nowrap; padding:0 9px; border-radius:20px;
+    color:var(--accent); background:var(--wash); font-size:14px;
+  }
+  #roundDetails:has(svg) { width:40px; padding:0 }
+  #roundTimer,.sweeper .game-play .timer {
+    font-size:16px; font-variant-numeric:tabular-nums; gap:4px; white-space:nowrap;
+  }
+  #roundTimer svg,.sweeper .game-play .timer svg { width:17px; height:17px; color:var(--accent) }
+  #roundTimer[aria-pressed=true] { color:var(--accent) }
+  #roundRestart {
+    justify-self:end; width:40px; border-radius:50%;
+    background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow-sm);
+  }
+  #roundRestart svg { width:19px }
+  main.round-paused { filter:blur(10px); opacity:.3; pointer-events:none }
   body:has(.sweeper:not([hidden])) {
     grid-template-areas:"back setup play tools nav" "board board board board board";
     grid-template-columns:auto auto minmax(0,1fr) auto auto;
   }
   .sweeper .game-setup { display:flex; height:38px; padding:0 7px; font-size:13px }
-  #mineSetup>span:first-child,.sweeper .game-tools .primary { display:none }
-  .sweeper .game-options { display:none }
-  #mines .paper { overflow:hidden }
-}
-@media (orientation:portrait) and (max-width:480px) {
-  #sudoku #difficulty svg,#sudoku .timer>svg,#cube .timer>svg { display:none }
-  @media (max-width:365px) { #sudoku #ratings span:not(:first-child) { display:none } }
-  #cubeMoves { display:none }
-  #mineRestart,#hexRestart { display:none }
-}
-@media (orientation:portrait) and (max-width:360px) {
-  #cube .cube-status button { width:32px }
-  #cube .cube-status .row { gap:2px }
-  #cube .timer { font-size:13px }
-  .sweeper .game-setup { padding:0 4px; font-size:12px }
+  #mineSetup>span:first-child,.sweeper .game-tools :is(.primary,.board-info,.game-options) { display:none }
+  #mineRestart,#hexRestart { display:flex }
+  .sweeper .game-play,.sweeper .game-play .row { display:contents }
+  .sweeper :is(.mine-count,.hex-count) { grid-area:play; justify-self:start }
+  .sweeper .game-play .timer { grid-row:1; grid-column:1/-1; justify-self:center; height:40px }
+  .sweeper .game-play .timer :is(.clock-icon,.pause-icon) { display:none !important }
+  .sweeper:not(.paused) .timer .portrait-pause,.sweeper.paused .timer .portrait-resume { display:block }
+  @media (max-width:420px) {
+    .sweeper :is(.mine-count,.hex-count) { font-size:13px; gap:2px }
+    .sweeper .mine-count { justify-self:end }
+    .sweeper .mine-count svg { width:15px }
+    .sweeper .hex-stat { gap:2px }
+    .sweeper .hex-badge-blue { width:13px; height:13px }
+    .sweeper .game-setup { padding:0 4px; font-size:12px }
+    @media (max-width:360px) {
+      .sweeper .mine-count svg,.sweeper .hex-badge-blue { display:none }
+      .sweeper .game-play .timer { font-size:13px }
+      .sweeper .hex-stat b { color:var(--accent) }
+    }
+    #roundDetails { font-size:13px; padding:0 5px }
+    #roundTimer,.sweeper .game-play .timer { font-size:14px; gap:2px }
+  }
 }

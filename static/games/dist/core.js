@@ -42,7 +42,7 @@ const english = {
     boardInfo: 'Game details', touchActions: 'Tap to {tap}, press and hold to {hold}.',
     jigsaw: 'Jigsaw Sudoku', jigsawIntro: 'Follow the bold borders. Each irregular region needs all nine digits, just like each row and column.',
     jigsawRules: 'Fill each row, column and outlined region with 1–9 exactly once. Each region consists of nine edge-connected cells. Colors may repeat. Regions are numbered by their first cell in reading order.',
-    jigsawScoring: 'Ratings use a fixed solver. Easy uses naked singles, Medium also uses hidden singles, and Hard adds trial steps. These counts stay fixed even if interactive hints find other methods.',
+    scoring: 'Ratings use a fixed solver. Easy uses naked singles, Medium also uses hidden singles, and Hard adds trial steps. These counts stay fixed even if interactive hints find other methods.',
     singlesCount: 'Single', hiddenCount: 'Hidden', trialsCount: 'Trial', region: 'Region {g}',
     seed: 'Seed', currentSeed: 'Current seed', shuffle: 'Shuffle',
     copyProgress: 'Copy progress link', copied: 'Copied',
@@ -56,7 +56,6 @@ const english = {
     start: 'Start game', confirm: 'Starting a new puzzle will replace your current progress.',
     rules: 'Fill every row, column and 3×3 box with the numbers 1–9 exactly once. Small numbers on the keypad show how many of each digit are left.',
     pencil: 'Use Notes to toggle candidates in an empty cell. Correct entries clear matching notes in the same row, column and box. Undo restores the previous step.',
-    scoring: 'SE rates the hardest technique. HoDoKu sums the cost of the steps. ratepuzzle averages the guess depth over 16 runs. Zero means basic deductions suffice. Your moves never change these ratings.',
     keys: 'Arrow keys move · 1–9 enter · N notes · H hint · Z undo · Delete erase · Space pause',
     won: 'Puzzle complete!', board: 'Sudoku grid', blank: 'Empty', fixed: 'Given', left: 'left',
     at: 'Row {r}, column {c}', fill: 'Fill in {n}', clear: 'Clear mistake',
@@ -97,7 +96,7 @@ const messages = {
         boardInfo: '本局详情', touchActions: '轻点{tap}，长按{hold}。',
         jigsaw: '异形数独', jigsawIntro: '沿着粗线找出不规则的宫。每行、每列和每个宫都要填入 1 至 9。',
         jigsawRules: '每行、每列和每个粗线围成的宫都要填入 1–9，数字不能重复。每宫有 9 个上下左右相连的格子。颜色可能重复，请以粗线为界。宫按首格从上到下、从左到右编号。',
-        jigsawScoring: '评分按固定顺序统计唯一候选数、唯一位置和反证的次数。评分时，简单只用唯一候选数，中等还用唯一位置，困难会用反证。游戏中的提示可用其他技巧，评分保持不变。',
+        scoring: '评分按固定顺序统计唯一候选数、唯一位置和反证的次数。评分时，简单只用唯一候选数，中等还用唯一位置，困难会用反证。游戏中的提示可用其他技巧，评分保持不变。',
         singlesCount: '唯一候选', hiddenCount: '唯一位置', trialsCount: '反证', region: '第 {g} 宫',
         seed: '种子 Seed', currentSeed: '当前种子', shuffle: '换一组',
         copyProgress: '复制进度链接', copied: '已复制',
@@ -111,7 +110,6 @@ const messages = {
         start: '开始游戏', confirm: '开始新游戏将替换当前进度。',
         rules: '在每一行、每一列和每个 3×3 宫内填入 1–9，数字不能重复。数字键右下角的小数字表示还需填入的个数。',
         pencil: '开启草稿后，在空格里点选数字来标记或取消候选数。填对后，同一行、列、宫中的相应草稿会自动清除。撤回可恢复上一步。',
-        scoring: 'SE 看解题所需的最难技巧，HoDoKu 累计各步骤的分值。ratepuzzle 取 16 次求解的平均猜测深度，0 表示基础推理即可解出。评分只与初始题目有关。',
         keys: '方向键移动 · 1–9 填数 · N 草稿 · H 提示 · Z 撤回 · Delete 擦除 · 空格暂停',
         won: '恭喜完成！', board: '数独棋盘', blank: '空格', fixed: '已知数', left: '剩余',
         at: '第 {r} 行，第 {c} 列', fill: '填入 {n}', clear: '擦除错误',
@@ -150,7 +148,7 @@ const messages = {
         boardInfo: '本局詳情', touchActions: '輕點{tap}，長按{hold}。',
         jigsaw: '異形數獨', jigsawIntro: '沿著粗線找出不規則的宮。每一橫列、直行和宮內都要填入 1 至 9。',
         jigsawRules: '每一橫列、直行和粗線圍成的宮都要填入 1–9，數字不能重複。每宮有 9 個上下左右相連的格子。顏色可能重複，請以粗線為界。宮按首格從上到下、從左到右編號。',
-        jigsawScoring: '評分按固定順序統計唯一候選數、唯一位置和反證的次數。評分時，簡單只用唯一候選數，中等還用唯一位置，困難會用反證。遊戲中的提示可用其他技巧，評分保持不變。',
+        scoring: '評分按固定順序統計唯一候選數、唯一位置和反證的次數。評分時，簡單只用唯一候選數，中等還用唯一位置，困難會用反證。遊戲中的提示可用其他技巧，評分保持不變。',
         singlesCount: '唯一候選', hiddenCount: '唯一位置', trialsCount: '反證', region: '第 {g} 宮',
         seed: '種子 Seed', currentSeed: '目前種子', shuffle: '換一組',
         copyProgress: '複製進度連結', copied: '已複製',
@@ -164,7 +162,6 @@ const messages = {
         start: '開始遊戲', confirm: '開始新遊戲將取代目前的進度。',
         rules: '在每一橫列、每一直行和每個 3×3 宮內填入 1–9，數字不能重複。數字鍵右下角的小數字表示尚需填入的個數。',
         pencil: '開啟草稿後，在空格中點選數字來標記或取消候選數。填對後會自動清除相關的草稿。按復原可回到上一步。',
-        scoring: 'SE 看解題所需的最難技巧，HoDoKu 累計各步驟的分值。ratepuzzle 取 16 次求解的平均猜測深度，0 表示基礎推理即可解出。評分只與初始題目有關。',
         keys: '方向鍵移動 · 1–9 填數 · N 草稿 · H 提示 · Z 復原 · Delete 擦除 · 空白鍵暫停',
         won: '恭喜完成！', board: '數獨棋盤', blank: '空格', fixed: '已知數', left: '剩餘',
         at: '第 {r} 橫列，第 {c} 直行', fill: '填入 {n}', clear: '擦除錯誤',
@@ -203,7 +200,7 @@ const messages = {
         boardInfo: 'ゲームの詳細', touchActions: 'タップで「{tap}」、長押しで「{hold}」。',
         jigsaw: 'ジグソー数独', jigsawIntro: '太線で囲まれた不規則なブロックと各行、各列に 1 から 9 を一度ずつ入れましょう。',
         jigsawRules: '各行、各列、太線で囲まれた各ブロックに 1–9 を一度ずつ入れます。各ブロックは上下左右につながる 9 マスです。同じ色でも太線で区別し、最初のマスが現れる順に上から左から数えます。',
-        jigsawScoring: '固定の手順で唯一の候補、唯一の位置、背理法の回数を数えます。初級は候補だけ、中級は位置も使い、上級では背理法も使います。ヒントで他の解き方を使っても評価は変わりません。',
+        scoring: '固定の手順で唯一の候補、唯一の位置、背理法の回数を数えます。初級は候補だけ、中級は位置も使い、上級では背理法も使います。ヒントで他の解き方を使っても評価は変わりません。',
         singlesCount: '候補', hiddenCount: '位置', trialsCount: '背理法', region: '第 {g} ブロック',
         seed: 'シード', currentSeed: '現在のシード', shuffle: '入れ替え',
         copyProgress: '進行リンクをコピー', copied: 'コピー済み',
@@ -217,7 +214,6 @@ const messages = {
         start: '開始する', confirm: '新しいゲームを始めると、現在の進行状況は失われます。',
         rules: '各行、各列、各 3×3 ブロックに 1–9 を一度ずつ入れます。キーの右下の数字は残りの個数です。',
         pencil: 'メモをオンにして候補を追加・削除します。正解すると同じ行、列、ブロックの該当するメモが消えます。「戻す」で元に戻せます。',
-        scoring: 'SE は最も難しい手筋、HoDoKu は各手順の合計点、ratepuzzle は 16 回解いたときの仮定の平均深さを示します。0 は基本の推論で解けることを表します。評価はプレイ中に変化しません。',
         keys: '矢印で移動 · 1–9 入力 · N メモ · H ヒント · Z 戻す · Delete 消す · スペース 一時停止',
         won: 'クリア！', board: '数独の盤面', blank: '空きマス', fixed: '初期数字', left: '残り',
         at: '{r} 行 {c} 列', fill: '{n} を入力', clear: 'ミスを消す',
@@ -498,7 +494,7 @@ function applyTheme(prefs, systemDark) {
 // --- src/svg-assets.ts ---
 "use strict";
 // Auto-generated by tools/build-svg.mjs from static/svg/**. Do not edit directly.
-const SVG_ICON_SPRITE = "<symbol id=\"arrowRight\" viewBox=\"0 0 24 24\"><path d=\"M4 12h16m-7-7 7 7-7 7\"/></symbol><symbol id=\"autoPen\" viewBox=\"0 0 24 24\"><path d=\"m3 21 1-4L14 7l3 3L7 20ZM11 10l3 3M5 3v6M2 6h6m11 8v7m-3.5-3.5h7M19 2v4m-2-2h4\"/></symbol><symbol id=\"backIcon\" viewBox=\"0 0 24 24\"><path d=\"M19 12H5m6-6-6 6 6 6\"/></symbol><symbol id=\"bars\" viewBox=\"0 0 24 24\"><path stroke-width=\"3.6\" d=\"M5 19v-4m7 4V9m7 10V4\"/></symbol><symbol id=\"bulb\" viewBox=\"0 0 24 24\"><path d=\"M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8ZM10 21h4m-2-4v-6m-2-2 2 2 2-2\"/></symbol><symbol id=\"check\" viewBox=\"0 0 24 24\"><path d=\"m5 12 5 5 9-10\"/></symbol><symbol id=\"chevron\" viewBox=\"0 0 24 24\"><path d=\"m6 9 6 6 6-6\"/></symbol><symbol id=\"clock\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><path d=\"M12 6v6l4 2\"/></symbol><symbol id=\"cross\" viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M6 18 18 6\"/></symbol><symbol id=\"cubeArrowsIcon\" viewBox=\"0 0 24 24\"><path d=\"M12 20V4m-7 7 7-7 7 7\"/></symbol><symbol id=\"cubeBookIcon\" viewBox=\"0 0 24 24\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13ZM4 18.5A2.5 2.5 0 0 1 6.5 16H20\"/></symbol><symbol id=\"cubeLockIcon\" viewBox=\"0 0 24 24\"><path d=\"M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></symbol><symbol id=\"cubeViewIcon\" viewBox=\"0 0 24 24\"><path d=\"M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M7 9l5-3 5 3v6l-5 3-5-3zM7 9l5 3 5-3M12 12v6\"/></symbol><symbol id=\"diceIcon\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><g fill=\"currentColor\" stroke=\"none\"><circle cx=\"8.5\" cy=\"8.5\" r=\"1.4\"/><circle cx=\"15.5\" cy=\"8.5\" r=\"1.4\"/><circle cx=\"12\" cy=\"12\" r=\"1.4\"/><circle cx=\"8.5\" cy=\"15.5\" r=\"1.4\"/><circle cx=\"15.5\" cy=\"15.5\" r=\"1.4\"/></g></symbol><symbol id=\"digIcon\" viewBox=\"0 0 24 24\"><path d=\"M3 3l16 7-7 2-2 7zM13 13l7 7\" stroke-width=\"2\"/></symbol><symbol id=\"eraser\" viewBox=\"0 0 24 24\"><path d=\"m4 17-1-1q-1-1 0-2L14 3q1-1 2 0l5 5q1 1 0 2L10 21H8zm4-8 7 7m-5 5h11\"/></symbol><symbol id=\"gear\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z\"/></symbol><symbol id=\"globe\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><ellipse cx=\"12\" cy=\"12\" rx=\"4.3\" ry=\"9.5\"/><path d=\"M3 12h18\"/></symbol><symbol id=\"gridIcon\" viewBox=\"0 0 24 24\"><path d=\"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z\"/></symbol><symbol id=\"infoIcon\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><path d=\"M11 11h1v5h1M11 16h1\"/><circle cx=\"12\" cy=\"7.5\" r=\"1.2\" fill=\"currentColor\" stroke=\"none\"/></symbol><symbol id=\"mineIcon\" viewBox=\"0 0 24 24\"><path d=\"M12 2v20M2 12h20M5 5l14 14M5 19 19 5\" stroke-width=\"2.4\"/><circle cx=\"12\" cy=\"12\" r=\"7\" fill=\"currentColor\"/><circle cx=\"9.5\" cy=\"9.5\" r=\"1.8\" fill=\"white\" stroke=\"none\"/></symbol><symbol id=\"mute\" viewBox=\"0 0 24 24\"><path d=\"M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5\"/></symbol><symbol id=\"palette\" viewBox=\"0 0 24 24\"><path d=\"M12 2a10 10 0 1 0 0 20c4 0-1-6 3-6h2a5 5 0 0 0 5-5c0-5-5-9-10-9Z\"/><g fill=\"currentColor\" stroke=\"none\"><circle cx=\"6.8\" cy=\"13\" r=\"1.4\"/><circle cx=\"8.5\" cy=\"8\" r=\"1.4\"/><circle cx=\"13.5\" cy=\"6.7\" r=\"1.4\"/><circle cx=\"17.4\" cy=\"10\" r=\"1.4\"/></g></symbol><symbol id=\"pauseIcon\" viewBox=\"0 0 24 24\"><path stroke-width=\"4.5\" d=\"M8 6v12m8-12v12\"/></symbol><symbol id=\"pen\" viewBox=\"0 0 24 24\"><path d=\"m3 21 1-5L17 3q1-1 2 0l2 2q1 1 0 2L8 20zm11-15 4 4M13 21h8\"/></symbol><symbol id=\"pennant\" viewBox=\"0 0 24 24\"><path d=\"M5 21h14M10 20V3\" stroke-width=\"2.4\"/><path d=\"M10 3 21 7.5 10 12Z\" fill=\"#f76145\" stroke=\"#d84934\"/></symbol><symbol id=\"plus\" viewBox=\"0 0 24 24\"><path d=\"M12 4v16M4 12h16\"/></symbol><symbol id=\"question\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><path d=\"M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1-1.5 2.4M12 17h.01\"/></symbol><symbol id=\"restart\" viewBox=\"0 0 24 24\"><path d=\"M3 4v6h6M3 10a9 9 0 1 1 1.8 7\"/></symbol><symbol id=\"sliders\" viewBox=\"0 0 24 24\"><path d=\"M3 7h5m4 0h9M3 17h10m4 0h4\"/><circle cx=\"10\" cy=\"7\" r=\"2\"/><circle cx=\"15\" cy=\"17\" r=\"2\"/></symbol><symbol id=\"trophy\" viewBox=\"0 0 24 24\"><path d=\"M6 3h12v5a6 7 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 3v5m-4 1h8\"/></symbol><symbol id=\"undoIcon\" viewBox=\"0 0 24 24\"><path d=\"M9 4 3 10l6 6m-6-6h11a6 6 0 0 1 0 12h-2\" transform=\"translate(0 -1)\"/></symbol><symbol id=\"vibrateIcon\" viewBox=\"0 0 24 24\"><rect x=\"8\" y=\"4\" width=\"8\" height=\"16\" rx=\"2\"/><path d=\"M5 8v8M2 10v4M19 8v8M22 10v4\"/></symbol><symbol id=\"volume\" viewBox=\"0 0 24 24\"><path d=\"M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14\"/></symbol>";
+const SVG_ICON_SPRITE = "<symbol id=\"arrowRight\" viewBox=\"0 0 24 24\"><path d=\"M4 12h16m-7-7 7 7-7 7\"/></symbol><symbol id=\"autoPen\" viewBox=\"0 0 24 24\"><path d=\"m3 21 1-4L14 7l3 3L7 20ZM11 10l3 3M5 3v6M2 6h6m11 8v7m-3.5-3.5h7M19 2v4m-2-2h4\"/></symbol><symbol id=\"backIcon\" viewBox=\"0 0 24 24\"><path d=\"M19 12H5m6-6-6 6 6 6\"/></symbol><symbol id=\"bars\" viewBox=\"0 0 24 24\"><path stroke-width=\"3.6\" d=\"M5 19v-4m7 4V9m7 10V4\"/></symbol><symbol id=\"bulb\" viewBox=\"0 0 24 24\"><path d=\"M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8ZM10 21h4m-2-4v-6m-2-2 2 2 2-2\"/></symbol><symbol id=\"check\" viewBox=\"0 0 24 24\"><path d=\"m5 12 5 5 9-10\"/></symbol><symbol id=\"chevron\" viewBox=\"0 0 24 24\"><path d=\"m6 9 6 6 6-6\"/></symbol><symbol id=\"clock\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><path d=\"M12 6v6l4 2\"/></symbol><symbol id=\"cross\" viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M6 18 18 6\"/></symbol><symbol id=\"cubeArrowsIcon\" viewBox=\"0 0 24 24\"><path d=\"M12 20V4m-7 7 7-7 7 7\"/></symbol><symbol id=\"cubeBookIcon\" viewBox=\"0 0 24 24\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13ZM4 18.5A2.5 2.5 0 0 1 6.5 16H20\"/></symbol><symbol id=\"cubeLockIcon\" viewBox=\"0 0 24 24\"><path d=\"M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></symbol><symbol id=\"cubeViewIcon\" viewBox=\"0 0 24 24\"><path d=\"M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M7 9l5-3 5 3v6l-5 3-5-3zM7 9l5 3 5-3M12 12v6\"/></symbol><symbol id=\"diceIcon\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><g fill=\"currentColor\" stroke=\"none\"><circle cx=\"8.5\" cy=\"8.5\" r=\"1.4\"/><circle cx=\"15.5\" cy=\"8.5\" r=\"1.4\"/><circle cx=\"12\" cy=\"12\" r=\"1.4\"/><circle cx=\"8.5\" cy=\"15.5\" r=\"1.4\"/><circle cx=\"15.5\" cy=\"15.5\" r=\"1.4\"/></g></symbol><symbol id=\"digIcon\" viewBox=\"0 0 24 24\"><path d=\"M3 3l16 7-7 2-2 7zM13 13l7 7\" stroke-width=\"2\"/></symbol><symbol id=\"eraser\" viewBox=\"0 0 24 24\"><path d=\"m4 17-1-1q-1-1 0-2L14 3q1-1 2 0l5 5q1 1 0 2L10 21H8zm4-8 7 7m-5 5h11\"/></symbol><symbol id=\"gear\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z\"/></symbol><symbol id=\"globe\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><ellipse cx=\"12\" cy=\"12\" rx=\"4.3\" ry=\"9.5\"/><path d=\"M3 12h18\"/></symbol><symbol id=\"gridIcon\" viewBox=\"0 0 24 24\"><path d=\"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z\"/></symbol><symbol id=\"infoIcon\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><path d=\"M11 11h1v5h1M11 16h1\"/><circle cx=\"12\" cy=\"7.5\" r=\"1.2\" fill=\"currentColor\" stroke=\"none\"/></symbol><symbol id=\"mineIcon\" viewBox=\"0 0 24 24\"><path d=\"M12 2v20M2 12h20M5 5l14 14M5 19 19 5\" stroke-width=\"2.4\"/><circle cx=\"12\" cy=\"12\" r=\"7\" fill=\"currentColor\"/><circle cx=\"9.5\" cy=\"9.5\" r=\"1.8\" fill=\"white\" stroke=\"none\"/></symbol><symbol id=\"mute\" viewBox=\"0 0 24 24\"><path d=\"M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5\"/></symbol><symbol id=\"palette\" viewBox=\"0 0 24 24\"><path d=\"M12 2a10 10 0 1 0 0 20c4 0-1-6 3-6h2a5 5 0 0 0 5-5c0-5-5-9-10-9Z\"/><g fill=\"currentColor\" stroke=\"none\"><circle cx=\"6.8\" cy=\"13\" r=\"1.4\"/><circle cx=\"8.5\" cy=\"8\" r=\"1.4\"/><circle cx=\"13.5\" cy=\"6.7\" r=\"1.4\"/><circle cx=\"17.4\" cy=\"10\" r=\"1.4\"/></g></symbol><symbol id=\"pauseIcon\" viewBox=\"0 0 24 24\"><path stroke-width=\"4.5\" d=\"M8 6v12m8-12v12\"/></symbol><symbol id=\"pen\" viewBox=\"0 0 24 24\"><path d=\"m3 21 1-5L17 3q1-1 2 0l2 2q1 1 0 2L8 20zm11-15 4 4M13 21h8\"/></symbol><symbol id=\"pennant\" viewBox=\"0 0 24 24\"><path d=\"M5 21h14M10 20V3\" stroke-width=\"2.4\"/><path d=\"M10 3 21 7.5 10 12Z\" fill=\"#f76145\" stroke=\"#d84934\"/></symbol><symbol id=\"plus\" viewBox=\"0 0 24 24\"><path d=\"M12 4v16M4 12h16\"/></symbol><symbol id=\"question\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9.5\"/><path d=\"M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1-1.5 2.4M12 17h.01\"/></symbol><symbol id=\"restart\" viewBox=\"0 0 24 24\"><path d=\"M3 4v6h6M3 10a9 9 0 1 1 1.8 7\"/></symbol><symbol id=\"resumeIcon\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M7 4l12 8-12 8Z\"/></symbol><symbol id=\"sliders\" viewBox=\"0 0 24 24\"><path d=\"M3 7h5m4 0h9M3 17h10m4 0h4\"/><circle cx=\"10\" cy=\"7\" r=\"2\"/><circle cx=\"15\" cy=\"17\" r=\"2\"/></symbol><symbol id=\"trophy\" viewBox=\"0 0 24 24\"><path d=\"M6 3h12v5a6 7 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 3v5m-4 1h8\"/></symbol><symbol id=\"undoIcon\" viewBox=\"0 0 24 24\"><path d=\"M9 4 3 10l6 6m-6-6h11a6 6 0 0 1 0 12h-2\" transform=\"translate(0 -1)\"/></symbol><symbol id=\"vibrateIcon\" viewBox=\"0 0 24 24\"><rect x=\"8\" y=\"4\" width=\"8\" height=\"16\" rx=\"2\"/><path d=\"M5 8v8M2 10v4M19 8v8M22 10v4\"/></symbol><symbol id=\"volume\" viewBox=\"0 0 24 24\"><path d=\"M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14\"/></symbol>";
 const SVG_PREVIEWS = {
     "bridges": "<svg viewBox=\"0 0 120 120\" class=\"pz-preview\" aria-hidden=\"true\"><line x1=\"28\" y1=\"28\" x2=\"92\" y2=\"28\" stroke=\"var(--accent)\" stroke-width=\"2.8\"/><line x1=\"28\" y1=\"35\" x2=\"92\" y2=\"35\" stroke=\"var(--accent)\" stroke-width=\"2.8\"/><line x1=\"28\" y1=\"31.5\" x2=\"28\" y2=\"88.5\" stroke=\"var(--accent)\" stroke-width=\"3.2\"/><line x1=\"92\" y1=\"31.5\" x2=\"92\" y2=\"88.5\" stroke=\"var(--accent)\" stroke-width=\"3.2\"/><line x1=\"28\" y1=\"88.5\" x2=\"92\" y2=\"88.5\" stroke=\"var(--accent)\" stroke-width=\"3.2\"/><circle cx=\"28\" cy=\"31.5\" r=\"14.5\" fill=\"var(--surface)\" stroke=\"var(--ink)\" stroke-width=\"2.4\"/><circle cx=\"92\" cy=\"31.5\" r=\"14.5\" fill=\"var(--surface)\" stroke=\"var(--ink)\" stroke-width=\"2.4\"/><circle cx=\"28\" cy=\"88.5\" r=\"14.5\" fill=\"var(--surface)\" stroke=\"var(--ink)\" stroke-width=\"2.4\"/><circle cx=\"92\" cy=\"88.5\" r=\"14.5\" fill=\"var(--surface)\" stroke=\"var(--ink)\" stroke-width=\"2.4\"/><text x=\"28\" y=\"37\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"700\" fill=\"var(--ink)\">3</text><text x=\"92\" y=\"37\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"700\" fill=\"var(--ink)\">3</text><text x=\"28\" y=\"94\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"700\" fill=\"var(--ink)\">2</text><text x=\"92\" y=\"94\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"700\" fill=\"var(--ink)\">2</text></svg>",
     "calcudoku": "<svg viewBox=\"0 0 120 120\" class=\"pz-preview\" aria-hidden=\"true\"><rect x=\"0\" y=\"0\" width=\"80\" height=\"40\" fill=\"var(--wash)\" opacity=\"0.5\"/><rect x=\"80\" y=\"0\" width=\"40\" height=\"80\" fill=\"var(--match)\" opacity=\"0.45\"/><rect x=\"0\" y=\"40\" width=\"40\" height=\"80\" fill=\"var(--match)\" opacity=\"0.45\"/><rect x=\"40\" y=\"80\" width=\"80\" height=\"40\" fill=\"var(--wash)\" opacity=\"0.5\"/><path d=\"M40 0v120M80 0v120M0 40h120M0 80h120\" stroke=\"var(--line)\" stroke-width=\"1\"/><path d=\"M80 0v80H40V40H0 M40 40v80 M40 80h80\" fill=\"none\" stroke=\"var(--ink)\" stroke-width=\"2.8\"/><g font-size=\"11\" font-weight=\"700\" fill=\"var(--accent)\" font-family=\"system-ui,sans-serif\"><text x=\"6\" y=\"14\">5+</text><text x=\"86\" y=\"14\">6×</text><text x=\"6\" y=\"54\">1−</text><text x=\"46\" y=\"54\">2</text><text x=\"46\" y=\"94\">3+</text></g><g font-size=\"17\" font-weight=\"700\" text-anchor=\"middle\" fill=\"var(--ink)\" font-family=\"system-ui,sans-serif\"><text x=\"20\" y=\"32\">2</text><text x=\"60\" y=\"32\">3</text><text x=\"100\" y=\"32\">1</text><text x=\"60\" y=\"72\">2</text></g></svg>",
@@ -662,7 +658,7 @@ function createCatalog() {
             scripts: ['dist/games/sudoku.js'],
             styles: [],
             titles: { 'zh-CN': '经典数独', 'zh-TW': '經典數獨', en: 'Classic Sudoku', ja: '数独' },
-            resumable: sudokuResumable('sudoku.v1'),
+            resumable: sudokuResumable('sudoku.v2'),
             preview: () => svgPreviewById('sudoku'),
         },
         {
@@ -673,7 +669,7 @@ function createCatalog() {
             scripts: ['dist/games/sudoku.js'],
             styles: [],
             titles: { 'zh-CN': '异形数独', 'zh-TW': '異形數獨', en: 'Jigsaw Sudoku', ja: 'ジグソー数独' },
-            resumable: sudokuResumable('jigsaw.v1'),
+            resumable: sudokuResumable('jigsaw.v2'),
             preview: () => svgPreviewById('jigsaw'),
         },
         {
@@ -1353,8 +1349,83 @@ function paragraph(text) {
 function touchActions(tap, hold) {
     return t.touchActions.replace('{tap}', tap).replace('{hold}', hold);
 }
+const portrait = matchMedia('(orientation: portrait)');
+const roundBar = get('#roundBar');
+const roundTime = get('#roundTimer time');
+function displayTime(el, text) {
+    if (el.textContent !== text)
+        el.textContent = text;
+    if (roundTime.textContent !== text && !el.closest('[hidden]'))
+        roundTime.textContent = text;
+}
+function updateRoundTimer(paused) {
+    label('roundTimer', paused ? t.resume : t.pause);
+    button('roundTimer').setAttribute('aria-pressed', String(paused));
+    get('#roundTimer use').setAttribute('href', paused ? '#resumeIcon' : '#pauseIcon');
+}
+function pauseRound(root, paused) {
+    root.inert = paused;
+    root.classList.toggle('round-paused', paused);
+    updateRoundTimer(paused);
+}
+portrait.addEventListener('change', () => {
+    if (!portrait.matches && document.querySelector('main.round-paused'))
+        button('roundTimer').click();
+});
+function roundControls(root, options) {
+    if (root.hidden)
+        return;
+    roundBar.hidden = false;
+    const details = button('roundDetails');
+    if (options.level)
+        details.textContent = options.level;
+    else
+        details.innerHTML = '<svg><use href="#infoIcon"/></svg>';
+    label('roundDetails', options.level ? t.boardInfo + ' · ' + options.level : t.boardInfo);
+    details.onclick = options.details;
+    roundTime.textContent = options.time;
+    button('roundTimer').disabled = options.finished;
+    const toggle = () => {
+        if (options.toggle)
+            return options.toggle();
+        pauseRound(root, !root.inert);
+        options.sync?.();
+    };
+    button('roundTimer').onclick = toggle;
+    label('roundRestart', t.restart);
+    button('roundRestart').onclick = () => {
+        if (root.inert)
+            toggle();
+        options.restart();
+    };
+    updateRoundTimer(options.paused ?? root.inert);
+}
+function deductionControls(root, stats, level, seed, time, finished, sync, restart, setup) {
+    roundControls(root, {
+        level, time, finished, sync, restart,
+        details: () => roundDetails(level, seed, setup, () => {
+            for (const item of stats.querySelectorAll('.cl-stat-item')) {
+                paragraph(item.lastElementChild.textContent + ' · ' + item.firstElementChild.textContent);
+            }
+        }),
+    });
+}
+function roundDetails(level, seed, setup, extra) {
+    modal(document.title + ' · ' + t.boardInfo);
+    paragraph(t.difficulty + ' · ' + level + '　' + t.time + ' · ' + roundTime.textContent);
+    if (seed) {
+        const code = document.createElement('code');
+        code.textContent = seed;
+        const row = document.createElement('div');
+        row.className = 'current-seed';
+        row.append(t.currentSeed, code);
+        content.append(row);
+    }
+    extra?.();
+    action(t.newGame, setup);
+}
 function showBoardDetails(rows, seed, tap, hold, restart) {
-    modal(t.boardInfo);
+    modal(document.title + ' · ' + t.boardInfo);
     const list = document.createElement('dl');
     list.className = 'board-details';
     rows.push([t.currentSeed, seed]);
@@ -1676,6 +1747,8 @@ function launch(entries) {
         const token = ++routeToken;
         closeModal();
         current?.leave();
+        roundBar.hidden = true;
+        document.querySelectorAll('main.round-paused').forEach(root => pauseRound(root, false));
         current = undefined;
         const launchOptions = parseLaunchQuery(location.search, location.hash);
         const launchKey = location.search + '|' + location.hash;
@@ -1999,6 +2072,10 @@ function launch(entries) {
     }
     function openSettings() {
         modal(t.settings);
+        if (current?.newGame) {
+            const start = action(t.newGame, current.newGame);
+            start.insertAdjacentHTML('afterbegin', '<svg aria-hidden="true"><use href="#plus"/></svg>');
+        }
         if (current?.settings) {
             current.settings(content);
             const divider = document.createElement('hr');

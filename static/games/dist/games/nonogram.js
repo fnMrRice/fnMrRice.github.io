@@ -4372,6 +4372,12 @@ function nonogramGames() {
             const m = text();
             [m.helpRules, m.helpColor, m.helpControls].forEach(paragraph);
         },
+        newGame: () => {
+            const m = text();
+            modal(t.newGame);
+            action(m.gallery, openGallery);
+            action(m.random, openRandomDialog).className = 'choice';
+        },
         settings: renderSettings,
     }));
 }
