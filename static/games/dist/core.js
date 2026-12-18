@@ -1140,6 +1140,15 @@ function get(selector) {
     return element;
 }
 const button = (id) => get('#' + id);
+function setDifficultyLabel(element, level, full) {
+    const compact = document.createElement('span');
+    compact.className = 'compact-level';
+    compact.textContent = level;
+    const detail = document.createElement('span');
+    detail.className = 'full-level';
+    detail.textContent = full;
+    element.replaceChildren(compact, detail);
+}
 function read(key) {
     try {
         return JSON.parse(localStorage.getItem('mountain.' + key) ?? 'null');

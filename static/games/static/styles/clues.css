@@ -309,3 +309,11 @@ body[data-mode='dark'] .cl-feedback.err {
     font-size: 11.5px;
   }
 }
+@media (orientation:portrait) and (max-width:560px) {
+  #cluesView { grid-template-columns:minmax(0,1fr) }
+  .cl-board-panel { padding:8px; overflow-x:auto }
+  .cl-head { flex-wrap:wrap }
+  .cl-btns { grid-template-columns:1fr }
+  .cl-card { min-width:0; overflow-wrap:anywhere; padding:4px }
+  .cl-badge,.cl-btn { max-width:100%; padding-inline:2px }
+}

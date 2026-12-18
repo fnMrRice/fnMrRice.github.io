@@ -2888,7 +2888,7 @@ function hexcellsGame() {
         canvas.setAttribute('aria-label', h.board);
         root.classList.toggle('no-anim', !animations);
         root.classList.toggle('paused', paused);
-        get('#hexSetup span').textContent = t[game.puzzle.difficulty] + ' · ' + game.puzzle.seed;
+        setDifficultyLabel(get('#hexSetup span'), t[game.puzzle.difficulty], t[game.puzzle.difficulty] + ' · ' + game.puzzle.seed);
         label('hexSetup', h.setup);
         label('hexInfo', t.boardInfo);
         label('hexHint', h.hint + ' (H)');

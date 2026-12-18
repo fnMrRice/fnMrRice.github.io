@@ -135,3 +135,35 @@ body.cover #pzBoard { visibility:hidden }
   .pz-settings { order:-1 }
   .pz-controls { grid-template-rows:auto auto auto auto }
 }
+
+@media (orientation:portrait) {
+  #puzzleView #pzSetup,main .cl-config>button {
+    position:absolute; top:var(--bar-top); left:var(--bar-start);
+    width:var(--level-width); height:40px; padding:0; font-size:13px;
+    border-radius:10px; color:var(--accent); background:var(--wash); font-weight:600;
+  }
+  #puzzleView .pz-stat-row,main .cl-stats {
+    left:calc(var(--bar-start) + var(--level-width) + 6px);
+    font:600 15px "Segoe UI",sans-serif; font-variant-numeric:tabular-nums;
+  }
+  .pz-stat-group { flex:1; justify-content:space-evenly; flex-wrap:nowrap; gap:4px }
+  #pzPause { height:40px; padding:0 6px; font-size:15px }
+  .pz-stat b,main .cl-stat-item b { font-size:15px; margin:0 }
+  .cl-stat-item:nth-child(2)::before { content:"× "; color:var(--red) }
+  .pz-config,main .cl-config { justify-content:center }
+  main .cl-tools button { width:40px; height:40px; border-radius:50%; background:var(--key) }
+}
+@media (orientation:portrait) and (max-width:860px) {
+  #puzzleView { width:min(94vw,560px); grid-template-rows:auto auto auto }
+  #puzzleView .paper { grid-row:1; height:auto }
+  .pz-settings { order:0; padding:4px }
+  .pz-controls { padding:12px; gap:10px }
+  .pz-tools,main .cl-tools { gap:24px }
+}
+@media (orientation:portrait) and (max-width:560px) {
+  #pzStatLabel,main .cl-stat-item span,#pzErrValue { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden }
+  #pzErrBox::before { content:"× " attr(data-count) }
+  .pz-stat,main .cl-stat-item b { font-size:13px }
+  #pzPause .clock-icon { display:none }
+  #pzPause { padding:0 3px; font-size:14px }
+}

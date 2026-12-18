@@ -76,15 +76,16 @@ nav button { background:var(--surface); border:1px solid var(--border); box-shad
 .region-6 { --tint:#849cee }
 .region-7 { --tint:#ef9eca }
 .region-8 { --tint:#5ac7be }
-.jigsaw .cell { background:color-mix(in srgb,var(--tint) 21%,var(--surface)) }
-.jigsaw .cell.peer { background:color-mix(in srgb,var(--tint) 16%,var(--match)) }
-.jigsaw .cell.same-region { background:color-mix(in srgb,var(--tint) 47%,var(--wash)) }
+.jigsaw .cell { background:color-mix(in srgb,var(--tint) 15%,var(--surface)) }
+.jigsaw .cell.peer { background:color-mix(in srgb,var(--tint) 12%,var(--match)) }
+.jigsaw .cell.same-region { background:color-mix(in srgb,var(--tint) 35%,var(--wash)) }
+body[data-mode=dark] .jigsaw .cell.same-region { background:color-mix(in srgb,var(--tint) 22%,var(--wash)) }
 .region-lines {
   position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
   stroke:var(--grid);stroke-width:.055;stroke-linecap:square
 }
 .preview .region-lines { stroke-width:.085 }
-.preview.jigsaw .cell { background:color-mix(in srgb,var(--tint) 48%,var(--surface)) }
+.preview.jigsaw .cell { background:color-mix(in srgb,var(--tint) 36%,var(--surface)) }
 .cell.peer { background:var(--wash) }
 #board .cell.match, .cell.match { background:var(--match) }
 #board .cell.selected, .cell.selected { background:var(--selected);box-shadow:inset 0 0 0 2px var(--accent) }
@@ -103,18 +104,21 @@ body[data-mode=dark] .mark-6 { --mark:#633519; --swatch:#fb923c }
 #board .cell.cell-marked { background:var(--mark) }
 #board .cell.cell-marked.match:not(.selected) { background:color-mix(in srgb,var(--mark) 74%,var(--match));box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent) }
 #board .cell.cell-marked.selected { background:var(--mark);box-shadow:inset 0 0 0 2.5px var(--accent) }
-.cell.entered { color:var(--entry);font-weight:600 }
+#sudoku { --digit-strength:90%; color:color-mix(in srgb,var(--ink) 90%,var(--surface)) }
+#board .digit-complete, #pad .digit-complete { --digit-strength:64% }
+#board .cell { color:color-mix(in srgb,var(--ink) var(--digit-strength),var(--surface)) }
+#board .cell.entered { color:color-mix(in srgb,var(--entry) var(--digit-strength),var(--surface));font-weight:600 }
 #board .cell.bad { background:var(--pink); color:var(--red) }
 .cell:focus-visible { outline-offset:-3px }
 .pencil { position:absolute; inset:2%; grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
-  color:var(--muted);font:400 2.55cqw/1 Arial }
+  color:inherit;font:400 2.55cqw/1 Arial }
 .pencil span { width:100%;height:100%;display:grid;place-items:center;border-radius:50%;transition:background .1s,color .1s,opacity .1s }
 #board:has(.match-digit) .pencil span:not(.match-digit) { opacity:.55 }
 #board .cell.hint-main { background:var(--match);box-shadow:inset 0 0 0 2px var(--accent) }
 #board .cell.hint-other { background:color-mix(in srgb,#ffc357 36%,var(--surface));box-shadow:inset 0 0 0 2px #d69625 }
 #board .cell.hint-remove { box-shadow:inset 0 0 0 2px var(--red) }
 #board .hint-remove:not(.hint-main,.hint-other) { background:var(--pink) }
-.pencil .focus-digit,.pencil .strike { font-weight:800;color:white;background:var(--deep) }
+.pencil .focus-digit,.pencil .strike { font-weight:800;color:color-mix(in srgb,white 90%,var(--deep));background:var(--deep) }
 .pencil .match-digit { font-weight:900;font-size:1.3em;color:var(--deep);text-shadow:0 0 .6px currentColor }
 body[data-mode=dark] .pencil .match-digit { color:color-mix(in srgb,var(--accent) 45%,#fff);text-shadow:0 0 .6px currentColor,0 0 8px color-mix(in srgb,var(--accent) 75%,transparent) }
 .hint-other .pencil .focus-digit { background:#92550a }
@@ -164,10 +168,11 @@ body[data-mode=dark] .pencil .match-digit { color:color-mix(in srgb,var(--accent
 [data-mode=dark] #hint svg { background:#3a2f18; color:#f4be58; fill:#8a6219 }
 #notes[aria-pressed=true] svg,#hint[aria-pressed=true] svg { background:var(--deep); color:white;fill:none }
 #pad { flex:1;min-height:0;grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); gap:calc(var(--size)*.017) }
-#pad button { background:var(--key);border-radius:13px; color:var(--accent);font:600 calc(var(--size)*.052)/1 "Segoe UI",sans-serif;
+#pad button { background:var(--key);border-radius:13px; color:color-mix(in srgb,var(--accent) var(--digit-strength),var(--key));font:600 calc(var(--size)*.052)/1 "Segoe UI",sans-serif;
   position:relative; border:1px solid color-mix(in srgb,var(--line) 28%,transparent); box-shadow:0 1px 2px rgb(0 0 0 / .04) }
 #pad small { position:absolute;right:10px;bottom:8px;font-size:12px;color:var(--muted);font-weight:500 }
 #pad.notes button { border:1px dashed var(--accent) }
+#pad .digit-complete:disabled { opacity:.75 }
 #pad .marked { background:var(--match) }
 button.primary,#apply { background:var(--deep);color:#fff; font-weight:600;border-radius:13px;gap:9px;height:calc(var(--size)*.09); font-size:17px }
 .primary svg {stroke-width:2.3}
@@ -644,3 +649,67 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
   #sudoku #ratings span {font-size:9px}
 }
 
+
+.compact-level { display:none }
+/* The header reserves one touch row. Game controls share its middle slot. */
+@media (orientation:portrait) {
+  body:has(#back:not([hidden])) #brand, .full-level { display:none }
+  .compact-level { display:inline }
+  body:has(main:not([hidden],.canvas-game,#lobby)) {
+    --bar-width:min(96vw,560px);
+    --bar-top:calc(env(safe-area-inset-top) + 8px);
+    --bar-start:calc((100% - var(--bar-width)) / 2 + 46px);
+    --level-width:clamp(64px,20vw,92px);
+    align-content:start;
+    grid-template-rows:auto auto;
+    padding-top:var(--bar-top);
+  }
+  body:has(main:not([hidden],.canvas-game,#lobby)) header {
+    width:var(--bar-width); padding:0; height:40px; margin:0 auto 10px;
+  }
+  body:has(#back:not([hidden])) nav button { display:none }
+  body:has(#back:not([hidden])) #settings { display:flex }
+  body:has(main:not([hidden],.canvas-game,#lobby)) :is(.back-btn,#settings) {
+    width:40px; min-width:40px; height:40px;
+  }
+  #sudoku .status,#cube .cube-status,#puzzleView .pz-stat-row,main .cl-stats {
+    position:absolute; top:var(--bar-top); inset-inline:var(--bar-start);
+    display:flex; align-items:center; justify-content:space-between; height:40px;
+    background:none; border:none; box-shadow:none; padding:0; gap:5px; white-space:nowrap;
+  }
+  @media (max-width:860px) { #sudoku .paper,#cube .cube-stage { grid-row:1 } }
+  #sudoku .status>.row:first-child { display:contents }
+  #sudoku .timer { order:3; gap:2px }
+  #sudoku #difficulty { height:40px; padding:0 6px; font-size:13px }
+  #sudoku #pause { width:34px; height:40px; margin:0 }
+  #sudoku #ratings { border:0; padding:0; min-width:0; height:40px; gap:0 }
+  #sudoku #ratings span { padding:0 2px; font-size:10px }
+  #sudoku #ratings b { font-size:13px; margin:0 }
+  #sudoku .timer,#cube .timer { font-size:15px }
+  #cube .cube-status .row { gap:4px }
+  #cube .cube-status button { width:36px; height:38px }
+  #cube .timer { order:0 }
+  #cubeCount { font-size:17px }
+  @media (min-width:861px) { #cube .cube-side { grid-template-rows:1fr } }
+
+  body:has(.sweeper:not([hidden])) {
+    grid-template-areas:"back setup play tools nav" "board board board board board";
+    grid-template-columns:auto auto minmax(0,1fr) auto auto;
+  }
+  .sweeper .game-setup { display:flex; height:38px; padding:0 7px; font-size:13px }
+  #mineSetup>span:first-child,.sweeper .game-tools .primary { display:none }
+  .sweeper .game-options { display:none }
+  #mines .paper { overflow:hidden }
+}
+@media (orientation:portrait) and (max-width:480px) {
+  #sudoku #difficulty svg,#sudoku .timer>svg,#cube .timer>svg { display:none }
+  @media (max-width:365px) { #sudoku #ratings span:not(:first-child) { display:none } }
+  #cubeMoves { display:none }
+  #mineRestart,#hexRestart { display:none }
+}
+@media (orientation:portrait) and (max-width:360px) {
+  #cube .cube-status button { width:32px }
+  #cube .cube-status .row { gap:2px }
+  #cube .timer { font-size:13px }
+  .sweeper .game-setup { padding:0 4px; font-size:12px }
+}

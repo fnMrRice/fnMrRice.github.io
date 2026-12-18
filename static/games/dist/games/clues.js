@@ -1179,7 +1179,7 @@ const cluesGame = () => {
         const setupBtn = document.createElement('button');
         setupBtn.type = 'button';
         const diffLabel = puzzle.difficulty === 'easy' ? m.easy : puzzle.difficulty === 'medium' ? m.medium : m.hard;
-        setupBtn.textContent = `${diffLabel} · ${puzzle.seed}`;
+        setDifficultyLabel(setupBtn, t[puzzle.difficulty], diffLabel + ' · ' + puzzle.seed);
         setupBtn.onclick = openSetupDialog;
         cfgRow.appendChild(setupBtn);
         const tools = document.createElement('div');

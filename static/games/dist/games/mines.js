@@ -1962,7 +1962,7 @@ function minesGame() {
         const colon = document.documentElement.lang === 'en' ? ': ' : '：';
         const setup = side + '×' + side + ' · ' + t[level];
         get('#mineSetup span').textContent = t.difficulty + colon;
-        get('#mineSetup span:last-child').textContent = setup;
+        setDifficultyLabel(get('#mineSetup > span:last-child'), t[level], setup);
         label('mineSetup', m.setup + colon + setup);
         label('mineInfo', t.boardInfo);
         label('mineNew', t.newGame);
