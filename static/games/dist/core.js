@@ -54,6 +54,7 @@ const english = {
     colorAmber: 'Yellow', colorBlue: 'Blue', colorPink: 'Pink', colorGreen: 'Green', colorPurple: 'Purple', colorOrange: 'Orange',
     pause: 'Pause', paused: 'Game paused', resume: 'Resume', close: 'Close', cancel: 'Cancel',
     start: 'Start game', confirm: 'Starting a new puzzle will replace your current progress.',
+    abandonGame: 'Discard your current progress and start a new game?',
     rules: 'Fill every row, column and 3×3 box with the numbers 1–9 exactly once. Small numbers on the keypad show how many of each digit are left.',
     pencil: 'Use Notes to toggle candidates in an empty cell. Correct entries clear matching notes in the same row, column and box. Undo restores the previous step.',
     keys: 'Arrow keys move · 1–9 enter · N notes · H hint · Z undo · Delete erase · Space pause',
@@ -108,6 +109,7 @@ const messages = {
         colorAmber: '黄色', colorBlue: '蓝色', colorPink: '粉色', colorGreen: '绿色', colorPurple: '紫色', colorOrange: '橙色',
         pause: '暂停', paused: '游戏已暂停', resume: '继续游戏', close: '关闭', cancel: '取消',
         start: '开始游戏', confirm: '开始新游戏将替换当前进度。',
+        abandonGame: '确定要放弃当前进度，开始新游戏吗？',
         rules: '在每一行、每一列和每个 3×3 宫内填入 1–9，数字不能重复。数字键右下角的小数字表示还需填入的个数。',
         pencil: '开启草稿后，在空格里点选数字来标记或取消候选数。填对后，同一行、列、宫中的相应草稿会自动清除。撤回可恢复上一步。',
         keys: '方向键移动 · 1–9 填数 · N 草稿 · H 提示 · Z 撤回 · Delete 擦除 · 空格暂停',
@@ -160,6 +162,7 @@ const messages = {
         colorAmber: '黃色', colorBlue: '藍色', colorPink: '粉色', colorGreen: '綠色', colorPurple: '紫色', colorOrange: '橙色',
         pause: '暫停', paused: '遊戲已暫停', resume: '繼續遊戲', close: '關閉', cancel: '取消',
         start: '開始遊戲', confirm: '開始新遊戲將取代目前的進度。',
+        abandonGame: '確定要放棄目前的進度，開始新遊戲嗎？',
         rules: '在每一橫列、每一直行和每個 3×3 宮內填入 1–9，數字不能重複。數字鍵右下角的小數字表示尚需填入的個數。',
         pencil: '開啟草稿後，在空格中點選數字來標記或取消候選數。填對後會自動清除相關的草稿。按復原可回到上一步。',
         keys: '方向鍵移動 · 1–9 填數 · N 草稿 · H 提示 · Z 復原 · Delete 擦除 · 空白鍵暫停',
@@ -212,6 +215,7 @@ const messages = {
         colorAmber: '黄', colorBlue: '青', colorPink: 'ピンク', colorGreen: '緑', colorPurple: '紫', colorOrange: 'オレンジ',
         pause: '一時停止', paused: '一時停止中', resume: '再開', close: '閉じる', cancel: 'キャンセル',
         start: '開始する', confirm: '新しいゲームを始めると、現在の進行状況は失われます。',
+        abandonGame: '現在の進行状況を破棄して、新しいゲームを始めますか？',
         rules: '各行、各列、各 3×3 ブロックに 1–9 を一度ずつ入れます。キーの右下の数字は残りの個数です。',
         pencil: 'メモをオンにして候補を追加・削除します。正解すると同じ行、列、ブロックの該当するメモが消えます。「戻す」で元に戻せます。',
         keys: '矢印で移動 · 1–9 入力 · N メモ · H ヒント · Z 戻す · Delete 消す · スペース 一時停止',
@@ -1569,6 +1573,11 @@ function launch(entries) {
     const loadedGames = new Map();
     const bundlePromises = new Map();
     const lobby = get('#lobby');
+    document.addEventListener('pointerdown', event => {
+        const open = lobby.querySelector('.feature.is-open');
+        if (open && !open.contains(event.target))
+            open.classList.remove('is-open');
+    });
     const allViews = new Set(entries.map(e => e.view));
     function categoryLabel(cat) {
         switch (cat) {
@@ -1659,21 +1668,51 @@ function launch(entries) {
             const isResumable = loaded ? loaded.resumable() : entry.resumable();
             const card = document.createElement('article');
             card.className = 'feature panel';
+            card.dataset.game = entry.id;
             const copy = document.createElement('div');
             copy.className = 'copy';
             const h2 = document.createElement('h2');
             h2.textContent = titleText;
-            const link = document.createElement('a');
-            link.className = 'play';
-            link.href = '#' + entry.id;
-            link.textContent = isResumable ? t.resume : t.play;
-            link.insertAdjacentHTML('beforeend', '<svg><use href="#arrowRight"/></svg>');
-            copy.append(h2, link);
-            const art = document.createElement('a');
+            const controls = document.createElement('div');
+            controls.className = 'lobby-actions';
+            const play = document.createElement('a');
+            play.href = '#' + entry.id;
+            play.className = 'play';
+            play.textContent = isResumable ? t.resume : t.play;
+            play.setAttribute('aria-label', titleText + ' · ' + play.textContent);
+            play.insertAdjacentHTML('beforeend', '<svg><use href="#arrowRight"/></svg>');
+            controls.append(play);
+            if (isResumable) {
+                const start = document.createElement('button');
+                start.type = 'button';
+                start.className = 'play';
+                start.textContent = t.play;
+                start.setAttribute('aria-label', titleText + ' · ' + t.play);
+                start.onclick = () => {
+                    modal(titleText + ' · ' + t.newGame);
+                    paragraph(t.abandonGame);
+                    action(t.cancel, closeModal).className = 'choice';
+                    action(t.start, () => {
+                        history.pushState(null, '', play.hash);
+                        route(true);
+                    });
+                };
+                controls.append(start);
+            }
+            card.onclick = event => {
+                if (controls.contains(event.target))
+                    return;
+                const pointer = event.pointerType;
+                const mouse = pointer ? pointer === 'mouse' : matchMedia('(hover: hover)').matches;
+                if (mouse || card.classList.contains('is-open'))
+                    play.click();
+                else
+                    card.classList.add('is-open');
+            };
+            copy.append(h2, controls);
+            const art = document.createElement('div');
             art.className = 'art';
-            art.href = link.href;
-            art.setAttribute('aria-label', titleText);
-            art.tabIndex = -1;
+            art.setAttribute('aria-hidden', 'true');
             art.append(loaded ? loaded.preview() : entry.preview());
             card.append(copy, art);
             grid.append(card);
@@ -1743,7 +1782,7 @@ function launch(entries) {
         lastLaunchKey = launchKey;
         game.launch?.(options);
     }
-    function route() {
+    function route(startNew = false) {
         const token = ++routeToken;
         closeModal();
         current?.leave();
@@ -1770,16 +1809,22 @@ function launch(entries) {
             window.scrollTo(0, 0);
             return;
         }
-        const cached = loadedGames.get(entry.id);
-        if (cached) {
+        function showGame(game) {
             notice.hidden = true;
-            current = cached;
-            applyLaunchIfNeeded(cached, launchOptions, launchKey);
-            const view = cached.view ?? cached.id;
+            current = game;
+            if (!startNew)
+                applyLaunchIfNeeded(game, launchOptions, launchKey);
+            const view = game.view ?? game.id;
             for (const id of allViews)
                 get('#' + id).hidden = id !== view;
             render();
             window.scrollTo(0, 0);
+            if (startNew)
+                game.newGame?.();
+        }
+        const cached = loadedGames.get(entry.id);
+        if (cached) {
+            showGame(cached);
             return;
         }
         hideAllViews();
@@ -1789,14 +1834,7 @@ function launch(entries) {
         void ensureEntryLoaded(entry).then(game => {
             if (token !== routeToken)
                 return;
-            notice.hidden = true;
-            current = game;
-            applyLaunchIfNeeded(game, launchOptions, launchKey);
-            const view = game.view ?? game.id;
-            for (const id of allViews)
-                get('#' + id).hidden = id !== view;
-            render();
-            window.scrollTo(0, 0);
+            showGame(game);
         }).catch(() => {
             if (token !== routeToken)
                 return;
@@ -2209,8 +2247,8 @@ function launch(entries) {
     } });
     colorScheme?.addEventListener?.('change', () => { if (themePrefs.mode === 'auto')
         syncTheme(); });
-    window.addEventListener('hashchange', route);
-    window.addEventListener('popstate', route);
+    window.addEventListener('hashchange', () => route());
+    window.addEventListener('popstate', () => route());
     setupVersionCheck();
     route();
 }

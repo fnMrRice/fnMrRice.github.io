@@ -595,28 +595,39 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
 }
 .pz-preview { width:100%;height:100%;display:block }
 .feature {
+  cursor:pointer;
   display:flex;flex-direction:column-reverse;align-items:center;justify-content:space-between;overflow:hidden;
   padding:18px 16px 14px;gap:14px;border-radius:16px;container-type:inline-size;background:var(--surface)
 }
 .copy { width:100%;flex:1;position:relative;display:flex;flex-direction:column;align-items:center;text-align:center }
 .copy h2 { font:bold 17px/1.3 "Songti SC",SimSun,Georgia,serif;letter-spacing:.03em;margin:0 }
 :lang(en) .copy h2 {letter-spacing:-.02em}
+.lobby-actions {
+  display:grid;gap:6px;width:100%;pointer-events:none;
+  position:absolute;bottom:calc(100% + 6px);z-index:1;opacity:0;transform:translateY(4px);
+  transition:opacity .15s,transform .15s
+}
+.feature:is(.is-open,:has(:focus-visible)) .lobby-actions { opacity:1;transform:none;pointer-events:auto }
+@media (hover:hover) {
+  .feature:hover .lobby-actions { opacity:1;transform:none;pointer-events:auto }
+}
 .play {
   width:100%;gap:8px;padding:0 12px;background:var(--deep);color:white;height:34px;
-  border-radius:10px;font-size:13px;font-weight:600;margin-top:12px;box-shadow:0 3px 8px rgb(0 0 0 / .1);transition:transform .2s
+  border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 3px 8px rgb(0 0 0 / .1)
 }
+button.play { background:var(--surface);color:var(--ink);border:1px solid var(--line) }
+button.play:hover { background:var(--wash);color:var(--accent) }
 .play svg { width:16px;height:16px }
 .art { width:112px;position:relative;display:block;flex:none }
 .preview { width:100%; aspect-ratio:1;display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(9,1fr);background:var(--surface);
   border:2px solid var(--grid);box-shadow:0 0 0 3px var(--surface),0 3px 0 3px var(--match),0 8px 16px rgb(0 0 0 / .14);
   transform:rotate(6deg);border-radius:6px;overflow:hidden;transition:transform .24s }
 .preview .cell { font-size:9px;display:grid;place-items:center }
-.art[href$="#sudoku"]::after {content:"";width:5.2%;height:75%;position:absolute;right:2%;bottom:-13%;border-radius:6px;
+.feature[data-game="sudoku"] .art::after {content:"";width:5.2%;height:75%;position:absolute;right:2%;bottom:-13%;border-radius:6px;
   transform:rotate(32deg);background:linear-gradient(90deg,var(--deep) 32%,var(--entry) 33% 70%,var(--deep) 71%);
   box-shadow:inset 0 2px #eab565,inset 0 4px var(--deep),inset 0 5px #eab565,inset 0 -2px #1c3535,inset 0 -8px #f1cd94;
   clip-path:polygon(0 0,100% 0,100% 90%,50% 100%,0 90%)}
 .art:hover .preview,.art:hover .pz-preview-wrap,.feature:hover .preview,.feature:hover .pz-preview-wrap {transform:rotate(2deg) translateY(-3px)}
-.play:hover {transform:translateY(-2px)}
 @media(max-width:860px) {
   .lobby-grid { grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px }
   .art { width:100px }
@@ -633,7 +644,7 @@ a { text-decoration:none; color:inherit; touch-action:manipulation }
   .lobby-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .feature {gap:10px;padding:14px 12px 12px;border-radius:14px}
   .copy h2 {font-size:15px;margin:0}
-  .play {margin-top:8px;height:32px;font-size:12px;gap:6px;border-radius:9px;padding:0 10px}
+  .play {height:32px;font-size:12px;gap:6px;border-radius:9px;padding:0 10px}
   .play svg {width:14px;height:14px}
   .art {width:min(74%,90px)}
   .preview .cell {font-size:8px}
