@@ -7192,8 +7192,13 @@ var Rubik;
         function availableMethods() {
             if (!puzzle)
                 return Rubik.solveMethods(n);
-            if (isSqPuzzle(puzzle) || puzzle.id === 'mirror')
+            if (puzzle.id === 'mirror')
                 return ['layer', 'fast'];
+            if (isSqPuzzle(puzzle)) {
+                const formula = puzzle.id === 'sq0_2' || puzzle.id === 'sq0_3' ||
+                    isSq1Puzzle(puzzle) || isSuperSqPuzzle(puzzle);
+                return formula ? ['layer', 'fast'] : ['fast'];
+            }
             return [];
         }
         function refreshMethods() {
@@ -7209,7 +7214,7 @@ var Rubik;
                 methodSelect.replaceChildren();
                 return;
             }
-            method = available.find(id => id === preferred) ?? 'layer';
+            method = available.find(id => id === preferred) ?? (available.includes('layer') ? 'layer' : available[0]);
             methodSelect.replaceChildren(...available.map(id => new Option(names[id], id)));
             methodSelect.value = method;
         }

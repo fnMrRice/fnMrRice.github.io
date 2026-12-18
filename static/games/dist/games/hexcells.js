@@ -2540,25 +2540,47 @@ function hexcellsGame() {
             return;
         const vRect = viewport.getBoundingClientRect();
         const bRect = board.getBoundingClientRect();
-        const px = clientX !== undefined ? clientX : vRect.left + viewport.clientWidth / 2;
-        const py = clientY !== undefined ? clientY : vRect.top + viewport.clientHeight / 2;
-        const ox = px - vRect.left;
-        const oy = py - vRect.top;
+        const cx = vRect.left + viewport.clientWidth / 2;
+        const cy = vRect.top + viewport.clientHeight / 2;
+        const onBoard = clientX !== undefined && clientY !== undefined &&
+            clientX >= bRect.left && clientX <= bRect.right &&
+            clientY >= bRect.top && clientY <= bRect.bottom;
+        const px = onBoard ? clientX : cx;
+        const py = onBoard ? clientY : cy;
         const rx = bRect.width > 0 ? (px - bRect.left) / bRect.width : 0.5;
         const ry = bRect.height > 0 ? (py - bRect.top) / bRect.height : 0.5;
         zoom = target;
         syncCanvasSize();
-        if (!isDesktopLayout() && zoom === 1) {
-            viewport.scrollTo(0, 0);
-            clampBoardPan();
+        // Return to the default view from either layout so the board is centered again.
+        if (zoom === 1) {
+            viewport.scrollLeft = 0;
+            viewport.scrollTop = 0;
+            panX = 0;
+            panY = 0;
+            applyPanTransform();
+            scheduleDraw();
+            return;
         }
-        else {
-            const targetSL = rx * board.offsetWidth - ox;
-            const targetST = ry * board.offsetHeight - oy;
-            viewport.scrollLeft = Math.max(0, targetSL);
-            viewport.scrollTop = Math.max(0, targetST);
-            panX = viewport.scrollLeft - targetSL;
-            panY = viewport.scrollTop - targetST;
+        // The flex-centered board cannot always be repositioned through scrollLeft,
+        // so measure its untransformed layout first and move it with pan instead.
+        viewport.scrollLeft = 0;
+        viewport.scrollTop = 0;
+        panX = 0;
+        panY = 0;
+        applyPanTransform();
+        const baseRect = board.getBoundingClientRect();
+        panX = px - (baseRect.left + rx * baseRect.width);
+        panY = py - (baseRect.top + ry * baseRect.height);
+        clampBoardPan();
+        // The transform can introduce scrollbars and re-center the flex layout
+        // after the measurement above; correct that shift once so the cursor
+        // keeps pointing at the same cell.
+        const settled = board.getBoundingClientRect();
+        const fixX = px - (settled.left + rx * settled.width);
+        const fixY = py - (settled.top + ry * settled.height);
+        if (Math.abs(fixX) > 0.5 || Math.abs(fixY) > 0.5) {
+            panX += fixX;
+            panY += fixY;
             clampBoardPan();
         }
         scheduleDraw();

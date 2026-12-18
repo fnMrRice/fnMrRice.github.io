@@ -192,6 +192,27 @@ h2 { font-size:22px }
 #content { display:grid;gap:12px;margin-top:17px }
 #content p { font-size:15px;line-height:1.75;color:var(--muted) }
 #content button { height:48px; font-size:16px; border-radius:12px }
+.mine-help-section { display:grid; gap:6px }
+.mine-help-section h3 { margin:4px 0 0; font-size:15px; color:var(--accent) }
+.mine-pref { display:grid; gap:10px }
+.mine-pref-title { font-weight:600; font-size:15px }
+.mine-pref label { display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:600; cursor:pointer }
+.mine-pref input { accent-color:var(--accent); width:22px; height:22px; cursor:pointer }
+.mine-pref small { color:var(--muted); font-size:13px; line-height:1.6 }
+#content .mine-options { display:flex; border:0; margin:0; padding:0; gap:5px; min-width:0 }
+.mine-options legend { padding:0; font-weight:600; margin-bottom:9px }
+#content .mine-options button {
+  flex:1; min-width:0; height:62px; font-size:14px; flex-direction:column; gap:3px;
+  background:var(--key); border-radius:10px; font-weight:600;
+}
+#content .mine-options button[aria-pressed=true] { background:var(--deep); color:white }
+.mine-options small { font-size:12px; font-weight:400; font-variant-numeric:tabular-nums }
+#content .mine-summary { color:var(--accent); font-size:14px }
+@media(max-width:390px) {
+  dialog:has(.mine-options) { width:95vw; padding:16px }
+  #content .mine-options button { font-size:13px }
+  .mine-options small { font-size:11px }
+}
 dialog:has(.record-header,.record-settings) { width:min(94vw,470px);padding:clamp(14px,4vw,24px) }
 .record-header { font-weight:600 }
 #content .record-header button { height:34px;padding:0 10px;font-size:14px;gap:5px;background:var(--key);color:var(--accent) }

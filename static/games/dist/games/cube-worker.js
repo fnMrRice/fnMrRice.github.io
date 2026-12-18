@@ -6194,104 +6194,360 @@ var TwistySolver;
         return allowFormula ? { moves: allMoves, stages } : { moves: p.simplify(allMoves), stages: [] };
     }
     TwistySolver.solveSqMultiStaged = solveSqMultiStaged;
+    const sq2Mod = (x) => ((x % 12) + 12) % 12;
+    function sq2RingP(s) {
+        const n = s.slice();
+        for (let k = 0; k < 6; k++) {
+            n[k] = s[12 + 5 - k];
+            n[12 + k] = s[5 - k];
+        }
+        return n;
+    }
+    function sq2RingR(s, u, d) {
+        const n = new Array(24);
+        for (let k = 0; k < 12; k++) {
+            n[k] = s[sq2Mod(k + u)];
+            n[12 + k] = s[12 + sq2Mod(k - d)];
+        }
+        return n;
+    }
+    function sq2ConjA(s, u, d) {
+        s = sq2RingR(s, u, d);
+        s = sq2RingP(s);
+        s = sq2RingR(s, -1, 0);
+        s = sq2RingP(s);
+        s = sq2RingR(s, -1, 0);
+        s = sq2RingP(s);
+        s = sq2RingR(s, 1, 0);
+        s = sq2RingP(s);
+        return sq2RingR(s, -u, -d);
+    }
+    function solveSq2Fast(id, input) {
+        const p = Twisty.getPuzzle(id);
+        if (p.isSolved(input))
+            return [];
+        const layers = Number(id.slice(4));
+        const pairs = Math.floor(layers / 2);
+        const hasMid = layers % 2 === 1;
+        const moves = [];
+        const slash = () => { moves.push(SQ1_SLASH_MOVE); };
+        const pairMove = (pair, u, d) => {
+            const uu = sq2Mod(u);
+            const dd = sq2Mod(d);
+            if (uu || dd)
+                moves.push(Twisty.sqMultiPairMove(pair, uu > 6 ? uu - 12 : uu, dd > 6 ? dd - 12 : dd));
+        };
+        const emitA = (plans) => {
+            for (let i = 0; i < pairs; i++) {
+                const [u, d] = plans[i];
+                pairMove(i, u, d);
+            }
+            slash();
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, -1, 0);
+            slash();
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, -1, 0);
+            slash();
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, 1, 0);
+            slash();
+            for (let i = 0; i < pairs; i++) {
+                const [u, d] = plans[i];
+                pairMove(i, -u, -d);
+            }
+            for (let i = 0; i < pairs; i++) {
+                const [u, d] = plans[i];
+                rings[i] = sq2ConjA(rings[i], sq2Mod(u), sq2Mod(d));
+            }
+        };
+        let rings = Array.from({ length: pairs }, (_, i) => input.slice(i * 24, i * 24 + 24));
+        let mid = hasMid ? (input[pairs * 24] ?? 0) : 0;
+        if (mid === 1) {
+            slash();
+            rings = rings.map(sq2RingP);
+            mid = 0;
+        }
+        const choose = (s) => ({
+            tw: s.findIndex(v => v >= 12),
+            bw: s.slice(12).findIndex(v => v < 12),
+            bc: s.slice(12).findIndex(v => v >= 12),
+        });
+        const plan = (s) => {
+            const c = choose(s);
+            const k = s.slice(0, 12).filter(v => v >= 12).length;
+            if (k === 0) {
+                const c1 = choose(sq2ConjA(s, 0, 0));
+                if (c1.tw < 0 || c1.bw < 0)
+                    throw Error('SQ-2 neutral A failed');
+                return [[0, 0], [sq2Mod(c1.tw - 5), sq2Mod(-c1.bw)]];
+            }
+            if (k === 1) {
+                const b = c.bc >= 0 ? c.bc : 0;
+                const u = sq2Mod(c.tw - 5), d = sq2Mod(-b);
+                const c1 = choose(sq2ConjA(s, u, d));
+                if (c1.tw < 0 || c1.bw < 0)
+                    throw Error('SQ-2 k=1 A failed');
+                return [[u, d], [sq2Mod(c1.tw - 5), sq2Mod(-c1.bw)]];
+            }
+            const u = sq2Mod(c.tw - 5), d = sq2Mod(-c.bw);
+            const c1 = choose(sq2ConjA(s, u, d));
+            if (c1.tw < 0 || c1.bw < 0)
+                throw Error('SQ-2 second wrong pair missing');
+            return [[u, d], [sq2Mod(c1.tw - 5), sq2Mod(-c1.bw)]];
+        };
+        let guard = 0;
+        while (rings.some(s => s.slice(0, 12).some(v => v >= 12))) {
+            if (++guard > 8)
+                throw Error('SQ-2 colour phase did not converge');
+            const plans = rings.map(plan);
+            emitA(plans.map(x => x[0]));
+            emitA(plans.map(x => x[1]));
+        }
+        function ringPlan(a, base, wantedParity) {
+            let best = null;
+            for (let c = 0; c < 12; c++) {
+                const ord = a.map(v => sq2Mod(v - base - c));
+                let inv = 0;
+                for (let i = 0; i < 12; i++)
+                    for (let j = i + 1; j < 12; j++)
+                        if (ord[i] > ord[j])
+                            inv++;
+                if ((inv & 1) !== wantedParity)
+                    continue;
+                if (!best || inv < best.inv)
+                    best = { c, inv };
+            }
+            if (!best)
+                throw Error('SQ-2 no rotated target parity');
+            const arr = a.slice();
+            const seq = [];
+            for (let i = 0; i < 12; i++) {
+                const target = base + sq2Mod(i + best.c);
+                let q = arr.indexOf(target, i);
+                if (q < 0)
+                    throw Error('SQ-2 ring target missing');
+                while (q > i) {
+                    const t = arr[q - 1];
+                    arr[q - 1] = arr[q];
+                    arr[q] = t;
+                    seq.push(q);
+                    q--;
+                }
+            }
+            return { c: best.c, inv: best.inv, seq };
+        }
+        let best = null;
+        for (let parity = 0; parity < 2; parity++) {
+            const tops = rings.map(s => ringPlan(s.slice(0, 12), 0, parity));
+            const bots = rings.map(s => ringPlan(s.slice(12), 12, parity));
+            const Rlen = Math.max(...tops.map(x => x.inv), ...bots.map(x => x.inv));
+            if (!best || Rlen < best.Rlen)
+                best = { parity, tops, bots, Rlen };
+        }
+        for (const seq of [...best.tops.map(x => x.seq), ...best.bots.map(x => x.seq)]) {
+            while (seq.length < best.Rlen)
+                seq.push(1, 1);
+        }
+        for (let r = 0; r < best.Rlen; r++) {
+            const us = best.tops.map(x => sq2Mod(x.seq[r]));
+            const ds = best.bots.map(x => sq2Mod(12 - x.seq[r]));
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, us[i], ds[i]);
+            slash();
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, -1, 0);
+            slash();
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, 1, 1);
+            slash();
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, 0, -1);
+            slash();
+            for (let i = 0; i < pairs; i++)
+                pairMove(i, -us[i], -ds[i]);
+        }
+        for (let i = 0; i < pairs; i++) {
+            pairMove(i, -best.tops[i].c, best.bots[i].c);
+        }
+        if (!p.isSolved(p.applyMoves(input, moves)))
+            throw Error(id + ' unsolved');
+        return moves;
+    }
+    TwistySolver.solveSq2Fast = solveSq2Fast;
+    const SQ0_N = 40320;
+    const SQ0_FACT = [1, 1, 2, 6, 24, 120, 720, 5040];
+    function sq0Rank(p) {
+        let r = 0;
+        for (let i = 0; i < 8; i++) {
+            let c = 0;
+            for (let j = i + 1; j < 8; j++)
+                if (p[j] < p[i])
+                    c++;
+            r += c * SQ0_FACT[7 - i];
+        }
+        return r;
+    }
+    function sq0Perms() {
+        const out = [];
+        for (let idx = 0; idx < SQ0_N; idx++) {
+            let x = idx;
+            const avail = [0, 1, 2, 3, 4, 5, 6, 7];
+            const p = [];
+            for (let i = 0; i < 8; i++) {
+                const f = SQ0_FACT[7 - i];
+                p.push(avail.splice(Math.floor(x / f), 1)[0]);
+                x %= f;
+            }
+            out.push(p);
+        }
+        return out;
+    }
+    let sq0TablesCache = null;
+    function sq0Tables() {
+        if (sq0TablesCache)
+            return sq0TablesCache;
+        const rot = new Uint16Array(SQ0_N * 16);
+        const slash = new Uint16Array(SQ0_N);
+        const perms = sq0Perms();
+        for (let i = 0; i < SQ0_N; i++) {
+            const p = perms[i];
+            for (let u = 0; u < 4; u++) {
+                for (let d = 0; d < 4; d++) {
+                    const q = p.slice();
+                    for (let k = 0; k < 4; k++) {
+                        q[k] = p[(k + u) & 3];
+                        q[4 + k] = p[4 + ((k - d + 4) & 3)];
+                    }
+                    rot[i * 16 + u * 4 + d] = sq0Rank(q);
+                }
+            }
+            const q = p.slice();
+            q[0] = p[5];
+            q[1] = p[4];
+            q[4] = p[1];
+            q[5] = p[0];
+            slash[i] = sq0Rank(q);
+        }
+        sq0TablesCache = { rot, slash };
+        return sq0TablesCache;
+    }
+    function sq0Layers(start, maxK) {
+        const { rot, slash } = sq0Tables();
+        let frontier = new Uint8Array(SQ0_N).fill(255);
+        frontier[start] = 0;
+        const layers = [];
+        const goal = sq0Rank([0, 1, 2, 3, 4, 5, 6, 7]);
+        for (let g = 0; g <= maxK; g++) {
+            const best = new Uint8Array(SQ0_N).fill(255);
+            const pre = new Uint16Array(SQ0_N);
+            const choice = new Uint8Array(SQ0_N);
+            for (let x = 0; x < SQ0_N; x++) {
+                const base = frontier[x];
+                if (base === 255)
+                    continue;
+                const off = x * 16;
+                for (let r = 0; r < 16; r++) {
+                    const y = rot[off + r];
+                    const c = base + (r ? 1 : 0);
+                    if (c < best[y]) {
+                        best[y] = c;
+                        pre[y] = x;
+                        choice[y] = r;
+                    }
+                }
+            }
+            layers.push({ cost: best[goal], pre, choice });
+            if (g === maxK)
+                break;
+            const next = new Uint8Array(SQ0_N).fill(255);
+            for (let x = 0; x < SQ0_N; x++) {
+                const c = best[x];
+                if (c === 255)
+                    continue;
+                const y = slash[x];
+                if (c < next[y])
+                    next[y] = c;
+            }
+            frontier = next;
+        }
+        return layers;
+    }
     function solveSq0(id, input) {
         const p = Twisty.getPuzzle(id);
         if (p.isSolved(input))
             return [];
-        const hasMid = id === 'sq0_3';
-        const keyOf = (s) => hasMid ? s.join(',') : s.slice(0, 8).join(',');
-        const allUd = [];
-        for (const u of [0, 1, -1, 2]) {
-            for (const d of [0, 1, -1, 2]) {
-                if (u || d)
-                    allUd.push(Twisty.sq0PairMove(0, u, d));
-            }
-        }
-        // Check 0-slash alignment first
-        for (const m of allUd) {
-            if (p.isSolved(p.applyMove(input, m)))
-                return [m];
-        }
-        const fwd = new Map();
-        const bwd = new Map();
-        const goal = p.solved();
-        const startKey = keyOf(input), goalKey = keyOf(goal);
-        fwd.set(startKey, { state: input, step: [] });
-        bwd.set(goalKey, { state: goal, step: [] });
-        // Also seed goal with all 0-slash (u,d) twists for fast meeting
-        let fq = [startKey], bq = [goalKey];
-        const trace = (map, k) => {
-            const chunks = [];
-            let cur = k;
-            while (cur) {
-                const node = map.get(cur);
-                if (node.step.length)
-                    chunks.push(node.step);
-                cur = node.prev;
-            }
-            chunks.reverse();
-            return chunks.flat();
-        };
-        const expand = (queue, mine, other, isFwd) => {
-            const nextQ = [];
-            for (const k of queue) {
-                const s = mine.get(k).state;
-                for (const u of [0, 1, -1, 2]) {
-                    for (const d of [0, 1, -1, 2]) {
-                        const step = [];
-                        let ns = s;
-                        if (u || d) {
-                            const m = Twisty.sq0PairMove(0, u, d);
-                            step.push(m);
-                            ns = p.applyMove(ns, m);
-                        }
-                        step.push(SQ1_SLASH_MOVE);
-                        ns = p.applyMove(ns, SQ1_SLASH_MOVE);
-                        const nk = keyOf(ns);
-                        if (other.has(nk)) {
-                            const a = isFwd ? [...trace(mine, k), ...step] : [...trace(other, nk), ...p.invert([...trace(mine, k), ...step])];
-                            const b = isFwd ? p.invert(trace(other, nk)) : [];
-                            return p.simplify([...a, ...b]);
-                        }
-                        // Also check if a final (u,d) reaches any state in `other`
-                        for (const endM of allUd) {
-                            const es = p.applyMove(ns, endM);
-                            const ek = keyOf(es);
-                            if (other.has(ek)) {
-                                const full = [...trace(mine, k), ...step, endM];
-                                return isFwd
-                                    ? p.simplify([...full, ...p.invert(trace(other, ek))])
-                                    : p.simplify([...trace(other, ek), ...p.invert(full)]);
-                            }
-                        }
-                        if (!mine.has(nk)) {
-                            mine.set(nk, { state: ns, prev: k, step });
-                            nextQ.push(nk);
-                        }
-                    }
+        const layers = Number(id.slice(4));
+        const pairs = Math.floor(layers / 2);
+        const hasMid = layers % 2 === 1;
+        const mid = input[pairs * 8] ?? 0;
+        const maxK = 16;
+        const perPair = Array.from({ length: pairs }, (_, pair) => {
+            const start = input.slice(pair * 8, pair * 8 + 8).map(v => v - pair * 8);
+            return { start: sq0Rank(start), layers: sq0Layers(sq0Rank(start), maxK) };
+        });
+        let best = null;
+        for (let k = 0; k <= maxK; k++) {
+            if (hasMid && ((mid + k) & 1) !== 0)
+                continue;
+            let total = k;
+            let ok = true;
+            for (const pair of perPair) {
+                const cost = pair.layers[k].cost;
+                if (cost === 255) {
+                    ok = false;
+                    break;
                 }
+                total += cost;
             }
-            queue.length = 0;
-            queue.push(...nextQ);
-            return null;
-        };
-        for (let depth = 0; depth < 6; depth++) {
-            const res = fq.length <= bq.length
-                ? expand(fq, fwd, bwd, true)
-                : expand(bq, bwd, fwd, false);
-            if (res)
-                return res;
+            if (ok && (!best || total < best.total))
+                best = { k, total };
         }
-        throw Error(id + ' search limit reached');
+        if (!best)
+            throw Error(id + ' search limit reached');
+        const { slash } = sq0Tables();
+        const gap = Array.from({ length: best.k + 1 }, () => new Array(pairs).fill(null));
+        for (let pair = 0; pair < pairs; pair++) {
+            const { start, layers: pairLayers } = perPair[pair];
+            let s = sq0Rank([0, 1, 2, 3, 4, 5, 6, 7]);
+            for (let g = best.k; g >= 0; g--) {
+                const layer = pairLayers[g];
+                const r = layer.choice[s];
+                const a = layer.pre[s];
+                if (r) {
+                    const u = r >> 2;
+                    const d = r & 3;
+                    gap[g][pair] = Twisty.sq0PairMove(pair, u === 3 ? -1 : u, d === 3 ? -1 : d);
+                }
+                if (g > 0)
+                    s = slash[a];
+                else if (a !== start)
+                    throw Error(id + ' bad DP path');
+            }
+        }
+        const moves = [];
+        for (let g = 0; g <= best.k; g++) {
+            for (let pair = 0; pair < pairs; pair++) {
+                const mv = gap[g][pair];
+                if (mv)
+                    moves.push(mv);
+            }
+            if (g < best.k)
+                moves.push(SQ1_SLASH_MOVE);
+        }
+        if (!p.isSolved(p.applyMoves(input, moves)))
+            throw Error(id + ' unsolved');
+        return moves;
     }
     TwistySolver.solveSq0 = solveSq0;
     function solveSq0Staged(id, input, allowFormula = true) {
         const p = Twisty.getPuzzle(id);
         if (p.isSolved(input))
             return { moves: [], stages: [] };
-        if (!allowFormula)
+        if (!allowFormula || id === 'sq0_4' || id === 'sq0_5' || id === 'sq0_6') {
             return { moves: solveSq0(id, input), stages: [] };
-        // Stage 1: solve all 8 corners (ignoring equator parity)
+        }
+        // Stage 1: solve the eight corners of one layer (ignoring equator parity)
         const cMoves = solveSq0('sq0_2', input);
         const allMoves = [...cMoves];
         const stages = [];
@@ -6362,7 +6618,15 @@ var TwistySolver;
             case 'morph2': return { moves: solveMorph2(state), stages: [] };
             case 'mastermorphix': return { moves: solveMastermorphix(state), stages: [] };
             case 'sq0_2':
-            case 'sq0_3': return solveSq0Staged(puzzle, state, formula);
+            case 'sq0_3':
+            case 'sq0_4':
+            case 'sq0_5':
+            case 'sq0_6': return solveSq0Staged(puzzle, state, formula);
+            case 'sq2_2':
+            case 'sq2_3':
+            case 'sq2_4':
+            case 'sq2_5':
+            case 'sq2_6': return { moves: solveSq2Fast(puzzle, state), stages: [] };
             case 'sq1': return solveSq1Staged(state, formula);
             case 'sq2':
             case 'sq1_2': return solveSq2Staged(state, formula);
