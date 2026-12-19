@@ -23,6 +23,10 @@ var Net;
         return m;
     }
     Net.rotateCW = rotateCW;
+    // The order must depend only on pipe shape, even while the player rotates a piece.
+    function rotations(mask) {
+        return [...new Set([0, 1, 2, 3].map(k => rotateCW(mask, k)))].sort((a, b) => a - b);
+    }
     function generate(difficulty, rawSeed) {
         const seed = PuzzleCore.normalizeSeed(rawSeed);
         const n = SIZES[difficulty].n;
@@ -150,6 +154,178 @@ var Net;
         return { powered, poweredCount, totalCells: total, hasLoop, solved };
     }
     Net.evaluate = evaluate;
+    const arrows = ['↑', '→', '↓', '←'];
+    const show = (mask) => arrows.filter((_, d) => mask & (1 << d)).join('');
+    const facing = (d) => 1 << ((d + 2) % 4);
+    /**
+     * A piece may face only a neighbor that can reciprocate. Reject a cycle of
+     * mandatory edges or a cut with no possible edge back to the hub.
+     */
+    function propagate(domains, neighbors, root, onFixed) {
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const [i, domain] of domains.entries()) {
+                const kept = domain.filter(mask => neighbors[i].every((j, d) => {
+                    const open = !!(mask & (1 << d));
+                    return j < 0 ? !open : domains[j].some(other => !!(other & facing(d)) === open);
+                }));
+                if (!kept.length)
+                    return { type: 'empty', index: i };
+                if (kept.length === domain.length)
+                    continue;
+                domains[i] = kept;
+                if (kept.length === 1)
+                    onFixed?.(i, domain);
+                changed = true;
+            }
+        }
+        const parent = domains.map((_, i) => i);
+        function find(i) {
+            while (parent[i] !== i)
+                i = parent[i];
+            return i;
+        }
+        const reachable = new Set([root]);
+        for (const i of reachable) {
+            for (const [d, j] of neighbors[i].entries()) {
+                if (j < 0 || !domains[i].some(mask => mask & (1 << d)))
+                    continue;
+                reachable.add(j);
+                if (i > j || !domains[i].every(mask => mask & (1 << d)))
+                    continue;
+                const a = find(i), b = find(j);
+                if (a === b)
+                    return { type: 'loop', index: i, neighbor: j };
+                parent[a] = b;
+            }
+        }
+        return reachable.size === domains.length ? null :
+            { type: 'disconnected', index: domains.findIndex((_, i) => !reachable.has(i)) };
+    }
+    /** Derive every hint from the rotatable shapes, board boundary and hub. */
+    function explain(game) {
+        if (game.won || game.status.solved)
+            return null;
+        const { size: n, root } = game.puzzle;
+        const current = game.masks;
+        const domains = current.map(rotations);
+        const neighbors = current.map((_, i) => [
+            i >= n ? i - n : -1, i % n < n - 1 ? i + 1 : -1,
+            i + n < n * n ? i + n : -1, i % n ? i - 1 : -1,
+        ]);
+        const cell = (i) => `R${Math.floor(i / n) + 1}C${i % n + 1}`;
+        const step = (index, target, kind, why) => {
+            const turns = [1, 2, 3].find(k => rotateCW(current[index], k) === target);
+            const rotation = `${cell(index)}  ${show(current[index])} ↻ ×${turns} = ${show(target)}`;
+            return { index, turns, kind, reason: why + '\n' + rotation };
+        };
+        let direct = null;
+        const conflict = propagate(domains, neighbors, root, (i, before) => {
+            const target = domains[i][0];
+            if (direct || target === current[i])
+                return;
+            // Record the neighbors' options at the time of deduction, before using this result.
+            const evidence = neighbors[i].flatMap((j, d) => {
+                if (j < 0)
+                    return [arrows[d] + ' ×'];
+                const options = domains[j];
+                const open = options.every(m => m & facing(d));
+                if (!open && options.some(m => m & facing(d)))
+                    return [];
+                return [`${arrows[d]} ${cell(j)} [${options.map(show).join('/')}] ${open ? '✓' : '×'}`];
+            });
+            direct = step(i, target, 'rule', hintText('管口不能朝外，相邻两格的接口必须匹配。逐格排除后，✓ 必须接通，× 必须封闭。', '管口不能朝外，相鄰兩格的介面必須匹配。逐格排除後，✓ 必須接通，× 必須封閉。', 'No pipe can face outside. Match neighboring ends. After eliminating incompatible rotations, ✓ must connect and × must close.', '外向きは禁止です。隣のマスと合わない向きを順に除くと、✓ は接続、× は閉じる必要があります。') + '\n' + evidence.join('   ') + '\n' + cell(i) + ' [' + before.map(show).join('/') + '] ⇒ ' + show(target));
+        });
+        if (conflict)
+            return null;
+        if (direct)
+            return direct;
+        // Enumerate complete matching, connected, loop-free layouts. A cutoff never proves uniqueness.
+        const completions = [];
+        let budget = 2000;
+        let truncated = false;
+        function search(state) {
+            let next = -1;
+            for (const [i, domain] of state.entries()) {
+                if (domain.length > 1 && (next < 0 || domain.length < state[next].length))
+                    next = i;
+            }
+            if (next < 0) {
+                completions.push(state.map(options => options[0]));
+                return;
+            }
+            for (const mask of state[next]) {
+                if (--budget < 0 || completions.length >= 64) {
+                    truncated = true;
+                    return;
+                }
+                // Propagation replaces entire domains, so other branches can share unchanged arrays.
+                const branch = state.slice();
+                branch[next] = [mask];
+                if (!propagate(branch, neighbors, root))
+                    search(branch);
+                if (truncated)
+                    return;
+            }
+        }
+        search(domains);
+        if (!completions.length)
+            return null;
+        if (!truncated) {
+            const forced = current.findIndex((mask, i) => mask !== completions[0][i]
+                && completions.every(plan => plan[i] === completions[0][i]));
+            if (forced >= 0) {
+                const target = completions[0][forced];
+                const count = completions.length;
+                const rejected = domains[forced].filter(m => m !== target).map(mask => {
+                    const trial = domains.slice();
+                    trial[forced] = [mask];
+                    const fail = propagate(trial, neighbors, root);
+                    const assumption = `${cell(forced)} ${show(mask)} ⇒ `;
+                    if (!fail)
+                        return assumption + hintText('继续尝试其余格的全部方向，完整接法为 0。', '繼續嘗試其餘格的全部方向，完整接法為 0。', 'No completion after testing all remaining rotations.', '残りの向きをすべて試しても完成形は 0 通りです。');
+                    const at = cell(fail.index);
+                    if (fail.type === 'loop')
+                        return assumption + at + '–' + cell(fail.neighbor) + hintText(' 必须接通，但两格已有通路，会成环。', ' 必須接通，但兩格已有通路，會成環。', ' must connect, closing a loop on an existing path.', ' は接続が必要ですが、既存の経路とループになります。');
+                    return assumption + at + (fail.type === 'empty' ? hintText(' 没有能匹配邻格的方向。', ' 沒有能匹配鄰格的方向。', ' has no rotation matching its neighbors.', ' は隣に合う向きがありません。') : hintText(' 已无通往电源的路径。', ' 已無通往電源的路徑。', ' cannot reach the hub.', ' から電源に届きません。'));
+                });
+                return step(forced, target, 'contradiction', hintText(`检查所有剩余方向，接口相配、全盘连通且无环的接法共 ${count} 种。排除其他方向的依据如下。`, `檢查所有剩餘方向，介面相配、全盤連通且無環的接法共 ${count} 種。排除其他方向的依據如下。`, `Testing all rotations gives ${count} connected, loop-free layouts with matching ends. Other directions fail as follows.`, `全方向を試すと、接続が一致して全マスがループなしで通電する配置は ${count} 通りです。他の向きは次の理由で除外できます。`) + '\n' + rejected.join('\n'));
+            }
+        }
+        // Keep the longest viable row-major prefix. Even if only one of several suggested
+        // quarter turns is applied, the prefix never shrinks and the selected branch stays stable.
+        let viable = completions;
+        const premises = [];
+        for (const [i, mask] of current.entries()) {
+            const matching = viable.filter(plan => plan[i] === mask);
+            if (matching.length) {
+                // Only orientations that excluded at least one layout are assumptions.
+                if (matching.length < viable.length) {
+                    premises.push(`${cell(i)} ${show(mask)} (${viable.length} → ${matching.length})`);
+                }
+                viable = matching;
+                continue;
+            }
+            const plan = viable[0];
+            const target = plan[i];
+            const count = completions.length;
+            const left = viable.length;
+            const options = new Set(viable.map(layout => layout[i]));
+            if (!truncated && premises.length && options.size === 1) {
+                const keep = premises.join(' · ');
+                const required = `${cell(i)} ${show(target)}`;
+                return step(i, target, 'conditional', hintText(`全盘连通、接口匹配且无环的完整接法有 ${count} 种。若保留以下方向，接法会依次减少。\n${keep}\n剩下的 ${left} 种都要求 ${required}。改变前提时，这一格还有其他可行方向。`, `全盤連通、介面匹配且無環的完整接法有 ${count} 種。若保留以下方向，接法會依次減少。\n${keep}\n剩下的 ${left} 種都要求 ${required}。改變前提時，這一格還有其他可行方向。`, `There are ${count} connected, loop-free layouts with matching ends. Keeping these rotations narrows them down.\n${keep}\nAll remaining layouts (${left}) require ${required}. Other directions work if earlier rotations change.`, `接続が一致し、ループなしで全マスが通電する配置は ${count} 通りです。次の向きを保つと候補が順に減ります。\n${keep}\n残る ${left} 通りでは必ず ${required} になります。前提を変えれば別の向きも可能です。`));
+            }
+            const links = neighbors[i].flatMap((j, d) => target & (1 << d)
+                ? [`${arrows[d]} ${cell(j)} [${show(plan[j])}]`] : []);
+            const choices = `${cell(i)} [${[...options].map(show).join('/')}]`;
+            const why = truncated ? hintText(`已找到 ${count} 种完整接法，搜索到达上限。这是可行选择，未证明唯一。`, `已找到 ${count} 種完整接法，搜尋達到上限。這是可行選擇，未證明唯一。`, `Search stopped at its limit after finding ${count} layouts. This choice works, but is not proven necessary.`, `${count} 通りの完成形を見つけて探索上限に達しました。これは一例で、唯一とは限りません。`) : hintText(`有 ${count} 种完整接法。按行保留前面已兼容的方向后，还剩 ${left} 种。${choices} 中的方向都可行，以下选其中一种。`, `有 ${count} 種完整接法。按行保留前面已相容的方向後，還剩 ${left} 種。${choices} 中的方向都可行，以下選其中一種。`, `There are ${count} layouts. Keeping compatible earlier tiles in row order leaves ${left}. Any direction in ${choices} works. Here is one option.`, `完成形は ${count} 通りです。行ごとに先頭から合う向きを保つと ${left} 通り残ります。${choices} のどの向きでも完成できるため、ここでは一例を選びます。`);
+            return step(i, target, 'choice', why + '\n' + hintText('这条无环接法能让全盘通电，目标格对接', '這條無環接法能讓全盤通電，目標格對接', 'This loop-free layout powers all tiles. Connect to', '全マスがループなしで通電するこの配置での接続先') + ' ' + links.join('   '));
+        }
+        return null;
+    }
+    Net.explain = explain;
     class Game {
         puzzle;
         masks;
@@ -191,18 +367,7 @@ var Net;
             this.won = false;
         }
         hint() {
-            if (this.won)
-                return null;
-            for (let i = 0; i < this.masks.length; i++) {
-                if (this.masks[i] !== this.puzzle.solutionMasks[i]) {
-                    for (let t = 1; t <= 3; t++) {
-                        if (rotateCW(this.masks[i], t) === this.puzzle.solutionMasks[i]) {
-                            return { index: i, turns: t };
-                        }
-                    }
-                }
-            }
-            return null;
+            return explain(this);
         }
         toJSON() {
             return {
@@ -231,7 +396,7 @@ var Net;
                 return null;
             for (let i = 0; i < obj.masks.length; i++) {
                 const m = obj.masks[i];
-                if (typeof m !== 'number' || !Number.isInteger(m) || m < 1 || m > 15)
+                if (typeof m !== 'number' || !rotations(game.puzzle.initialMasks[i]).includes(m))
                     return null;
                 game.masks[i] = m;
             }
@@ -322,7 +487,8 @@ function netGame() {
                 return null;
             hintIdx = h.index;
             hintAt = performance.now();
-            return tx.netHintRotate;
+            const action = tx.netHintRotate;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, ox, oy } = layout(width, height);

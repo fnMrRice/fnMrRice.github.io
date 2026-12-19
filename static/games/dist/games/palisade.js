@@ -52,6 +52,7 @@ var Palisade;
             edges.push(vEdgeIndex(w, h, r, c));
         return { borderWalls, edges };
     }
+    Palisade.cellEdges = cellEdges;
     function edgeCells(w, h, e) {
         const hc = (h - 1) * w;
         if (e < hc) {
@@ -64,6 +65,7 @@ var Palisade;
         const c = ve % (w - 1);
         return [r * w + c, r * w + c + 1];
     }
+    Palisade.edgeCells = edgeCells;
     function generateEqualPartition(w, h, k, rng) {
         const n = w * h;
         const reg = new Int32Array(n).fill(-1);
@@ -166,7 +168,7 @@ var Palisade;
         }
         return Array.from(reg);
     }
-    function countSolutions(w, h, k, clues, limit = 2, nodeLimit = 30000) {
+    function countSolutions(w, h, k, clues, limit = 2, nodeLimit = 30000, assumption) {
         const n = w * h;
         const eCount = totalEdgeCount(w, h);
         const cInfo = Array.from({ length: n }, (_, i) => cellEdges(w, h, i));
@@ -179,6 +181,8 @@ var Palisade;
             cellAdj[b].push({ nb: a, edge: e });
         }
         const init = new Int8Array(eCount).fill(-1); // -1 unknown, 0 open, 1 wall
+        if (assumption)
+            init[assumption.edge] = assumption.wall ? 1 : 0;
         let solutions = 0;
         let sample = null;
         let nodes = 0;
@@ -499,16 +503,8 @@ var Palisade;
     }
     Palisade.validate = validate;
     function getHint(puzzle, marks) {
-        const eCount = totalEdgeCount(puzzle.width, puzzle.height);
-        for (let e = 0; e < eCount; e++) {
-            if (marks[e] === 1 && puzzle.solutionWalls[e] === 0)
-                return { edge: e, wall: false };
-        }
-        for (let e = 0; e < eCount; e++) {
-            if (puzzle.solutionWalls[e] === 1 && marks[e] !== 1)
-                return { edge: e, wall: true };
-        }
-        return null;
+        const h = PathHints.palisade(puzzle, marks, true);
+        return h && { ...h, edge: h.index, wall: h.on };
     }
     Palisade.getHint = getHint;
 })(Palisade || (Palisade = {}));
@@ -626,12 +622,13 @@ const palisadeGame = () => {
             return true;
         },
         hint: tx => {
-            const h = Palisade.getHint(puzzle, marks);
+            const h = PathHints.palisade(puzzle, marks);
             if (!h)
                 return null;
-            hintEdge = h.edge;
+            hintEdge = h.index;
             hintTimer = performance.now() + 2600;
-            return h.wall ? tx.palisadeHintAdd : tx.palisadeHintRemove;
+            const action = h.on ? tx.palisadeHintAdd : marks[h.index] === 1 ? tx.palisadeHintRemove : tx.loopyHintCross;
+            return h.reason + '\n' + action;
         },
         onPointerDown: (x, y, button, altMode, w, h) => {
             const e = edgeAt(x, y, w, h);

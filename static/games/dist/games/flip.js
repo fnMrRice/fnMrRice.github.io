@@ -75,14 +75,23 @@ var Flip;
             if (rows[i][total] === 1)
                 return null;
         }
-        // Extract particular solution (setting free variables to 0)
-        const taps = [];
-        for (let i = 0; i < r; i++) {
-            const col = pivotCol[i];
-            if (col >= 0 && rows[i][total] === 1)
-                taps.push(col);
+        // The first solution need not be shortest. The shipped 4–6 grids have
+        // at most four free columns. Compare all choices on those boards.
+        const free = Array.from({ length: total }, (_, i) => i).filter(i => !pivotCol.includes(i));
+        let best = null;
+        const combinations = free.length <= 12 ? 2 ** free.length : 1;
+        for (let bits = 0; bits < combinations; bits++) {
+            const chosen = free.filter((_, k) => bits & (1 << k));
+            const taps = [...chosen];
+            for (let i = 0; i < r; i++) {
+                const row = rows[i];
+                if (chosen.reduce((v, c) => v ^ row[c], row[total]))
+                    taps.push(pivotCol[i]);
+            }
+            if (!best || taps.length < best.length)
+                best = taps;
         }
-        return taps;
+        return best;
     }
     Flip.solveGF2 = solveGF2;
     function generate(difficulty, rawSeed) {
@@ -155,10 +164,7 @@ var Flip;
         hint() {
             if (this.won)
                 return null;
-            const sol = solveGF2(this.puzzle.size, this.board);
-            if (!sol || sol.length === 0)
-                return null;
-            return { index: sol[0] };
+            return GridHints.flip(this);
         }
         toJSON() {
             return {
@@ -284,12 +290,13 @@ function flipGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.flip(game);
             if (!h)
                 return null;
             hintIdx = h.index;
             hintAt = performance.now();
-            return tx.flipHintTap;
+            const action = tx.flipHintTap;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, step, ox, oy } = layout(width, height);

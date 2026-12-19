@@ -98,17 +98,21 @@ var Fifteen;
         return dist;
     }
     function getHintTile(size, board) {
+        return analyzeSlide(size, board)?.index ?? -1;
+    }
+    Fifteen.getHintTile = getHintTile;
+    function analyzeSlide(size, board) {
         if (isSolved(board))
-            return -1;
+            return null;
         const blank = board.indexOf(0);
         const br = Math.floor(blank / size);
         const bc = blank % size;
-        // For 3x3, exact BFS shortest move (fast, <= 181440 states, usually <2000 visited)
+        // Only a goal reached before the breadth-first search cutoff certifies a shortest path.
         if (size === 3) {
             const target = solvedBoard(3).join(',');
             const startKey = board.join(',');
             const visited = new Set([startKey]);
-            const q = [{ state: board.slice(), firstMove: -1 }];
+            const q = [{ state: board.slice(), firstMove: -1, depth: 0 }];
             let head = 0;
             while (head < q.length && visited.size < 25000) {
                 const cur = q[head++];
@@ -129,9 +133,9 @@ var Fifteen;
                         continue;
                     const fm = cur.firstMove < 0 ? ni : cur.firstMove;
                     if (key === target)
-                        return fm;
+                        return { index: fm, shortest: cur.depth + 1 };
                     visited.add(key);
-                    q.push({ state: next, firstMove: fm });
+                    q.push({ state: next, firstMove: fm, depth: cur.depth + 1 });
                 }
             }
         }
@@ -146,7 +150,7 @@ var Fifteen;
             const ni = nr * size + nc;
             const next = slideAt(size, board, ni);
             if (isSolved(next))
-                return ni;
+                return { index: ni, shortest: 1 };
             let score = manhattan(size, next);
             // 1 extra ply
             for (const [dr2, dc2] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
@@ -164,9 +168,9 @@ var Fifteen;
                 bestMove = ni;
             }
         }
-        return bestMove;
+        return { index: bestMove, shortest: null, before: manhattan(size, board), bestScore };
     }
-    Fifteen.getHintTile = getHintTile;
+    Fifteen.analyzeSlide = analyzeSlide;
     function generate(difficulty, seed) {
         const actualSeed = seed || PuzzleCore.randomSeed();
         const rng = PuzzleCore.createRng(`fifteen:${difficulty}:${actualSeed}`);
@@ -208,6 +212,7 @@ var Fifteen;
 "use strict";
 const fifteenGame = () => {
     const SAVE_KEY = 'puzzle.fifteen.v1';
+    const HISTORY_LIMIT = 300;
     let puzzle = Fifteen.generate('easy');
     let board = puzzle.initial.slice();
     let history = [];
@@ -221,29 +226,37 @@ const fifteenGame = () => {
         const diff = raw.difficulty === 'easy' || raw.difficulty === 'medium' || raw.difficulty === 'hard'
             ? raw.difficulty : 'easy';
         const p = Fifteen.generate(diff, raw.seed);
-        if (raw.board.length !== p.size * p.size)
+        const validBoard = (value) => Array.isArray(value) && value.length === p.size * p.size &&
+            value.every(tile => Number.isInteger(tile) && tile >= 0 && tile < value.length) &&
+            new Set(value).size === value.length && Fifteen.isSolvable(p.size, value);
+        if (!validBoard(raw.board))
             return false;
         puzzle = p;
-        board = raw.board.map(v => Number(v) || 0);
-        history = [];
+        board = raw.board;
+        history = Array.isArray(raw.history) ? raw.history.slice(-HISTORY_LIMIT).filter(validBoard) : [];
         elapsed = typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed) ? Math.max(0, raw.elapsed) : 0;
         hintTile = -1;
         return true;
     }
+    function resumable() {
+        return !Fifteen.isSolved(board) && board.some((tile, i) => tile !== puzzle.initial[i]);
+    }
     function persist() {
-        save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, board, elapsed });
+        save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, board, history, elapsed, resumable: resumable() });
     }
     loadSave();
+    function rememberBoard() {
+        history.push(board);
+        if (history.length > HISTORY_LIMIT)
+            history.shift();
+    }
     function applySlide(idx) {
         const next = Fifteen.slideAt(puzzle.size, board, idx);
         if (!next)
             return false;
-        history.push(board.slice());
-        if (history.length > 300)
-            history.shift();
+        rememberBoard();
         board = next;
         hintTile = -1;
-        persist();
         return true;
     }
     const controller = {
@@ -253,7 +266,7 @@ const fifteenGame = () => {
         rules: tx => [tx.fifteenRules1, tx.fifteenRules2, tx.fifteenRules3],
         modeLabels: tx => [tx.fifteenModeA, tx.fifteenModeB],
         preview: () => svgPreviewById('fifteen'),
-        resumable: () => !Fifteen.isSolved(board) && history.length > 0,
+        resumable,
         getInfo: tx => {
             const solved = Fifteen.isSolved(board);
             const totalTiles = puzzle.size * puzzle.size - 1;
@@ -278,13 +291,11 @@ const fifteenGame = () => {
             history = [];
             elapsed = 0;
             hintTile = -1;
-            persist();
         },
         reset: () => {
-            history.push(board.slice());
+            rememberBoard();
             board = puzzle.initial.slice();
             hintTile = -1;
-            persist();
         },
         undo: () => {
             const prev = history.pop();
@@ -292,16 +303,18 @@ const fifteenGame = () => {
                 return false;
             board = prev;
             hintTile = -1;
-            persist();
             return true;
         },
         hint: tx => {
-            const idx = Fifteen.getHintTile(puzzle.size, board);
-            if (idx < 0)
+            const slide = Fifteen.analyzeSlide(puzzle.size, board);
+            if (!slide)
                 return null;
-            hintTile = idx;
+            hintTile = slide.index;
             hintTimer = performance.now() + 2600;
-            return tx.fifteenHintSlide;
+            const reason = slide.shortest !== null
+                ? hintText('按步数从少到多检查，首次能复原的步数为 ', '按步數從少到多檢查，首次能復原的步數為 ', 'Checking in order of path length, the first solution takes this many moves — ', '短い手順から調べた最短手数は ') + slide.shortest
+                : hintText('比较两步内所有走法，方块离目标的横纵总距离从当前值到最小估计值（不保证最短）', '比較兩步內所有走法，方塊離目標的橫縱總距離從目前值到最小估計值（不保證最短）', 'Total horizontal and vertical distances to goal, now and best within two moves (estimate only)', '目標までの縦横の距離の合計、現在と2手以内の最小値（最短保証なし）') + ' ' + slide.before + ' → ' + slide.bestScore;
+            return reason + '\n' + board[slide.index] + ' → □  ' + tx.fifteenHintSlide;
         },
         onPointerDown: (x, y, button, _altMode, w, h) => {
             if (button !== 0 || Fifteen.isSolved(board))
@@ -327,7 +340,7 @@ const fifteenGame = () => {
             const tc = bc - dc;
             if (tr < 0 || tr >= puzzle.size || tc < 0 || tc >= puzzle.size)
                 return false;
-            return applySlide(tr * puzzle.size + tc);
+            return applySlide(tr * puzzle.size + tc) ? 'move' : false;
         },
         draw: (ctx, w, h, colors, now) => {
             const pad = 16;

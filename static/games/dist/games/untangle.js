@@ -173,9 +173,13 @@ var Untangle;
     }
     Untangle.generate = generate;
     function getHintNode(puzzle, pts) {
+        return analyzeMove(puzzle, pts)?.index ?? -1;
+    }
+    Untangle.getHintNode = getHintNode;
+    function analyzeMove(puzzle, pts) {
         const info = evaluate(puzzle.edges, pts);
         if (info.solved)
-            return -1;
+            return null;
         const score = new Int32Array(puzzle.nodeCount);
         for (let i = 0; i < puzzle.edges.length; i++) {
             if (!info.crossingEdges[i])
@@ -184,14 +188,21 @@ var Untangle;
             score[u]++;
             score[v]++;
         }
-        let best = 0;
-        for (let i = 1; i < puzzle.nodeCount; i++) {
-            if (score[i] > score[best])
-                best = i;
+        let best = null;
+        for (let i = 0; i < puzzle.nodeCount; i++) {
+            const target = puzzle.solution[i];
+            if (Math.hypot(target.x - pts[i].x, target.y - pts[i].y) < 1e-6)
+                continue;
+            const preview = pts.slice();
+            preview[i] = target;
+            const after = evaluate(puzzle.edges, preview).totalCrossings;
+            if (!best || after < best.after || (after === best.after && score[i] > best.incident)) {
+                best = { index: i, before: info.totalCrossings, after, incident: score[i] };
+            }
         }
         return best;
     }
-    Untangle.getHintNode = getHintNode;
+    Untangle.analyzeMove = analyzeMove;
 })(Untangle || (Untangle = {}));
 
 // --- src/untangle-ui.ts ---
@@ -233,8 +244,12 @@ const untangleGame = () => {
         hintNode = -1;
         return true;
     }
+    function resumable() {
+        return points.some((p, i) => p.x !== puzzle.initial[i].x || p.y !== puzzle.initial[i].y)
+            && !Untangle.evaluate(puzzle.edges, points).solved;
+    }
     function persist() {
-        save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, points, elapsed });
+        save(SAVE_KEY, { difficulty: puzzle.difficulty, seed: puzzle.seed, points, elapsed, resumable: resumable() });
     }
     loadSave();
     function toCanvas(p, w, h) {
@@ -261,7 +276,7 @@ const untangleGame = () => {
         rules: tx => [tx.untangleRules1, tx.untangleRules2, tx.untangleRules3],
         modeLabels: tx => [tx.untangleModeA, tx.untangleModeB],
         preview: () => svgPreviewById('untangle'),
-        resumable: () => !Untangle.evaluate(puzzle.edges, points).solved && history.length > 0,
+        resumable,
         getInfo: tx => {
             const info = Untangle.evaluate(puzzle.edges, points);
             const clearEdges = info.crossingEdges.filter(c => !c).length;
@@ -306,12 +321,14 @@ const untangleGame = () => {
             return true;
         },
         hint: tx => {
-            const idx = Untangle.getHintNode(puzzle, points);
-            if (idx < 0)
+            const plan = Untangle.analyzeMove(puzzle, points);
+            if (!plan)
                 return null;
-            hintNode = idx;
+            hintNode = plan.index;
             hintTimer = performance.now() + 3600;
-            return tx.untangleHintMove;
+            const why = hintText('逐个试移到参考位置，选择交叉最少的方案。交叉数', '逐個試移到參考位置，選擇交叉最少的方案。交叉數', 'Test each node at its reference position and minimize crossings. Crossings', '各点を参考位置に動かして交差が最少になる手を選択。交差数');
+            const note = plan.after < plan.before ? '' : hintText('这步先调整布局，交叉不会立即减少。', '這步先調整佈局，交叉不會立即減少。', 'This setup move does not reduce crossings yet.', '準備の手なので、まだ交差は減りません。');
+            return [why + ' ' + plan.before + ' → ' + plan.after, note, tx.untangleHintMove].filter(Boolean).join('\n');
         },
         onPointerDown: (x, y, button, _altMode, w, h) => {
             if (button !== 0)

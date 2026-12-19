@@ -67,7 +67,7 @@ var Bridges;
         return uf.components === 1;
     }
     Bridges.isConnected = isConnected;
-    function countSolutions(islands, edges, crosses, limit = 2, nodeLimit = 24000) {
+    function countSolutions(islands, edges, crosses, limit = 2, nodeLimit = 24000, bounds) {
         const nIsl = islands.length;
         const nEdge = edges.length;
         const islEdges = Array.from({ length: nIsl }, () => []);
@@ -220,8 +220,16 @@ var Bridges;
             }
             undo(mark);
         }
+        // A drawn bridge is a lower bound. A single bridge may still become a pair.
+        if (bounds) {
+            for (const { id } of edges) {
+                const cap = bounds.maximum?.edgeId === id ? bounds.maximum.value : 2;
+                if (!tighten(id, bounds.minimum[id], cap))
+                    return { count: 0, solution: null, truncated: false };
+            }
+        }
         search();
-        return { count: solutions, solution: firstSol };
+        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     Bridges.countSolutions = countSolutions;
     function tryBuildCandidate(w, h, targetIslands, extraProb, rng) {
@@ -327,7 +335,7 @@ var Bridges;
         }
         const islands = coords.map((pt, id) => ({ id, r: pt.r, c: pt.c, req: deg[id] }));
         const check = countSolutions(islands, edges, crosses, 2, 16000);
-        if (check.count !== 1)
+        if (check.count !== 1 || check.truncated)
             return null;
         return {
             width: w,
@@ -350,11 +358,12 @@ var Bridges;
                 return { ...built, difficulty, seed };
             }
         }
-        // Guaranteed unique fallback
+        // Each top corner needs three bridges. Each lower corner can accept
+        // only one, so the top edge is double and both verticals are single.
         const islands = [
             { id: 0, r: 1, c: 1, req: 3 },
-            { id: 1, r: 1, c: 5, req: 2 },
-            { id: 2, r: 5, c: 1, req: 2 },
+            { id: 1, r: 1, c: 5, req: 3 },
+            { id: 2, r: 5, c: 1, req: 1 },
             { id: 3, r: 5, c: 5, req: 1 },
         ];
         const { edges, crosses } = buildGraph(cfg.w, cfg.h, islands);
@@ -376,11 +385,10 @@ var Bridges;
         const islandDeg = new Array(nIsl).fill(0);
         const islandState = new Array(nIsl).fill(0);
         let totalBridges = 0;
-        let targetBridges = 0;
+        const targetBridges = puzzle.islands.reduce((sum, island) => sum + island.req, 0) / 2;
         for (let i = 0; i < puzzle.edges.length; i++) {
             const c = bridges[i];
             totalBridges += c;
-            targetBridges += puzzle.solution[i];
             if (c > 0) {
                 const e = puzzle.edges[i];
                 islandDeg[e.a] = islandDeg[e.a] + c;
@@ -419,6 +427,91 @@ var Bridges;
         return { islandDeg, islandState, totalBridges, targetBridges, connected, errorCount, solved };
     }
     Bridges.evaluate = evaluate;
+    function explain(game) {
+        if (game.won)
+            return null;
+        const { width: w, islands, edges, crosses } = game.puzzle;
+        const { bridges } = game;
+        const t = hintText;
+        const name = (i) => CountHints.cell(w, islands[i].r * w + islands[i].c);
+        const channel = (i) => name(edges[i].a) + '–' + name(edges[i].b);
+        const around = (i) => edges.filter(e => e.a === i || e.b === i).map(e => e.id);
+        const solve = (bounds) => countSolutions(islands, edges, crosses, 1, 24000, bounds);
+        const current = solve({ minimum: bridges });
+        if (current.truncated)
+            return null;
+        const witness = current.solution ?? solve().solution;
+        if (!witness)
+            return null;
+        const totals = (a, b) => [a, b].map(i => name(i) + '  ' + around(i).map(j => witness[j]).join(' + ') + ' = ' + islands[i].req);
+        const rules = t('逐通道试排 0、1、2 座桥，须满足每岛数字、桥不交叉且全图连通。', '逐通道試排 0、1、2 座橋，須滿足每島數字、橋不交叉且全圖連通。', 'Test 0, 1 or 2 bridges per channel. Meet all island totals, avoid crossings and connect all islands.', '各経路に 0・1・2 本を試し、島の数字を満たし、交差せず全島をつなぐ配置を調べます。');
+        if (current.count) {
+            const free = islands.map(({ id, req }) => req - around(id).reduce((sum, i) => sum + bridges[i], 0));
+            const cap = edges.map(({ id, a, b }) => game.isBlocked(id) ? 0 : Math.min(2 - bridges[id], free[a], free[b]));
+            for (const { id, req } of islands) {
+                const group = around(id);
+                for (const edgeId of group) {
+                    const others = group.filter(i => i !== edgeId);
+                    const max = others.reduce((sum, i) => sum + cap[i], 0);
+                    const minimum = free[id] - max;
+                    if (minimum <= 0)
+                        continue;
+                    const limits = others.map(i => channel(i) + ' ≤ ' + cap[i]).join(', ');
+                    const reason = [
+                        name(id) + ' (' + req + ')' + t(' 还缺 ', ' 還缺 ', ' still needs ', ' の不足 ') + free[id],
+                        t('其他通道最多还能补 ', '其他通道最多還能補 ', 'Other channels can add at most ', '他の経路に追加できる上限は ') +
+                            max + (limits ? ' (' + limits + ')' : ''),
+                        channel(edgeId) + t(' 至少补 ', ' 至少補 ', ' must add at least ', ' に最低限追加 ') + free[id] + ' − ' + max + ' = ' + minimum,
+                    ].join('\n');
+                    return { edgeId, target: (bridges[edgeId] + minimum), minimum, reason, kind: 'rule' };
+                }
+            }
+        }
+        // With inconsistent marks, test an excess in isolation so another mistake
+        // cannot be used as evidence against this channel. Otherwise try a lower cap.
+        let example = null;
+        for (const { id: edgeId, a, b } of edges) {
+            const value = bridges[edgeId];
+            const target = witness[edgeId];
+            if (current.count ? target <= value : target >= value)
+                continue;
+            if (current.count) {
+                for (let lower = target; lower > value; lower--) {
+                    const trial = solve({ minimum: bridges, maximum: { edgeId, value: (lower - 1) } });
+                    if (trial.count || trial.truncated)
+                        continue;
+                    const reason = t('保留已有桥梁，假设 ', '保留已有橋梁，假設 ', 'Keep the existing bridges and assume ', '既存の橋を保ち、仮定 ') +
+                        channel(edgeId) + ' ≤ ' + (lower - 1) + '\n' + rules + '\n' +
+                        t('可行布局为 0，因此至少要 ', '可行佈局為 0，因此至少要 ', 'No layout survives. The lower bound is ', '配置は 0 通りなので、最低本数は ') + lower +
+                        '\n' + t('可行布局中两端的桥数', '可行佈局中兩端的橋數', 'Endpoint totals in a feasible layout', '可能な配置での両端の本数') +
+                        '\n' + totals(a, b).join('\n');
+                    return { edgeId, target: lower, minimum: lower - value, reason, kind: 'contradiction' };
+                }
+            }
+            else {
+                const minimum = new Array(edges.length).fill(0);
+                for (let upper = target; upper < value; upper++) {
+                    minimum[edgeId] = (upper + 1);
+                    const trial = solve({ minimum });
+                    if (trial.count || trial.truncated)
+                        continue;
+                    const reason = t('只按题面，假设 ', '只按題面，假設 ', 'From the clues alone, assume ', '問題の条件だけで仮定 ') +
+                        channel(edgeId) + ' ≥ ' + (upper + 1) + '\n' + rules + '\n' +
+                        t('可行布局为 0，因此最多允许 ', '可行佈局為 0，因此最多允許 ', 'No layout survives. The upper bound is ', '配置は 0 通りなので、上限は ') + upper;
+                    return { edgeId, target: upper, minimum: 0, reason, kind: 'contradiction' };
+                }
+            }
+            if (!example) {
+                const intro = current.count
+                    ? t('一种可行布局，未证明此步唯一。', '一種可行佈局，未證明此步唯一。', 'One possible layout. This move is not proven necessary.', '可能な配置の一例です。この手が必須とは限りません。')
+                    : t('已有桥梁无法共存，以下是一种修正方案。', '已有橋梁無法共存，以下是一種修正方案。', 'The current bridges conflict. Here is one possible repair.', '現在の橋は両立しません。修正案の一例です。');
+                example = { edgeId, target, minimum: 0, kind: 'example',
+                    reason: [intro, ...totals(a, b), channel(edgeId) + ' → ' + target].join('\n') };
+            }
+        }
+        return example;
+    }
+    Bridges.explain = explain;
     class Game {
         puzzle;
         bridges;
@@ -483,21 +576,7 @@ var Bridges;
             this.won = false;
         }
         hint() {
-            if (this.won)
-                return null;
-            const sol = this.puzzle.solution;
-            // 1. Reduce over-built or wrong bridges first
-            for (let i = 0; i < this.bridges.length; i++) {
-                if (this.bridges[i] > sol[i])
-                    return { edgeId: i, target: sol[i] };
-            }
-            // 2. Add missing bridge (prefer unblocked ones)
-            for (let i = 0; i < this.bridges.length; i++) {
-                if (this.bridges[i] < sol[i] && !this.isBlocked(i)) {
-                    return { edgeId: i, target: sol[i] };
-                }
-            }
-            return null;
+            return explain(this);
         }
         toJSON() {
             return {
@@ -667,14 +746,17 @@ function bridgesGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = PathHints.bridges(game);
             if (!h)
                 return null;
             hintEdge = h.edgeId;
             hintAt = performance.now();
-            return h.target < game.bridges[h.edgeId]
-                ? tx.bridgesHintRemove
-                : tx.bridgesHintAdd.replace('{n}', String(h.target));
+            if (h.kind === 'example')
+                return h.reason;
+            const action = h.minimum
+                ? hintText('先补足这个下限，再检查两端余量。', '先補足這個下限，再檢查兩端餘量。', 'Meet this lower bound first, then recheck both ends.', 'まず最低本数を足し、両端の残りを確認します。')
+                : h.target < game.bridges[h.edgeId] ? tx.bridgesHintRemove : tx.bridgesHintAdd.replace('{n}', String(h.target));
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { step, ox, oy, radius } = layout(width, height);

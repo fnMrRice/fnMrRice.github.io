@@ -53,7 +53,7 @@ var Tents;
         }
         return true;
     }
-    function countSolutions(w, h, trees, rowClues, colClues, limit = 2, nodeLimit = 30000) {
+    function countSolutions(w, h, trees, rowClues, colClues, limit = 2, nodeLimit = 30000, assumption) {
         const n = w * h;
         // state: 0 = unknown, 1 = tent, -1 = grass/tree
         const state = new Int8Array(n);
@@ -284,8 +284,9 @@ var Tents;
             }
             undo(mark);
         }
-        search();
-        return { count: solutions, solution: firstSol };
+        if (!assumption || assign(assumption.index, assumption.on ? 1 : -1))
+            search();
+        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     Tents.countSolutions = countSolutions;
     function tryBuildCandidate(w, h, targetTents, rng) {
@@ -347,7 +348,7 @@ var Tents;
             }
         }
         const check = countSolutions(w, h, trees, rowClues, colClues, 2, 18000);
-        if (check.count !== 1)
+        if (check.count !== 1 || check.truncated)
             return null;
         return { trees, rowClues, colClues, solution };
     }
@@ -557,18 +558,8 @@ var Tents;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let i = 0; i < this.marks.length; i++) {
-                if (!this.puzzle.trees[i] && this.marks[i] === 1 && !sol[i]) {
-                    return { index: i, action: 'remove' };
-                }
-            }
-            for (let i = 0; i < this.marks.length; i++) {
-                if (!this.puzzle.trees[i] && sol[i] && this.marks[i] !== 1) {
-                    return { index: i, action: 'tent' };
-                }
-            }
-            return null;
+            const h = GridHints.tents(this, true);
+            return h && { ...h, action: h.on ? 'tent' : 'remove' };
         }
         toJSON() {
             return {
@@ -743,16 +734,13 @@ function tentsGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.tents(game);
             if (!h)
                 return null;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.action === 'remove'
-                ? tx.tentsHintRemove
-                : h.action === 'tent'
-                    ? tx.tentsHintTent
-                    : tx.tentsHintGrass;
+            const action = h.on ? tx.tentsHintTent : game.marks[h.index] === 1 ? tx.tentsHintRemove : tx.tentsHintGrass;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, ox, oy, gx, gy, gw, gh } = layout(width, height);

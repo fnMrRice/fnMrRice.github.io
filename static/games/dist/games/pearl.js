@@ -151,7 +151,7 @@ var Pearl;
         return cnt === active;
     }
     Pearl.isSingleClosedLoop = isSingleClosedLoop;
-    function countSolutions(w, h, pearls, limit = 2, nodeLimit = 22000) {
+    function countSolutions(w, h, pearls, limit = 2, nodeLimit = 22000, assumption) {
         const n = w * h;
         const edgeCount = totalEdgeCount(w, h);
         const endpoints = Array.from({ length: edgeCount }, (_, e) => edgeEndpoints(w, h, e));
@@ -480,6 +480,11 @@ var Pearl;
             }
             undo(mark);
         }
+        if (assumption) {
+            if (state[assumption.index] === undefined)
+                throw new RangeError('Invalid pearl edge');
+            state[assumption.index] = assumption.on ? 1 : -1;
+        }
         search();
         return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
@@ -805,16 +810,8 @@ var Pearl;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let e = 0; e < this.edges.length; e++) {
-                if (this.edges[e] === 1 && !sol[e])
-                    return { edge: e, action: 'remove' };
-            }
-            for (let e = 0; e < this.edges.length; e++) {
-                if (sol[e] && this.edges[e] !== 1)
-                    return { edge: e, action: 'line' };
-            }
-            return null;
+            const h = PathHints.pearl(this, true);
+            return h && { ...h, edge: h.index, action: h.on ? 'line' : 'remove' };
         }
         toJSON() {
             return {
@@ -967,12 +964,13 @@ function pearlGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = PathHints.pearl(game);
             if (!h)
                 return null;
-            hintEdge = h.edge;
+            hintEdge = h.index;
             hintAt = performance.now();
-            return h.action === 'remove' ? tx.pearlHintRemove : tx.pearlHintLine;
+            const action = h.on ? tx.pearlHintLine : game.edges[h.index] === 1 ? tx.pearlHintRemove : tx.loopyHintCross;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, bh, ox, oy } = layout(width, height);

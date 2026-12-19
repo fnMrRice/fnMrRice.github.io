@@ -1104,6 +1104,7 @@ const hintLabels = {
     targets: ['看排除项', '看排除項', 'Show removals', '消せる候補'],
     remove: ['排除候选', '排除候選', 'Eliminate', '候補を消す'],
     focus: ['关注数字', '留意數字', 'Look for', '注目する数字'],
+    support: ['关键格中的相关候选', '關鍵格中的相關候選', 'Relevant candidates in the pattern', '注目するマスと候補'],
     help: [
         '点提示或按 H，依次查看方法、数字和位置。可在第一步换个思路。红色划线表示可排除的候选数，点确认按钮才会修改棋盘。按 Esc 关闭提示。',
         '點提示或按 H，依序查看方法、數字和位置。可在第一步換個思路。紅色劃線表示可排除的候選數，按確認按鈕才會修改棋盤。按 Esc 關閉提示。',
@@ -1124,6 +1125,15 @@ function hintSteps(h) {
 function cellRef(i) {
     return 'R' + (Sudoku.row(i) + 1) + 'C' + (Sudoku.col(i) + 1);
 }
+// Show only candidates involved in the pattern. In particular, a hidden
+// subset may have other candidates that should be struck only on the last step.
+function patternEvidence(h) {
+    return [h.primary, h.secondary].filter(group => group.length).map(group => group.map(i => {
+        const digits = h.digits.filter(n => (h.candidates[i] & (1 << n)) &&
+            !(h.method === 'wWing' && group === h.secondary && n === h.removals[0].n));
+        return cellRef(i) + ' [' + digits.join(', ') + ']';
+    }).join(' · ')).join('  /  ');
+}
 // Construct only the revealed information, including for assistive technology.
 function hintFrame(h, stage, t, at) {
     const tr = hintLanguage(t);
@@ -1138,12 +1148,9 @@ function hintFrame(h, stage, t, at) {
         const digits = h.type === 'elimination' ? h.digits : [h.n];
         heading = tr(hintLabels.focus) + '  ' + digits.join(' · ');
     }
-    if (pattern) {
-        if (!last) {
-            explanation = [pattern.primary, pattern.secondary].filter(group => group.length)
-                .map(group => group.map(cellRef).join(' · ')).join('  /  ');
-        }
-        else {
+    if (h.type === 'elimination' && pattern) {
+        explanation = tr(hintLabels.support) + ' · ' + patternEvidence(h) + '  —  ' + explanation;
+        if (last) {
             const groups = new Map();
             for (const { i, n } of pattern.removals) {
                 if (!groups.has(i))
@@ -1151,7 +1158,7 @@ function hintFrame(h, stage, t, at) {
                 groups.get(i).push(n);
             }
             heading = tr(hintLabels.remove) + '  × ' + pattern.removals.length;
-            explanation = [...groups].map(([i, ns]) => cellRef(i) + ' − ' + ns.join(', ')).join(' · ');
+            explanation += '  ⇒  ' + [...groups].map(([i, ns]) => cellRef(i) + ' − ' + ns.join(', ')).join(' · ');
             apply = tr(hintLabels.remove);
         }
     }

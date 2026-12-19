@@ -45,7 +45,7 @@ var Unequal;
                 const c = i % n;
                 const bit = 1 << g;
                 if ((rowMask[r] & bit) || (colMask[c] & bit))
-                    return { count: 0, solution: null };
+                    return { count: 0, solution: null, truncated: false };
                 grid[i] = g;
                 rowMask[r] = rowMask[r] | bit;
                 colMask[c] = colMask[c] | bit;
@@ -60,7 +60,7 @@ var Unequal;
                 if (ov === 0)
                     continue;
                 if (rel.lt ? !(grid[i] < ov) : !(grid[i] > ov))
-                    return { count: 0, solution: null };
+                    return { count: 0, solution: null, truncated: false };
             }
         }
         const fullMask = ((1 << (n + 1)) - 2);
@@ -143,7 +143,7 @@ var Unequal;
             }
         }
         search();
-        return { count: solutions, solution: firstSol };
+        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     Unequal.countSolutions = countSolutions;
     function generate(difficulty, rawSeed) {
@@ -173,7 +173,8 @@ var Unequal;
                 const idx = cellOrder[i];
                 givens[idx] = solution[idx];
             }
-            if (countSolutions(n, givens, hSigns, vSigns, 2, 16000).count !== 1)
+            const initial = countSolutions(n, givens, hSigns, vSigns, 2, 16000);
+            if (initial.count !== 1 || initial.truncated)
                 continue;
             // Prune signs while keeping unique solution
             const signRefs = [];
@@ -189,7 +190,8 @@ var Unequal;
                     break;
                 const saved = ref.arr[ref.i];
                 ref.arr[ref.i] = 0;
-                if (countSolutions(n, givens, hSigns, vSigns, 2, 8000).count === 1) {
+                const check = countSolutions(n, givens, hSigns, vSigns, 2, 8000);
+                if (check.count === 1 && !check.truncated) {
                     kept--;
                 }
                 else {
@@ -365,16 +367,16 @@ var Unequal;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let i = 0; i < this.values.length; i++) {
-                if (this.values[i] > 0 && this.values[i] !== sol[i])
-                    return { index: i, value: sol[i], fix: true };
-            }
-            for (let i = 0; i < this.values.length; i++) {
-                if (this.values[i] === 0)
-                    return { index: i, value: sol[i], fix: false };
-            }
-            return null;
+            const { size: n, hSigns, vSigns } = this.puzzle;
+            const orders = NumberHints.tuples(n, (1 << n) - 1, true);
+            const rules = NumberHints.lines(n, (cells, name, row, k) => {
+                const signs = cells.slice(1).map((_, j) => row ? hSigns[k * (n - 1) + j] : vSigns[j * n + k]);
+                const pattern = signs.map(s => s < 0 ? '□<' : s > 0 ? '□>' : '□ ').join('') + '□';
+                const label = `${name} ${NumberHints.distinct(n)} ${pattern}`;
+                return NumberHints.table(cells, label, orders.filter(line => signs.every((s, j) => !s || Math.sign(line[j] - line[j + 1]) === s)));
+            });
+            const principle = hintText('按行从左向右、按列从上向下，排除不符合大小关系的排列。', '按行從左向右、按列從上向下，排除不符合大小關係的排列。', 'Read rows left to right and columns top to bottom. Discard orders that violate a sign.', '行は左から右、列は上から下へ読み、不等号に合わない並びを除きます。');
+            return NumberHints.explain(n, n, this.values, rules, principle, this.puzzle.givens);
         }
         toJSON() {
             return {
@@ -564,14 +566,14 @@ function unequalGame() {
             hintIdx = -1;
             return game.undo();
         },
-        hint: tx => {
+        hint: () => {
             const h = game.hint();
             if (!h)
                 return null;
             selected = h.index;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.fix ? tx.unequalHintFix : tx.unequalHintPlace.replace('{n}', String(h.value));
+            return h.reason;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, gap, step, ox, oy } = layout(width, height);

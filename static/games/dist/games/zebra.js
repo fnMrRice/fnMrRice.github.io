@@ -28,7 +28,11 @@ const zebraEnglish = {
     readySub: 'Left-click marks ✓, right-click marks ✗ in the grid.',
     won: 'Zebra Solved!',
     wonSub: 'Every house matches all clues ({time}).',
-    hintMsg: 'House {h} has {item}.',
+    hintGrid: 'Each item occurs once. Keep the marked ✓ and ✗, then apply the clues in order.',
+    hintRecheck: 'Some marks conflict with the clues. Start again from the clues alone, using each item once.',
+    hintCandidates: 'Possible houses for {item} start at [{houses}].',
+    hintMsg: 'That leaves only House {h} for {item}.',
+    hintRemove: 'Remove the ✓ for {item} in House {h}.',
     // Categories & items
     cat0: 'Person',
     cat1: 'House',
@@ -77,7 +81,11 @@ const zebraText = {
         readySub: '左键在矩阵中打 ✓，右键打 ✗ 排除。',
         won: '推理完成！',
         wonSub: '所有房屋属性完全符合全部线索（{time}）。',
-        hintMsg: '提示：{h} 号房对应的是「{item}」。',
+        hintGrid: '每个项目只出现一次。保留已有的 ✓ 和 ✗，依次套用线索。',
+        hintRecheck: '已有标记与线索冲突。先忽略标记，只按线索推导，每个项目只出现一次。',
+        hintCandidates: '「{item}」起初可在 [{houses}] 号房。',
+        hintMsg: '因此「{item}」只能在 {h} 号房。',
+        hintRemove: '请移除 {h} 号房「{item}」上的 ✓。',
         cat0: '住户',
         cat1: '房色',
         cat2: '宠物',
@@ -122,7 +130,11 @@ const zebraText = {
         readySub: '左鍵在矩陣中打 ✓，右鍵打 ✗ 排除。',
         won: '推理完成！',
         wonSub: '所有房屋屬性完全符合全部線索（{time}）。',
-        hintMsg: '提示：{h} 號房對應的是「{item}」。',
+        hintGrid: '每個項目只出現一次。保留已有的 ✓ 和 ✗，依序套用線索。',
+        hintRecheck: '已有標記與線索衝突。先忽略標記，只按線索推導，每個項目只出現一次。',
+        hintCandidates: '「{item}」起初可在 [{houses}] 號房。',
+        hintMsg: '因此「{item}」只能在 {h} 號房。',
+        hintRemove: '請移除 {h} 號房「{item}」上的 ✓。',
         cat0: '住戶',
         cat1: '房色',
         cat2: '寵物',
@@ -167,7 +179,11 @@ const zebraText = {
         readySub: '左クリックで ✓、右クリックで ✗ を付けます。',
         won: '完全解決！',
         wonSub: 'すべての手がかりを満たしました（{time}）。',
-        hintMsg: 'ヒント：{h} 号室は「{item}」です。',
+        hintGrid: '各項目は一度だけ使います。記入済みの ✓ と ✗ を保ち、順に手がかりを当てはめます。',
+        hintRecheck: '記入内容に矛盾があります。各項目を一度ずつ使い、手がかりだけで考え直します。',
+        hintCandidates: '「{item}」の最初の候補は [{houses}] 号室です。',
+        hintMsg: 'よって「{item}」は {h} 号室に限られます。',
+        hintRemove: '{h} 号室の「{item}」の ✓ を消しましょう。',
         cat0: '住人',
         cat1: '家の色',
         cat2: 'ペット',
@@ -240,7 +256,7 @@ var Zebra;
         return pos;
     }
     // Exact backtracking over category permutations (each category has 6 or 24 perms)
-    function countSolutions(houses, categories, clues, limit = 2) {
+    function countSolutions(houses, categories, clues, limit = 2, visit) {
         const perms = houses === 3 ? PERMS3 : PERMS4;
         // Group clues by the maximum category index they reference so we prune early!
         const cluesByMaxCat = Array.from({ length: categories }, () => []);
@@ -255,6 +271,7 @@ var Zebra;
             if (count >= limit)
                 return;
             if (cat === categories) {
+                visit?.(pos);
                 count++;
                 return;
             }
@@ -415,29 +432,117 @@ var Zebra;
     }
     Zebra.validate = validate;
     function getHint(puzzle, grid) {
-        // Fix a wrong ✓ first
-        for (let c = 0; c < puzzle.categories; c++) {
-            for (let h = 0; h < puzzle.houses; h++) {
-                const truth = puzzle.solution[c][h];
-                for (let v = 0; v < puzzle.houses; v++) {
-                    if (grid[c][h * puzzle.houses + v] === 1 && v !== truth) {
-                        return { cat: c, house: h, item: truth };
+        const { houses, categories, clues } = puzzle;
+        // Verify marks against the clues before using any of them as premises.
+        const positions = [];
+        const count = countSolutions(houses, categories, clues, 2, pos => {
+            for (let c = 0; c < categories; c++)
+                positions[c] = pos[c].slice();
+        });
+        if (count !== 1)
+            return null;
+        const marks = [];
+        let correction = null;
+        const targets = [];
+        for (let cat = 0; cat < categories; cat++) {
+            for (let item = 0; item < houses; item++) {
+                const house = positions[cat][item];
+                if (grid[cat][house * houses + item] !== 1)
+                    targets.push({ cat, item, house });
+                for (let h = 0; h < houses; h++) {
+                    const mark = grid[cat][h * houses + item];
+                    if (!mark)
+                        continue;
+                    if ((mark === 1) !== (h === house)) {
+                        // Correct a misplaced ✓ before an automatic ✗ caused by that ✓.
+                        if (!correction || mark === 1)
+                            correction = { cat, item, house: h };
+                    }
+                    else {
+                        marks.push({ kind: mark === 1 ? 'at_house' : 'not_at_house', c1: cat, v1: item, c2: 0, v2: 0, house: h });
                     }
                 }
             }
         }
-        // Suggest an unassigned slot
-        for (let c = 0; c < puzzle.categories; c++) {
-            for (let h = 0; h < puzzle.houses; h++) {
-                const truth = puzzle.solution[c][h];
-                if (grid[c][h * puzzle.houses + truth] !== 1) {
-                    return { cat: c, house: h, item: truth };
-                }
-            }
+        if (correction) {
+            const { cat, item } = correction;
+            targets.length = 0;
+            targets.push({ cat, item, house: positions[cat][item] });
+            marks.length = 0; // Rebuild from the puzzle if the grid contradicts it.
         }
-        return null;
+        // Prefer a short proof. Stop once one or two clues suffice.
+        let best = null;
+        for (const target of targets) {
+            const { cat, item, house } = target;
+            const opposite = { kind: 'not_at_house', c1: cat, v1: item, c2: 0, v2: 0, house };
+            const proof = PuzzleCore.minimalConflict(clues, subset => countSolutions(houses, categories, [opposite, ...marks, ...subset], 1) > 0);
+            if (!best || proof.length < best.proof.length)
+                best = { target, proof };
+            if (proof.length <= 2)
+                break;
+        }
+        if (!best)
+            return null;
+        const { target, proof } = best;
+        const { cat, item } = target;
+        const mentions = (clue) => {
+            const refs = [{ cat: clue.c1, item: clue.v1 }];
+            if (clue.kind !== 'at_house' && clue.kind !== 'not_at_house' && clue.kind !== 'at_edge') {
+                refs.push({ cat: clue.c2, item: clue.v2 });
+            }
+            return refs;
+        };
+        const isTarget = (ref) => ref.cat === cat && ref.item === item;
+        proof.sort((a, b) => Number(mentions(b).some(isTarget)) - Number(mentions(a).some(isTarget)));
+        const allHouses = Array.from({ length: houses }, (_, i) => i);
+        const candidates = (c1, v1) => allHouses.filter(h => countSolutions(houses, categories, [{ kind: 'at_house', c1, v1, c2: 0, v2: 0, house: h }, ...marks], 1) > 0);
+        const initial = marks.length ? candidates(cat, item) : allHouses;
+        let previous = initial;
+        const steps = proof.map(clue => {
+            marks.push(clue);
+            const next = candidates(cat, item);
+            // If this clue never mentions the target, also show the linked items
+            // that explain why the target lost a house.
+            const refs = mentions(clue);
+            const support = next.length < previous.length && refs.some(isTarget) ? [] : refs
+                .filter(ref => !isTarget(ref))
+                .map(ref => ({ ...ref, houses: candidates(ref.cat, ref.item) }))
+                .filter(ref => ref.houses.length < houses);
+            previous = next;
+            return { clueIndex: clues.indexOf(clue), candidates: next, support };
+        });
+        return { ...target, wrongHouse: correction?.house ?? null, initial, steps };
     }
     Zebra.getHint = getHint;
+    function hintPages(puzzle, hint, tx) {
+        const item = itemName(hint.cat, hint.item, tx);
+        const list = (houses) => houses.map(h => h + 1).join(', ');
+        const pages = [
+            (hint.wrongHouse === null ? tx.hintGrid : tx.hintRecheck) + '\n' +
+                tx.hintCandidates.replace('{item}', item).replace('{houses}', list(hint.initial)),
+        ];
+        let previous = hint.initial;
+        for (const { clueIndex, candidates, support } of hint.steps) {
+            const clue = formatClue(puzzle.houses, puzzle.clues[clueIndex], tx);
+            const evidence = support.map(ref => `${itemName(ref.cat, ref.item, tx)} [${list(ref.houses)}]`);
+            const change = candidates.length < previous.length ? ` → [${list(candidates)}]` : '';
+            evidence.push(`${item} [${list(previous)}]${change}`);
+            pages.push(`#${clueIndex + 1} · ${clue}\n${evidence.join(' · ')}`);
+            previous = candidates;
+        }
+        // Put the last narrowing and the resulting check mark on the same page.
+        const last = pages.length - 1;
+        pages[last] += '\n' + tx.hintMsg.replace('{item}', item).replace('{h}', String(hint.house + 1));
+        if (hint.wrongHouse !== null && hint.wrongHouse !== hint.house) {
+            pages[last] += '\n' + tx.hintRemove.replace('{h}', String(hint.wrongHouse + 1)).replace('{item}', item);
+        }
+        return hint.steps.length > 1 ? pages : [pages.join('\n')];
+    }
+    Zebra.hintPages = hintPages;
+    function formatHint(puzzle, hint, tx) {
+        return hintPages(puzzle, hint, tx).join('\n');
+    }
+    Zebra.formatHint = formatHint;
     function itemName(cat, item, tx) {
         const lists = [tx.items0, tx.items1, tx.items2, tx.items3];
         return lists[cat].split(',')[item];
@@ -479,8 +584,8 @@ const zebraGame = () => {
     let crossedClues = [];
     let history = [];
     let elapsed = 0;
-    let hintTarget = null;
-    let banner = null;
+    let hint = null;
+    let hintStage = 0;
     let timerHandle = 0;
     let lastTick = 0;
     let mounted = false;
@@ -504,8 +609,7 @@ const zebraGame = () => {
         const view = get('#zebraView');
         if (view.inert)
             pauseRound(view, false);
-        hintTarget = null;
-        banner = null;
+        hint = null;
     }
     function loadSave() {
         const raw = read(SAVE_KEY);
@@ -530,8 +634,7 @@ const zebraGame = () => {
             : new Array(p.clues.length).fill(false);
         history = [];
         elapsed = typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed) ? Math.max(0, raw.elapsed) : 0;
-        hintTarget = null;
-        banner = null;
+        hint = null;
         return true;
     }
     function persist() {
@@ -654,16 +757,47 @@ const zebraGame = () => {
                 }
             }
         }
-        hintTarget = null;
-        banner = null;
+        hint = null;
         persist();
         renderView();
+    }
+    function showHint(stage = 0) {
+        if (!hint)
+            hint = Zebra.getHint(puzzle, grid);
+        if (!hint)
+            return;
+        const total = Zebra.hintPages(puzzle, hint, tx()).length;
+        if (stage < 0 || stage >= total)
+            return;
+        hintStage = stage;
+        renderView();
+        get('#zebraView').querySelector(total > 1 ? '.pz-hint-nav' : '.cl-feedback')?.scrollIntoView({ block: 'nearest' });
+    }
+    function closeHint() {
+        hint = null;
+        renderView();
+    }
+    function onKeyDown(e) {
+        if (!mounted || dialog.open || get('#zebraView').inert || e.defaultPrevented ||
+            e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey)
+            return;
+        if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input, textarea, select')))
+            return;
+        if (e.key === 'Escape' && hint)
+            closeHint();
+        else if (e.key.toLowerCase() === 'h')
+            showHint(hint ? hintStage + 1 : 0);
+        else
+            return;
+        e.preventDefault();
     }
     function renderView() {
         const root = get('#zebraView');
         const m = tx();
         const v = Zebra.validate(puzzle, grid);
         const badClueSet = new Set(v.badClues);
+        const pages = hint ? Zebra.hintPages(puzzle, hint, m) : [];
+        const revealed = hintStage === pages.length - 1 ? hint : null;
         root.innerHTML = '';
         // Left main column: House summary + Elimination Matrix
         const main = document.createElement('div');
@@ -749,7 +883,7 @@ const zebraGame = () => {
                         td.classList.add('no');
                         td.textContent = '×';
                     }
-                    if (hintTarget && hintTarget.cat === c && hintTarget.house === h && hintTarget.item === item) {
+                    if (revealed && revealed.cat === c && revealed.house === h && revealed.item === item) {
                         td.classList.add('hinted');
                     }
                     td.onclick = () => clickCell(c, h, item, false);
@@ -789,8 +923,7 @@ const zebraGame = () => {
             if (!prev)
                 return;
             grid = prev;
-            hintTarget = null;
-            banner = null;
+            hint = null;
             persist();
             renderView();
         };
@@ -799,16 +932,7 @@ const zebraGame = () => {
         hintBtn.type = 'button';
         hintBtn.title = m.hint;
         hintBtn.innerHTML = '<svg><use href="#bulb"/></svg>';
-        hintBtn.onclick = () => {
-            const h = Zebra.getHint(puzzle, grid);
-            if (!h)
-                return;
-            hintTarget = h;
-            banner = m.hintMsg
-                .replace('{h}', String(h.house + 1))
-                .replace('{item}', Zebra.itemName(h.cat, h.item, m));
-            renderView();
-        };
+        hintBtn.onclick = () => showHint(hint ? hintStage + 1 : 0);
         tools.appendChild(hintBtn);
         const resetBtn = document.createElement('button');
         resetBtn.type = 'button';
@@ -818,8 +942,7 @@ const zebraGame = () => {
             history.push(cloneGrid(grid));
             grid = emptyGrid(puzzle);
             crossedClues = new Array(puzzle.clues.length).fill(false);
-            hintTarget = null;
-            banner = null;
+            hint = null;
             persist();
             renderView();
         };
@@ -843,11 +966,20 @@ const zebraGame = () => {
         msgBox.appendChild(h2);
         msgBox.appendChild(pEl);
         topPanel.appendChild(msgBox);
-        if (banner) {
+        if (hint) {
             const fb = document.createElement('div');
             fb.className = 'cl-feedback';
-            fb.textContent = banner;
+            fb.setAttribute('role', 'status');
+            fb.textContent = pages[hintStage];
             topPanel.appendChild(fb);
+            if (pages.length > 1) {
+                // An incorrect check can also have created crosses elsewhere. Let the
+                // player undo it rather than applying a second conflicting check.
+                const apply = revealed?.wrongHouse === null
+                    ? () => clickCell(revealed.cat, revealed.house, revealed.item, false)
+                    : undefined;
+                topPanel.appendChild(hintNavigation(hintStage, pages.length, showHint, closeHint, apply));
+            }
         }
         const newBtn = document.createElement('button');
         newBtn.type = 'button';
@@ -914,11 +1046,14 @@ const zebraGame = () => {
                 if (!loadSave())
                     initFor(Zebra.generate('easy'));
             }
+            window.addEventListener('keydown', onKeyDown);
             renderView();
             startTimer();
         },
         leave: () => {
             mounted = false;
+            window.removeEventListener('keydown', onKeyDown);
+            hint = null;
             stopTimer();
             persist();
         },

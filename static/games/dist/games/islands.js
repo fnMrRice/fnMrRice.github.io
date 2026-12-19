@@ -53,7 +53,7 @@ var Islands;
         }
         return false;
     }
-    function countSolutions(w, h, clues, limit = 2, nodeLimit = 22000) {
+    function countSolutions(w, h, clues, limit = 2, nodeLimit = 22000, assumption) {
         const n = w * h;
         // state: 0 unk, 1 wall, -1 white
         const state = new Int8Array(n);
@@ -319,6 +319,13 @@ var Islands;
             }
             undo(mark);
         }
+        if (assumption) {
+            if (state[assumption.index] === undefined)
+                throw new RangeError('Invalid island cell');
+            if (!assign(assumption.index, assumption.on ? 1 : -1)) {
+                return { count: 0, solution: null, truncated: false }; // clue cells are always land
+            }
+        }
         search();
         return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
@@ -554,23 +561,8 @@ var Islands;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            // 1. Fix wrong wall or wrong island mark
-            for (let i = 0; i < this.marks.length; i++) {
-                if (this.puzzle.clues[i] > 0)
-                    continue;
-                const want = sol[i] ? 1 : 2;
-                if (this.marks[i] > 0 && this.marks[i] !== want)
-                    return { index: i, mark: want };
-            }
-            // 2. Reveal a missing wall first (since walls define the solved state)
-            for (let i = 0; i < this.marks.length; i++) {
-                if (this.puzzle.clues[i] > 0)
-                    continue;
-                if (sol[i] && this.marks[i] !== 1)
-                    return { index: i, mark: 1 };
-            }
-            return null;
+            const h = GridHints.islands(this);
+            return h && { ...h, mark: h.on ? 1 : 2 };
         }
         toJSON() {
             return {
@@ -702,12 +694,13 @@ function islandsGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.islands(game);
             if (!h)
                 return null;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.mark === 1 ? tx.islandsHintWall : tx.islandsHintIsland;
+            const action = h.on ? tx.islandsHintWall : tx.islandsHintIsland;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, bh, ox, oy } = layout(width, height);

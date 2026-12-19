@@ -1,6 +1,15 @@
 "use strict";
 // --- src/puzzle-core.ts ---
 "use strict";
+function hintText(zhCN, zhTW, en, ja) {
+    const lang = typeof document === 'undefined' ? 'en' : document.documentElement?.lang;
+    switch (lang) {
+        case 'zh-CN': return zhCN;
+        case 'zh-TW': return zhTW;
+        case 'ja': return ja;
+        default: return en;
+    }
+}
 var PuzzleCore;
 (function (PuzzleCore) {
     PuzzleCore.DIFFICULTIES = ['easy', 'medium', 'hard'];
@@ -53,6 +62,33 @@ var PuzzleCore;
         return min + Math.floor(rng() * (max - min + 1));
     }
     PuzzleCore.randInt = randInt;
+    // Given an impossible assumption, keep just the rules needed to refute it.
+    // This is inclusion-minimal, not necessarily the shortest proof.
+    function minimalConflict(rules, possible) {
+        const proof = rules.slice();
+        for (let i = proof.length - 1; i >= 0; i--) {
+            const others = proof.filter((_, j) => i !== j);
+            if (!possible(others))
+                proof.splice(i, 1);
+        }
+        return proof;
+    }
+    PuzzleCore.minimalConflict = minimalConflict;
+    function traceContradiction(worlds, rules, allows) {
+        const proof = minimalConflict(rules, subset => worlds.some(world => subset.every(rule => allows(rule, world))));
+        let active = worlds;
+        return proof.map(rule => {
+            const eliminated = [];
+            active = active.filter(world => {
+                if (allows(rule, world))
+                    return true;
+                eliminated.push(world);
+                return false;
+            });
+            return { rule, remaining: active.length, eliminated };
+        });
+    }
+    PuzzleCore.traceContradiction = traceContradiction;
     function generateLatinSquare(n, rng) {
         const grid = new Array(n * n).fill(0);
         const rowMask = new Int32Array(n);
@@ -138,6 +174,932 @@ var PuzzleCore;
     }
     PuzzleCore.UnionFind = UnionFind;
 })(PuzzleCore || (PuzzleCore = {}));
+
+// --- src/number-hints.ts ---
+"use strict";
+// Small finite-domain puzzles. Each clue returns the values it can still
+// support at each cell, in cell order. Bit (d - 1) represents digit d.
+var NumberHints;
+(function (NumberHints) {
+    function coord(i, w) {
+        return `R${Math.floor(i / w) + 1}C${i % w + 1}`;
+    }
+    NumberHints.coord = coord;
+    function bit(d) { return 1 << (d - 1); }
+    NumberHints.bit = bit;
+    function digits(mask) {
+        const result = [];
+        for (let d = 1; mask; d++, mask >>>= 1)
+            if (mask & 1)
+                result.push(d);
+        return result;
+    }
+    NumberHints.digits = digits;
+    function tuples(length, mask, distinct) {
+        const rows = [];
+        const row = [];
+        function visit(left) {
+            if (row.length === length) {
+                rows.push(row.slice());
+                return;
+            }
+            for (const d of digits(left)) {
+                row.push(d);
+                visit(distinct ? left ^ bit(d) : left);
+                row.pop();
+            }
+        }
+        visit(mask);
+        return rows;
+    }
+    NumberHints.tuples = tuples;
+    function table(cells, label, choices, symbol = String) {
+        return {
+            cells, label,
+            supports(masks) {
+                const allowed = cells.map(() => 0);
+                let count = 0;
+                const examples = [];
+                outer: for (const row of choices) {
+                    for (let k = 0; k < cells.length; k++) {
+                        if (!(bit(row[k]) & masks[cells[k]]))
+                            continue outer;
+                    }
+                    for (let k = 0; k < cells.length; k++)
+                        allowed[k] |= bit(row[k]);
+                    if (++count <= 2)
+                        examples.push(row.map(symbol).join(''));
+                }
+                if (count <= 2)
+                    return { allowed, example: examples.join(' / ') };
+                const common = allowed.map(mask => mask & (mask - 1) ? '□' : symbol(digits(mask)[0]));
+                const fixed = common.some(d => d !== '□') ? ' ' + common.join('') : '';
+                const countLabel = hintText(`${count} 种排列`, `${count} 種排列`, `${count} arrangements`, `${count} 通り`);
+                return { allowed, example: countLabel + fixed };
+            },
+        };
+    }
+    NumberHints.table = table;
+    function lines(n, make) {
+        const result = [];
+        for (const row of [true, false]) {
+            for (let k = 0; k < n; k++) {
+                const cells = Array.from({ length: n }, (_, j) => row ? k * n + j : j * n + k);
+                result.push(make(cells, (row ? 'R' : 'C') + (k + 1), row, k));
+            }
+        }
+        return result;
+    }
+    NumberHints.lines = lines;
+    function distinct(n) {
+        return hintText(`1–${n} 不重复`, `1–${n} 不重複`, `1–${n}, no repeats`, `1–${n} は重複不可`);
+    }
+    NumberHints.distinct = distinct;
+    function conclude(index, w, previous, value, evidence, forced, symbol = String, contradiction = false) {
+        const cell = coord(index, w);
+        const change = previous ? `${symbol(previous)} → ${symbol(value)}` : symbol(value);
+        const title = forced
+            ? previous ? hintText('修正', '修正', 'Correction', '修正') : hintText('只剩', '只剩', 'Only possibility', '残る候補')
+            : hintText('可行示例，未证明唯一', '可行範例，未證明唯一', 'One completion, uniqueness unproven', '解の一例（一意性は未確認）');
+        const kind = !forced ? 'choice' : contradiction ? 'contradiction' : 'rule';
+        return { index, value, fix: previous !== 0, kind, reason: `${evidence}\n${title} → ${cell} = ${change}` };
+    }
+    NumberHints.conclude = conclude;
+    function explainStep(step) {
+        const lines = new Set();
+        const seen = new Set();
+        function visit(s) {
+            if (seen.has(s))
+                return;
+            seen.add(s);
+            s.parents.forEach(visit);
+            lines.add(s.text);
+        }
+        if (step)
+            visit(step);
+        return [...lines];
+    }
+    // A line may contain several previously narrowed cells. Relax their masks
+    // one at a time to omit any premises that are unnecessary for this step.
+    function reduction(trace, rule, earlier, previous, k, before, after) {
+        const { w, all, display } = trace;
+        const i = rule.cells[k];
+        const inputs = previous.slice();
+        inputs[i] = all;
+        const parents = [];
+        for (const j of rule.cells) {
+            const parent = earlier[j];
+            if (!parent || i === j)
+                continue;
+            inputs[j] = all;
+            if ((rule.supports(inputs).allowed[k] & before) !== after) {
+                inputs[j] = previous[j];
+                parents.push(parent);
+            }
+        }
+        const { allowed, example, detail } = rule.supports(inputs);
+        const note = detail?.(k) ?? example;
+        const clue = rule.label + (note ? ` (${note})` : '');
+        let candidates = display(after);
+        const prior = trace.steps[i];
+        if (allowed[k] !== after && prior) {
+            parents.push(prior);
+            candidates = `${display(before)} ∩ ${display(allowed[k])} = ${display(after)}`;
+        }
+        return { text: `${clue} → ${coord(i, w)} ∈ ${candidates}`, parents };
+    }
+    // In explanation mode read all rules from one snapshot per round, so that
+    // independent clues can be shown before deductions that depend on them.
+    // Search can instead apply reductions immediately.
+    function narrow(rules, masks, trace) {
+        let changed;
+        do {
+            changed = false;
+            const previous = trace ? masks.slice() : masks;
+            const earlier = trace?.steps.slice();
+            for (const rule of rules) {
+                const { allowed } = rule.supports(previous);
+                for (let k = 0; k < rule.cells.length; k++) {
+                    const i = rule.cells[k];
+                    const before = masks[i];
+                    const after = before & allowed[k];
+                    if (!after)
+                        return rule.label;
+                    if (before === after)
+                        continue;
+                    if (trace && earlier)
+                        trace.steps[i] = reduction(trace, rule, earlier, previous, k, before, after);
+                    masks[i] = after;
+                    changed = true;
+                }
+            }
+        } while (changed);
+        return null;
+    }
+    function smallest(masks) {
+        let index = -1;
+        let best = Infinity;
+        for (let i = 0; i < masks.length; i++) {
+            const mask = masks[i];
+            if (!(mask & (mask - 1)))
+                continue;
+            const count = digits(mask).length;
+            if (count < best) {
+                best = count;
+                index = i;
+            }
+        }
+        return index;
+    }
+    function explain(w, maxDigit, values, rules, principle, givens = [], symbol = String) {
+        const all = (1 << maxDigit) - 1;
+        const display = (mask) => `{${digits(mask).map(symbol).join(',')}}`;
+        // Membership in a clue identifies playable cells even when the puzzle
+        // contains no answers, e.g. dark squares in Cross Sums or mirrors.
+        const active = new Set(rules.flatMap(rule => rule.cells));
+        const start = values.map((v, i) => !active.has(i) ? 0 : v ? bit(v) : all);
+        let fix = -1;
+        // Bounded lookahead. A cutoff never counts as a contradiction. If a board
+        // has another valid solution, respect it rather than "correcting" the player.
+        let nodes = 400;
+        function search(masks, depth = 0) {
+            if (--nodes < 0)
+                return null;
+            const conflict = narrow(rules, masks);
+            if (conflict)
+                return conflict;
+            const i = smallest(masks);
+            if (i < 0)
+                return masks.map(m => m ? digits(m)[0] : 0);
+            const failures = [];
+            for (const d of digits(masks[i])) {
+                const next = masks.slice();
+                next[i] = bit(d);
+                const result = search(next, depth + 1);
+                if (typeof result !== 'string')
+                    return result;
+                if (depth === 0)
+                    failures.push(`${symbol(d)} × ${result}`);
+            }
+            if (depth === 0)
+                return `${coord(i, w)} [${failures.join(', ')}]`;
+            return hintText('所有分支均矛盾', '所有分支均矛盾', 'all branches conflict', '全分岐で矛盾');
+        }
+        // First establish that the player's entries are jointly extendable.
+        // Rebuild from visible givens only after an actual contradiction.
+        const current = search(start.slice());
+        if (current === null)
+            return null;
+        let witness;
+        if (typeof current === 'string') {
+            const base = start.map((mask, i) => !mask ? 0 : givens[i] ? bit(givens[i]) : all);
+            const rebuilt = search(base);
+            if (!Array.isArray(rebuilt))
+                return null;
+            witness = rebuilt;
+            fix = values.findIndex((v, i) => active.has(i) && v && v !== witness[i]);
+            if (fix < 0)
+                return null;
+            values.forEach((v, i) => { if (active.has(i) && v !== witness[i])
+                start[i] = all; });
+        }
+        else
+            witness = current;
+        if (fix < 0 && !start.includes(all))
+            return null;
+        const masks = start.slice();
+        const steps = [];
+        if (narrow(rules, masks, { w, all, steps, display }))
+            return null;
+        // Prefer the shortest proof, usually a single local clue. An incorrect
+        // player entry still takes priority over filling another blank.
+        let index = fix;
+        let best = Infinity;
+        if (fix < 0) {
+            masks.forEach((mask, i) => {
+                if (start[i] !== all || (mask & (mask - 1)))
+                    return;
+                const length = explainStep(steps[i]).join('\n').length;
+                if (length < best) {
+                    best = length;
+                    index = i;
+                }
+            });
+        }
+        if (index < 0)
+            index = smallest(masks);
+        if (index < 0)
+            return null;
+        const candidates = digits(masks[index]);
+        const value = candidates.length === 1 ? candidates[0] : witness[index];
+        const lines = [principle];
+        if (typeof current === 'string')
+            lines.unshift(hintText('现有填写矛盾。从题目线索重新推导。', '現有填寫矛盾。從題目線索重新推導。', 'The entries conflict. Rebuild from the clues.', '記入に矛盾があります。手掛かりから再計算します。') + ' × ' + current);
+        if (steps[index])
+            lines.push(...explainStep(steps[index]));
+        else {
+            const rule = rules.find(r => r.cells.includes(index));
+            lines.push(`${rule.label} → ${coord(index, w)} ∈ ${display(masks[index])}`);
+        }
+        let forced = true;
+        for (const d of digits(masks[index] & ~bit(value))) {
+            const trial = masks.slice();
+            trial[index] = bit(d);
+            const result = search(trial);
+            if (typeof result !== 'string') {
+                forced = false;
+                break;
+            }
+            lines.push(`${coord(index, w)} = ${symbol(d)} → × ${result}`);
+        }
+        return conclude(index, w, values[index], value, lines.join('\n'), forced, symbol, candidates.length > 1);
+    }
+    NumberHints.explain = explain;
+})(NumberHints || (NumberHints = {}));
+
+// --- src/count-hints.ts ---
+"use strict";
+/** A rule counts selected candidates. Marks are 0 undecided, 1 in, 2 out.
+ * Non-contiguous counts matter at loop vertices, where degree one is illegal. */
+var CountHints;
+(function (CountHints) {
+    // Only memoize the outcome of individual assumption checks on immutable clues.
+    // Never cache a completed board, player marks or a localized explanation.
+    const checked = new WeakMap();
+    function forcedValue(search, index) {
+        let facts = checked.get(search.source);
+        if (!facts) {
+            facts = new Map();
+            checked.set(search.source, facts);
+        }
+        if (!facts.has(index)) {
+            const yes = search.check({ index, on: true });
+            const no = search.check({ index, on: false });
+            const forced = yes.count && !no.count && !no.truncated ? true
+                : no.count && !yes.count && !yes.truncated ? false : null;
+            facts.set(index, forced);
+        }
+        return facts.get(index) ?? null;
+    }
+    CountHints.cell = (w, i) => `R${Math.floor(i / w) + 1}C${i % w + 1}`;
+    CountHints.ids = (n) => Array.from({ length: n }, (_, i) => i);
+    CountHints.cells = (w, h) => CountHints.ids(w * h).map(i => CountHints.cell(w, i));
+    const choice = (on) => on ? hintText('选中', '選取', 'select', '選択') : hintText('排除', '排除', 'exclude', '除外');
+    function amounts(rule) {
+        const a = rule.allowed;
+        if (a.length < 2 || !a.every((v, i) => v === a[0] + i))
+            return a.join('/');
+        if (a[0] === 0)
+            return '≤' + a[a.length - 1];
+        if (a[a.length - 1] === rule.ids.length)
+            return '≥' + a[0];
+        return a[0] + '–' + a[a.length - 1];
+    }
+    function counts(rule, yes, left) {
+        const need = amounts(rule);
+        return rule.label.trimEnd() + hintText(`需选 ${need}，已选 ${yes}，未定 ${left}`, `需選 ${need}，已選 ${yes}，未定 ${left}`, ` needs ${need}, with ${yes} selected and ${left} open`, `は必要数 ${need}、選択済み ${yes}、未定 ${left}`);
+    }
+    function explain(steps, names, showTargets = false) {
+        let first = '';
+        const lines = new Set();
+        const seen = new Set();
+        function visit(step) {
+            if (seen.has(step))
+                return;
+            seen.add(step);
+            step.parents.forEach(visit);
+            const result = step.on ? hintText('剩余全选', '剩餘全選', 'select all remaining', '残りをすべて選択')
+                : hintText('剩余全排除', '剩餘全排除', 'exclude all remaining', '残りをすべて除外');
+            const where = step.free.length <= 3 && (showTargets || !steps.includes(step)) ? ' (' + step.free.map(i => names[i]).join(', ') + ')' : '';
+            const premise = counts(step.rule, step.yes, step.free.length);
+            if (!first)
+                first = premise;
+            lines.add(step.rule.describe?.(step.free) ?? (premise + ' → ' + result + where));
+        }
+        steps.forEach(visit);
+        return { first, lines: Array.from(lines) };
+    }
+    class Model {
+        names;
+        marks;
+        placementsOnly;
+        rules = [];
+        constructor(names, marks, placementsOnly = false) {
+            this.names = names;
+            this.marks = marks;
+            this.placementsOnly = placementsOnly;
+        }
+        add(label, group, allowed, describe) {
+            const rule = { label, ids: group, allowed: typeof allowed === 'number' ? [allowed] : allowed };
+            if (describe)
+                rule.describe = describe;
+            this.rules.push(rule);
+        }
+        // The propagation engine never reads the reference solution.
+        propagate(state) {
+            const proofs = new Map();
+            for (let changed = true; changed;) {
+                changed = false;
+                for (const rule of this.rules) {
+                    const free = rule.ids.filter(i => state[i] === 0);
+                    const yes = rule.ids.filter(i => state[i] === 1).length;
+                    const possible = rule.allowed.filter(n => n >= yes && n <= yes + free.length);
+                    if (possible.length > 1)
+                        continue;
+                    const parents = [...new Set(rule.ids.flatMap(i => proofs.get(i) ?? []))];
+                    if (!possible.length)
+                        return { proofs, conflict: { rule, yes, free, parents } };
+                    if (!free.length || (possible[0] !== yes && possible[0] !== yes + free.length))
+                        continue;
+                    const step = { rule, yes, free, parents, on: possible[0] !== yes };
+                    for (const i of free) {
+                        state[i] = step.on ? 1 : 2;
+                        proofs.set(i, step);
+                    }
+                    changed = true;
+                }
+            }
+            return { proofs, conflict: null };
+        }
+        /** Only report facts implied by the rules. A player mark may be a hypothesis,
+         * never a reason to select a particular branch in the search. */
+        choose(eligible, search) {
+            const valid = (i, on) => this.marks[i] !== (on ? 1 : 2) && eligible(i, on) && (!this.placementsOnly || on || this.marks[i] === 1);
+            const options = CountHints.ids(this.names.length).filter(i => eligible(i, true) || eligible(i, false));
+            const filled = options.filter(i => this.marks[i] !== 0);
+            const unmarked = options.filter(i => this.marks[i] === 0);
+            const blank = this.names.map(() => 0);
+            const given = this.propagate([...blank]);
+            if (given.conflict)
+                return null;
+            const hint = (index, on, reset, focus, deductions, result, assumption) => {
+                const reminder = reset ? hintText('从题面重新推导，忽略未经证实的标记。', '從題面重新推導，忽略未經證實的標記。', 'Start from the clues alone, ignoring player marks unless proven.', '未確認の印を使わず、問題の条件だけで考えます。') : '';
+                const conclusion = result + '\n' + this.names[index] + ' → ' + choice(on);
+                const reason = [reminder, assumption, ...deductions, conclusion].filter(Boolean).join('\n');
+                const move = { index, on, reason, kind: assumption ? 'contradiction' : 'rule' };
+                // A short local deduction is already readable in a single hint.
+                if (deductions.length >= 2 || (assumption && deductions.length)) {
+                    move.proof = { focus: [reminder, focus].filter(Boolean).join('\n'), assumption, deductions, conclusion };
+                }
+                return move;
+            };
+            const startingClue = (i, base) => {
+                const rule = this.rules.find(r => r.ids.includes(i));
+                return rule ? counts(rule, rule.ids.filter(j => base[j] === 1).length, rule.ids.filter(j => !base[j]).length) : '';
+            };
+            const direct = (keys, proofs, reset) => {
+                const forced = keys.filter(i => proofs.has(i) && valid(i, proofs.get(i).on));
+                if (!forced.length)
+                    return null;
+                const i = forced.find(j => !proofs.get(j).parents.length) ?? forced[0];
+                const step = proofs.get(i);
+                const { first, lines } = explain([step], this.names);
+                const result = lines.pop();
+                return hint(i, step.on, reset, first, lines, result);
+            };
+            const fix = direct(filled, given.proofs, true);
+            if (fix)
+                return fix;
+            const assume = (i, on) => hintText('假设', '假設', 'Suppose we ', '仮に') + choice(on) + ' ' + this.names[i];
+            const refute = (i, base, reset) => {
+                for (const on of [true, false]) {
+                    if (!valid(i, !on))
+                        continue;
+                    const state = [...base];
+                    state[i] = on ? 1 : 2;
+                    const fail = this.propagate(state).conflict;
+                    if (!fail)
+                        continue;
+                    const conflict = counts(fail.rule, fail.yes, fail.free.length) +
+                        hintText('，无法满足。', '，無法滿足。', ', impossible.', 'で矛盾。');
+                    return hint(i, !on, reset, startingClue(i, base), explain(fail.parents, this.names).lines, conflict, assume(i, on));
+                }
+                return null;
+            };
+            const complete = (i, base, reset) => {
+                if (!search)
+                    return null;
+                const on = forcedValue(search, i);
+                if (on === null || !valid(i, on))
+                    return null;
+                // Show concrete consequences of the rejected assumption before the global check.
+                const state = [...base];
+                state[i] = on ? 2 : 1;
+                const before = [...state];
+                const trial = this.propagate(state);
+                const nearby = Array.from(new Set(trial.proofs.values()))
+                    .filter(step => step.rule.ids.includes(i) && step.parents.length === 0).slice(0, 2);
+                const evidence = nearby.length ? explain(nearby, this.names, true).lines :
+                    this.rules.filter(rule => rule.ids.includes(i)).slice(0, 2).map(rule => counts(rule, rule.ids.filter(j => before[j] === 1).length, rule.ids.filter(j => !before[j]).length));
+                return hint(i, on, reset, startingClue(i, base), [...evidence, search.rules], hintText('逐一排查后，此假设下的完整解有 0 个，反过来则能完成棋盘。', '逐一排查後，此假設下的完整解有 0 個，反過來則能完成棋盤。', 'Exhaustive search rules this out. The opposite admits a complete board.', '仮定に合う完成形は0通りで、逆の場合は完成できます。'), assume(i, !on));
+            };
+            // A player can make several mutually consistent yet impossible marks.
+            // Use only facts proved from clues. Unverified marks cannot be premises.
+            const trusted = [...blank];
+            let ignored = false;
+            for (const i of filled) {
+                const forced = given.proofs.get(i)?.on ?? (search ? forcedValue(search, i) : null);
+                if (forced !== null && this.marks[i] === (forced ? 1 : 2)) {
+                    trusted[i] = this.marks[i];
+                }
+                else {
+                    ignored = true;
+                    if (forced === null || !valid(i, forced))
+                        continue;
+                    const correction = refute(i, blank, true) ?? complete(i, blank, true);
+                    if (correction)
+                        return correction;
+                }
+            }
+            const live = filled.length ? this.propagate([...trusted]) : given;
+            if (live.conflict)
+                return null;
+            const obvious = direct(unmarked, live.proofs, ignored);
+            if (obvious)
+                return obvious;
+            const unresolved = unmarked.filter(i => !live.proofs.has(i));
+            for (const i of unresolved.slice(0, 24)) {
+                const proof = refute(i, trusted, ignored);
+                if (proof)
+                    return proof;
+            }
+            // A placement-only client cannot consume exclusions. The first several
+            // cells/edges may all be forbidden, so keep looking for a required one.
+            for (const i of unresolved) {
+                const proof = complete(i, trusted, ignored);
+                if (proof)
+                    return proof;
+            }
+            return null;
+        }
+    }
+    CountHints.Model = Model;
+})(CountHints || (CountHints = {}));
+
+// --- src/grid-hints.ts ---
+"use strict";
+var GridHints;
+(function (GridHints) {
+    const { cell, cells, ids, Model } = CountHints;
+    const t = hintText;
+    function neighbors(w, h, i, diag = false) {
+        return (diag ? PuzzleCore.DIRS8 : PuzzleCore.DIRS4).flatMap(([dr, dc]) => {
+            const r = Math.floor(i / w) + dr, c = i % w + dc;
+            return r >= 0 && r < h && c >= 0 && c < w ? [r * w + c] : [];
+        });
+    }
+    function lines(w, h, add) {
+        for (let r = 0; r < h; r++)
+            add('R' + (r + 1), ids(w).map(c => r * w + c), true, r);
+        for (let c = 0; c < w; c++)
+            add('C' + (c + 1), ids(h).map(r => r * w + c), false, c);
+    }
+    function atLeastOne(group) { return ids(group.length).map(n => n + 1); }
+    function noTouch(m, w, h, diag, what) {
+        m.names.forEach((name, i) => {
+            for (const j of neighbors(w, h, i, diag)) {
+                if (i < j)
+                    m.add(what + ' ' + name + ' + ' + m.names[j] + ' ', [i, j], [0, 1]);
+            }
+        });
+    }
+    function lightup(game, placementsOnly = false) {
+        const { width: w, height: h, cells: board } = game.puzzle;
+        const m = new Model(cells(w, h), game.marks, placementsOnly);
+        const white = (i) => board[i] === -2;
+        board.forEach((v, i) => {
+            if (v >= 0)
+                m.add(m.names[i] + t(' 邻接灯泡', ' 相鄰燈泡', ' adjacent bulbs', ' の隣の電球'), neighbors(w, h, i).filter(white), v);
+        });
+        board.forEach((v, i) => {
+            if (v !== -2)
+                return;
+            const visible = [i];
+            for (const [dr, dc] of PuzzleCore.DIRS4) {
+                const ray = [i];
+                for (let r = Math.floor(i / w) + dr, c = i % w + dc; r >= 0 && r < h && c >= 0 && c < w; r += dr, c += dc) {
+                    if (!white(r * w + c))
+                        break;
+                    visible.push(r * w + c);
+                    ray.push(r * w + c);
+                }
+                if (ray.length > 1 && dr + dc > 0)
+                    m.add(t('直线上互见的灯泡 ', '直線上互見的燈泡 ', 'Mutually visible bulbs ', '見通せる電球 ') +
+                        m.names[i] + '–' + m.names[ray[ray.length - 1]] + ' ', ray, [0, 1]);
+            }
+            m.add(t('能照亮 ', '能照亮 ', 'Bulbs lighting ', '照らす電球 ') + m.names[i] + ' ', visible, atLeastOne(visible));
+        });
+        return m.choose(white, {
+            source: game.puzzle,
+            rules: t('每个白格必须被照亮，灯泡不能互相照射，数字墙的相邻灯数必须恰好达标。', '每個白格必須被照亮，燈泡不能互相照射，數字牆的相鄰燈數必須恰好達標。', 'All white squares need light, bulbs cannot see each other and numbered walls must have exactly the indicated number of bulbs.', '全ての白マスを照らし、電球同士が向き合わず、壁の数字に一致する配置を調べます。'),
+            check: a => LightUp.countSolutions(w, h, board, 1, 25000, a),
+        });
+    }
+    GridHints.lightup = lightup;
+    function tents(game, placementsOnly = false) {
+        const { width: w, height: h, trees, rowClues, colClues } = game.puzzle;
+        const m = new Model(cells(w, h), game.marks, placementsOnly);
+        lines(w, h, (label, line, row, n) => m.add(label + t(' 帐篷', ' 帳篷', ' tents', ' テント'), line.filter(i => !trees[i]), (row ? rowClues : colClues)[n]));
+        trees.forEach((tree, i) => {
+            const near = neighbors(w, h, i);
+            if (tree) {
+                const sites = near.filter(j => !trees[j]);
+                m.add(m.names[i] + t(' 树旁帐篷', ' 樹旁帳篷', ' tents beside tree', ' 木の隣のテント'), sites, atLeastOne(sites));
+            }
+            else if (!near.some(j => trees[j])) {
+                m.add(m.names[i] + t(' 四邻无树，帐篷', ' 四鄰無樹，帳篷', ' has no adjacent tree, tents', ' 隣に木がないのでテント'), [i], 0);
+            }
+        });
+        noTouch(m, w, h, true, t('相邻帐篷', '相鄰帳篷', 'Touching tents', '隣接するテント'));
+        return m.choose(i => !trees[i], {
+            source: game.puzzle,
+            rules: t('按行列数量摆放互不接触的帐篷，每棵树都要配到一个不同的相邻帐篷。', '按行列數量擺放互不接觸的帳篷，每棵樹都要配到一個不同的相鄰帳篷。', 'Respect the row and column counts, keep tents apart and match every tree to a distinct adjacent tent.', '行列の数とテントの隣接禁止を守り、各木に別々の隣接テントを割り当てます。'),
+            check: a => Tents.countSolutions(w, h, trees, rowClues, colClues, 1, 30000, a),
+        });
+    }
+    GridHints.tents = tents;
+    function mosaic(game) {
+        const { width: w, height: h, clues } = game.puzzle;
+        const m = new Model(cells(w, h), game.marks);
+        clues.forEach((n, i) => {
+            if (n >= 0)
+                m.add(m.names[i] + t(' 及周围的黑格', ' 及周圍的黑格', ' black cells in its 3×3 area', ' を含む周囲の黒マス'), [i, ...neighbors(w, h, i, true)], n);
+        });
+        return m.choose(() => true, {
+            source: game.puzzle,
+            rules: t('每个数字都要等于自身及周围八格的黑格总数。', '每個數字都要等於自身及周圍八格的黑格總數。', 'Every 3×3 dark count must match its center clue, including the center.', '数字は自身を含む周囲の黒マス数と一致する必要があります。'),
+            check: a => Mosaic.countSolutions(w, h, clues, 1, 5000, a),
+        });
+    }
+    GridHints.mosaic = mosaic;
+    function islands(game) {
+        const { width: w, height: h, clues } = game.puzzle;
+        const m = new Model(cells(w, h), game.marks);
+        const islands = ids(w * h).filter(i => clues[i] > 0);
+        clues.forEach((n, i) => {
+            const near = neighbors(w, h, i).filter(j => clues[j] > 0);
+            const distance = (j) => Math.abs(Math.floor(j / w) - Math.floor(i / w)) + Math.abs(j % w - i % w);
+            if (n > 0)
+                m.add(m.names[i] + t(' 数字格不能是海，黑格', ' 數字格不能是海，黑格', ' clue cannot be sea, black cells', ' 数字は島なので黒マス'), [i], 0);
+            else if (near.length > 1 || near.some(j => clues[j] === 1)) {
+                const label = near.map(j => m.names[j] + '=' + clues[j]).join(', ');
+                m.add(label + t(' 不能连岛或扩展单格岛，黑格', ' 不能連島或擴展單格島，黑格', ' cannot join clues or extend a size-1 island, black cells', ' 島の連結・大きさ1の拡張は禁止、黒マス'), [i], 1);
+            }
+            else if (islands.every(j => distance(j) >= clues[j])) {
+                m.add(m.names[i] + t(' 到每个数字的距离都不小于岛面积，黑格', ' 到每個數字的距離都不小於島面積，黑格', ' is too far from every clue (distance ≥ area), black cells', ' 全ての島までの距離が面積以上、黒マス'), [i], 1);
+            }
+            if (i % w < w - 1 && i + w < w * h)
+                m.add(m.names[i] + t(' 起的 2×2 黑格', ' 起的 2×2 黑格', ' black cells in 2×2', ' 起点の2×2の黒マス'), [i, i + 1, i + w, i + w + 1], [0, 1, 2, 3]);
+        });
+        return m.choose(i => !clues[i], {
+            source: game.puzzle,
+            rules: t('每岛只能含一个面积相符的数字，海必须连通且不能出现 2×2 的海。', '每島只能含一個面積相符的數字，海必須連通且不能出現 2×2 的海。', 'Each island must contain one matching size clue. The sea must be connected with no 2×2 sea block.', '各島に面積と一致する数字が1つ。海は連結し、2×2の海は禁止です。'),
+            check: a => Islands.countSolutions(w, h, clues, 1, 5000, a),
+        });
+    }
+    GridHints.islands = islands;
+    function singles(game, placementsOnly = false) {
+        const { size: n, numbers } = game.puzzle;
+        const m = new Model(cells(n, n), game.marks, placementsOnly);
+        lines(n, n, (label, line) => {
+            for (const v of new Set(line.map(i => numbers[i]))) {
+                const group = line.filter(i => numbers[i] === v);
+                if (group.length > 1)
+                    m.add(label + t(' 重复数字中涂黑的 ', ' 重複數字中塗黑的 ', ' shaded copies of ', ' 同じ数字の黒マス ') + v + ' ', group, [group.length - 1, group.length]);
+            }
+        });
+        noTouch(m, n, n, false, t('相邻黑格', '相鄰黑格', 'Touching black cells', '隣接する黒マス'));
+        const step = m.choose(() => true, {
+            source: game.puzzle,
+            rules: t('每行每列的白格不能重数，黑格不能相邻，所有白格必须上下左右连通。', '每行每列的白格不能重數，黑格不能相鄰，所有白格必須上下左右連通。', 'White digits cannot repeat in a row or column. Shaded squares cannot touch and all white squares must stay connected.', '行列の白マスは重複不可。黒マスは隣接せず、白マスは全て連結します。'),
+            check: a => Singles.countSolutions(n, numbers, 1, 22000, a),
+        });
+        if (step && game.marks[step.index])
+            return step;
+        // Either shade may be valid on its own. Resolve their conflict without
+        // claiming the puzzle forces one particular choice.
+        for (const [i, mark] of game.marks.entries()) {
+            if (mark !== 1)
+                continue;
+            for (const j of neighbors(n, n, i)) {
+                if (j <= i || game.marks[j] !== 1)
+                    continue;
+                if (![i, j].every(index => Singles.countSolutions(n, numbers, 1, 22000, { index, on: true }).count))
+                    continue;
+                const a = cell(n, i), b = cell(n, j);
+                return { index: j, on: false, kind: 'conditional', reason: t(`${a} 和 ${b} 分别涂黑都有解，但相邻格不能同时涂黑。若保留 ${a} 的黑格，${b} 就必须留白。`, `${a} 和 ${b} 分別塗黑都有解，但相鄰格不能同時塗黑。若保留 ${a} 的黑格，${b} 就必須留白。`, `Either ${a} or ${b} can be shaded in a solution, but adjacent cells cannot both be shaded. Keeping ${a} shaded forces ${b} white.`, `${a} と ${b} はそれぞれ黒にできる解がありますが、隣接するため同時に黒にはできません。${a} を黒のままにするなら ${b} は白です。`) };
+            }
+        }
+        return step;
+    }
+    GridHints.singles = singles;
+    function stars(game, placementsOnly = false) {
+        const { size: n, regions } = game.puzzle;
+        const m = new Model(cells(n, n), game.marks, placementsOnly);
+        lines(n, n, (label, line) => m.add(label + ' ★ ', line, 1));
+        for (const region of new Set(regions)) {
+            const group = ids(n * n).filter(i => regions[i] === region);
+            m.add(m.names[group[0]] + t(' 所在区域 ★ ', ' 所在區域 ★ ', ' region ★ ', ' の領域 ★ '), group, 1);
+        }
+        noTouch(m, n, n, true, t('相邻星星', '相鄰星星', 'Touching stars', '隣接する星'));
+        return m.choose(() => true, {
+            source: game.puzzle,
+            rules: t('逐行放置一颗星，排除同列、同区或相邻的位置。', '逐行放置一顆星，排除同列、同區或相鄰的位置。', 'Place one star per row, excluding occupied columns, occupied regions and touching positions.', '各行に星を1つ置き、同じ列・領域と隣接する位置を除きます。'),
+            check: a => Stars.countSolutions(n, regions, 1, 20000, a),
+        });
+    }
+    GridHints.stars = stars;
+    function rectangles(game) {
+        const { width: w, height: h, clues } = game.puzzle;
+        const rects = Rectangles.candidates(w, h, clues).cands.flat();
+        const names = rects.map(r => cell(w, r.r1 * w + r.c1) + '–' + cell(w, r.r2 * w + r.c2));
+        const m = new Model(names, rects.map(r => game.rects.some(s => Rectangles.rectsEqual(r, s)) ? 1 : 0));
+        for (let i = 0; i < w * h; i++) {
+            const group = ids(rects.length).filter(j => {
+                const r = rects[j];
+                return r.r1 <= Math.floor(i / w) && r.r2 >= Math.floor(i / w) && r.c1 <= i % w && r.c2 >= i % w;
+            });
+            m.add(cell(w, i) + t(' 由面积相符、只含一个数字的矩形覆盖，矩形', ' 由面積相符、只含一個數字的矩形覆蓋，矩形', ' covered by a rectangle with one matching area clue, rectangles', ' 数字1つと面積が一致する長方形で覆う、長方形'), group, 1);
+        }
+        const step = m.choose((_, on) => on, {
+            source: game.puzzle,
+            rules: t('每个数字对应一个等面积矩形，矩形之间不重叠且铺满棋盘。', '每個數字對應一個等面積矩形，矩形之間不重疊且鋪滿棋盤。', 'Use one matching rectangle per clue and cover the board without overlaps.', '各数字と面積が一致する長方形で盤を重なりなく覆います。'),
+            check: a => Rectangles.countSolutions(w, h, clues, 1, 25000, { rect: rects[a.index], on: a.on }),
+        });
+        if (!step)
+            return null;
+        const rect = rects[step.index];
+        return { ...step, rect, area: Rectangles.rectArea(rect) };
+    }
+    GridHints.rectangles = rectangles;
+    function dominosa(game) {
+        const { width: w, height: h, grid } = game.puzzle;
+        const pairs = grid.flatMap((_, a) => neighbors(w, h, a).filter(b => b > a).map(b => ({ a, b })));
+        const key = (a, b) => [grid[a], grid[b]].sort().join('·');
+        const m = new Model(pairs.map(({ a, b }) => cell(w, a) + '–' + cell(w, b) + ' (' + key(a, b) + ')'), pairs.map(({ a, b }) => game.partner[a] === b ? 1 : game.barriers.has(Dominosa.edgeKey(a, b)) ? 2 : 0));
+        const all = ids(pairs.length);
+        const types = pairs.map(({ a, b }) => key(a, b));
+        for (const type of new Set(types))
+            m.add(type + t(' 骨牌', ' 骨牌', ' domino', ' ドミノ'), all.filter(j => types[j] === type), 1);
+        grid.forEach((_, i) => m.add(cell(w, i) + t(' 所属骨牌', ' 所屬骨牌', ' covering domino', ' を覆うドミノ'), all.filter(j => pairs[j].a === i || pairs[j].b === i), 1));
+        const step = m.choose((i, on) => on || m.marks[i] === 1, {
+            source: game.puzzle,
+            rules: t('每种点数组合恰用一次，每格恰好配对一次。', '每種點數組合恰用一次，每格恰好配對一次。', 'Use each domino type and cover each cell exactly once.', '各種類のドミノを1回ずつ使い、全マスを覆います。'),
+            check: a => Dominosa.countSolutions(game.puzzle.maxNum, w, h, grid, 1, 22000, { pair: pairs[a.index], on: a.on }),
+        });
+        return step && { ...step, ...pairs[step.index] };
+    }
+    GridHints.dominosa = dominosa;
+    function magnets(game) {
+        const { width: w, height: h, slots, cellSlot, rowPos, rowNeg, colPos, colNeg } = game.puzzle;
+        const variants = slots.flatMap(s => [1, 2, 3].map(v => ({ s, v })));
+        const name = (s) => cell(w, s.a) + '–' + cell(w, s.b);
+        const m = new Model(variants.map(({ s, v }) => name(s) + ' ' + ['', '+−', '−+', '××'][v]), variants.map(({ s, v }) => !game.marks[s.id] ? 0 : game.marks[s.id] === v ? 1 : 2));
+        for (const s of slots)
+            m.add(name(s) + t(' 的三种状态', ' 的三種狀態', ' of three states', ' の3状態'), [0, 1, 2].map(j => 3 * s.id + j), 1);
+        for (const sign of [1, -1]) {
+            const pole = (i) => {
+                const s = slots[cellSlot[i]];
+                return 3 * s.id + (Magnets.poleAt(s, 1, i) === sign ? 0 : 1);
+            };
+            const symbol = sign === 1 ? ' + ' : ' − ';
+            lines(w, h, (label, line, row, n) => {
+                const need = (row ? (sign === 1 ? rowPos : rowNeg) : (sign === 1 ? colPos : colNeg))[n];
+                if (need >= 0)
+                    m.add(label + symbol, line.map(pole), need);
+            });
+            cellSlot.forEach((s, i) => {
+                for (const j of neighbors(w, h, i))
+                    if (j > i && cellSlot[j] !== s) {
+                        m.add(cell(w, i) + '–' + cell(w, j) + t(' 不能同极', ' 不能同極', ' no equal poles', ' 同極禁止') + symbol, [pole(i), pole(j)], [0, 1]);
+                    }
+            });
+        }
+        const step = m.choose((_, on) => on, {
+            source: game.puzzle,
+            rules: t('逐槽检查 +−、−+ 和中性三种状态，每行每列的正负极数要达标，且相邻两格不能同极。', '逐槽檢查 +−、−+ 和中性三種狀態，每行每列的正負極數要達標，且相鄰兩格不能同極。', 'Test +−, −+ and neutral per slot, enforcing each line’s pole totals and excluding touching like poles.', '各枠の +−、−+、中性を調べ、行列の極数と同極の隣接禁止を守ります。'),
+            check: a => Magnets.countSolutions(w, h, slots, rowPos, rowNeg, colPos, colNeg, 1, 22000, a),
+        });
+        if (!step)
+            return null;
+        const { s, v } = variants[step.index];
+        return { ...step, slotId: s.id, target: v };
+    }
+    GridHints.magnets = magnets;
+    function range(p, marks, placementsOnly = false) {
+        const { width: w, height: h, clues } = p;
+        const m = new Model(cells(w, h), marks, placementsOnly);
+        noTouch(m, w, h, false, t('相邻黑格', '相鄰黑格', 'Touching walls', '隣接する黒マス'));
+        clues.forEach((n, i) => {
+            if (n <= 0)
+                return;
+            m.add(cell(w, i) + t(' 数字为白，黑格', ' 數字為白，黑格', ' white clue, walls', ' 数字は白、黒マス'), [i], 0);
+            clues.forEach((v, j) => {
+                if (v > 0 || (j % w !== i % w && Math.floor(j / w) !== Math.floor(i / w)))
+                    return;
+                const max = RangePuzzle.countVisible(w, h, i, k => k === j);
+                const min = RangePuzzle.countVisible(w, h, i, k => !clues[k] && k !== j);
+                const label = cell(w, i) + '=' + n + ', ' + cell(w, j);
+                if (max < n)
+                    m.add(label + t(' 若为黑，最多可见 ', ' 若為黑，最多可見 ', ' as wall leaves at most ', ' が黒なら見えるのは最大 ') +
+                        max + ' < ' + n + t('，黑格', '，黑格', ', walls', '、黒マス'), [j], 0);
+                if (min > n)
+                    m.add(label + t(' 若为白，至少可见 ', ' 若為白，至少可見 ', ' as white shows at least ', ' が白なら最低でも ') +
+                        min + ' > ' + n + t('，黑格', '，黑格', ', walls', '、黒マス'), [j], 1);
+            });
+        });
+        return m.choose(i => !clues[i], {
+            source: p,
+            rules: t('黑格不能相邻，白格必须连通，每条视线在第一面墙处截止。', '黑格不能相鄰，白格必須連通，每條視線在第一面牆處截止。', 'Walls cannot touch. White cells must connect, and the first wall stops each sight line.', '黒マスは隣接禁止。白マスは連結し、視線は最初の壁までです。'),
+            check: a => RangePuzzle.countSolutions(w, h, clues, 1, 5000, a),
+        });
+    }
+    GridHints.range = range;
+    function flip(game) {
+        const { size: n } = game.puzzle;
+        const taps = Flip.solveGF2(n, game.board);
+        if (!taps?.length)
+            return null;
+        const list = taps.map(i => cell(n, i)).join(', ');
+        const reason = t('每次翻转自身和上下左右。暗格要翻奇数次，亮格要翻偶数次。比较所有满足奇偶条件的组合，最少点击 ', '每次翻轉自身和上下左右。暗格要翻奇數次，亮格要翻偶數次。比較所有符合奇偶條件的組合，最少點擊 ', 'A tap flips itself and its four neighbors. Dark cells need odd flips, lit cells even. Comparing all parity solutions, minimum taps = ', '押すと自身と上下左右が反転。暗いマスは奇数回、明るいマスは偶数回の反転が必要です。全解を比較した最少回数は ') + taps.length + '\n' + list;
+        return { index: taps[0], reason };
+    }
+    GridHints.flip = flip;
+})(GridHints || (GridHints = {}));
+
+// --- src/path-hints.ts ---
+"use strict";
+var PathHints;
+(function (PathHints) {
+    const { cell, ids, Model } = CountHints;
+    const t = hintText;
+    const line = () => t(' 连线', ' 連線', ' lines', ' 線');
+    function endpoints(w, count, pair) {
+        return ids(count).map(e => pair(e).map(i => cell(w, i)).join('–'));
+    }
+    function incident(n, size, pair) {
+        const groups = ids(n).map(() => []);
+        for (let e = 0; e < size; e++)
+            for (const v of pair(e))
+                groups[v].push(e);
+        return groups;
+    }
+    function loopy(game, placementsOnly = false) {
+        const { width: w, height: h, clues } = game.puzzle;
+        const pair = (e) => Loopy.edgeEndpoints(w, h, e);
+        const m = new Model(endpoints(w + 1, game.edges.length, pair), game.edges, placementsOnly);
+        clues.forEach((n, i) => {
+            if (n >= 0)
+                m.add(cell(w, i) + t(' 四边', ' 四邊', ' surrounding', ' 周囲の') + line(), Loopy.cellEdges(w, h, Math.floor(i / w), i % w), n);
+        });
+        incident((w + 1) * (h + 1), game.edges.length, pair).forEach((edges, i) => {
+            m.add(t('顶点 ', '頂點 ', 'Vertex ', '頂点 ') + cell(w + 1, i) + line(), edges, [0, 2]);
+        });
+        return m.choose(() => true, {
+            source: game.puzzle,
+            rules: t('满足数字和顶点度数后，所有线段还必须连成唯一一个闭环。', '滿足數字和頂點度數後，所有線段還必須連成唯一一個閉環。', 'Match clue counts and vertex degrees, then check that all lines belong to one closed loop.', '各数字と頂点の線数を満たし、全ての線が1つのループになるか調べます。'),
+            check: a => Loopy.countSolutions(w, h, clues, 1, 22000, a),
+        });
+    }
+    PathHints.loopy = loopy;
+    function palisade(p, marks, placementsOnly = false) {
+        const { width: w, height: h, clues } = p;
+        const m = new Model(endpoints(w, marks.length, e => Palisade.edgeCells(w, h, e)), marks, placementsOnly);
+        clues.forEach((n, i) => {
+            if (n < 0)
+                return;
+            const { borderWalls, edges } = Palisade.cellEdges(w, h, i);
+            m.add(cell(w, i) + ' ' + n + ' − ' + borderWalls + t(' 条外墙，内墙', ' 條外牆，內牆', ' border walls, inner walls', ' 外壁、内壁'), edges, n - borderWalls);
+        });
+        return m.choose(() => true, {
+            source: p,
+            rules: t('每个区域要连通，内部不能有墙，所有数字都要满足。区域面积为 ', '每個區域要連通，內部不能有牆，所有數字都要滿足。區域面積為 ', 'Check wall counts, connectivity and no internal walls. Each region has area ', '壁の数、連結、内部の壁なしを満たし、各領域の面積は ') + p.regionSize,
+            check: a => Palisade.countSolutions(w, h, p.regionSize, clues, 1, 5000, { edge: a.index, wall: a.on }),
+        });
+    }
+    PathHints.palisade = palisade;
+    function pearl(game, placementsOnly = false) {
+        const { width: w, height: h, pearls } = game.puzzle;
+        const pair = (e) => Pearl.edgeEndpoints(w, h, e);
+        const m = new Model(endpoints(w, game.edges.length, pair), game.edges, placementsOnly);
+        const groups = incident(w * h, game.edges.length, pair);
+        groups.forEach((edges, i) => {
+            const color = pearls[i];
+            const label = cell(w, i);
+            m.add(label + line(), edges, color ? 2 : [0, 2]);
+            if (!color)
+                return;
+            for (const horizontal of [true, false]) {
+                const axis = edges.filter(e => (e < Pearl.hEdgeCount(w, h)) === horizontal);
+                const dir = horizontal ? ' ↔ ' : ' ↕ ';
+                if (color === 1) {
+                    m.add(label + t(' 白珠直行', ' 白珠直行', ' white goes straight', ' 白は直進') + dir, axis, [0, 2]);
+                }
+                else {
+                    m.add(label + t(' 黑珠转弯', ' 黑珠轉彎', ' black turns', ' 黒は曲がる') + dir, axis, 1);
+                    for (const e of axis) {
+                        const j = pair(e).find(k => k !== i);
+                        if (pearls[j] === 2 || !groups[j].some(f => f !== e && (f < Pearl.hEdgeCount(w, h)) === horizontal)) {
+                            m.add(label + ' → ' + cell(w, j) + t(' 黑珠后不能再直行一格，连线', ' 黑珠後不能再直行一格，連線', ' cannot continue straight after black, lines', ' 黒の隣で直進不可、線'), [e], 0);
+                        }
+                    }
+                }
+            }
+        });
+        return m.choose(() => true, {
+            source: game.puzzle,
+            rules: t('单环过黑珠时转弯且两侧直行，过白珠时直行且至少一侧转弯。', '單環過黑珠時轉彎且兩側直行，過白珠時直行且至少一側轉彎。', 'One loop must turn at black and go straight on both sides, and go straight at white with a turn next to it.', '単一ループで黒は曲がり両隣は直進。白は直進し隣の少なくとも一方で曲がります。'),
+            check: a => Pearl.countSolutions(w, h, pearls, 1, 5000, a),
+        });
+    }
+    PathHints.pearl = pearl;
+    function tracks(game, placementsOnly = false) {
+        const { width: w, height: h, start, end, rowClues, colClues, lockedEdges } = game.puzzle;
+        const pair = (e) => Tracks.edgeEndpoints(w, h, e);
+        const groups = incident(w * h, game.edges.length, pair);
+        const empty = (i) => game.edges.length + i;
+        const gaps = t(' 空格', ' 空格', ' empty cells', ' 空きマス');
+        const m = new Model([...endpoints(w, game.edges.length, pair), ...CountHints.cells(w, h).map(c => c + gaps)], [...game.edges, ...groups.map(() => 0)], placementsOnly);
+        rowClues.forEach((n, r) => m.add('R' + (r + 1) + ' (' + w + '−' + n + ')' + gaps, ids(w).map(c => empty(r * w + c)), w - n));
+        colClues.forEach((n, c) => m.add('C' + (c + 1) + ' (' + h + '−' + n + ')' + gaps, ids(h).map(r => empty(r * w + c)), h - n));
+        groups.forEach((edges, i) => {
+            const r = rowClues[Math.floor(i / w)], c = colClues[i % w];
+            const count = i === start || i === end ? 1 : !r || !c ? 0 : r === w || c === h ? 2 : [0, 2];
+            m.add(cell(w, i) + ' (R=' + r + ', C=' + c + ')' + t(' 进出轨道', ' 進出軌道', ' incident tracks', ' 出入りする線路'), edges, count);
+            // Empty excludes every incident edge. Otherwise at least one edge is required.
+            for (const e of edges) {
+                const at = cell(w, i), edge = m.names[e];
+                m.add(m.names[empty(i)] + ' / ' + edge + ' ', [empty(i), e], [0, 1], free => free[0] === empty(i)
+                    ? t(`${edge} 经过 ${at}，所以 ${at} 不能留空。`, `${edge} 經過 ${at}，所以 ${at} 不能留空。`, `${edge} passes through ${at}, so ${at} cannot be empty.`, `${edge} は ${at} を通るため、${at} は空きマスにできません。`)
+                    : t(`${at} 必须留空，所以不能铺设 ${edge}。`, `${at} 必須留空，所以不能鋪設 ${edge}。`, `${at} must be empty, ruling out ${edge}.`, `${at} は空きマスなので、${edge} は引けません。`));
+            }
+            m.add(cell(w, i) + t(' 空格标记或进出轨道', ' 空格標記或進出軌道', ' empty marker or incident tracks', ' 空き印または線路'), [empty(i), ...edges], [1, 2]);
+        });
+        lockedEdges.forEach((locked, i) => { if (locked)
+            m.add(m.names[i] + t(' 固定轨道', ' 固定軌道', ' fixed track', ' 固定線路'), [i], 1); });
+        return m.choose(i => i < game.edges.length && !lockedEdges[i], {
+            source: game.puzzle,
+            rules: cell(w, start) + ' → ' + cell(w, end) + '  R [' + rowClues.join(',') + '] C [' + colClues.join(',') + ']\n' +
+                t('检查所有不重复经过格子的路径，沿途要满足固定轨道和行列数。', '檢查所有不重複經過格子的路徑，沿途要滿足固定軌道和行列數。', 'Check simple paths against all fixed tracks and row and column counts.', '同じマスを通らず固定線路と行列の数を満たす経路を調べます。'),
+            check: a => {
+                const locks = lockedEdges.slice();
+                if (a.on)
+                    locks[a.index] = true;
+                return Tracks.countSolutions(w, h, start, end, rowClues, colClues, locks, 1, 22000, a.on ? -1 : a.index);
+            },
+        });
+    }
+    PathHints.tracks = tracks;
+    // These games use different domains, but share the same hint entry points.
+    function signpost(game) { return Signpost.explain(game); }
+    PathHints.signpost = signpost;
+    function bridges(game) { return Bridges.explain(game); }
+    PathHints.bridges = bridges;
+    function galaxies(game) { return Galaxies.explain(game); }
+    PathHints.galaxies = galaxies;
+    function net(game) { return Net.explain(game); }
+    PathHints.net = net;
+})(PathHints || (PathHints = {}));
 
 // --- src/puzzles-i18n.ts ---
 "use strict";
@@ -1710,12 +2672,55 @@ const puzzlesText = {
 
 // --- src/puzzle-shell.ts ---
 "use strict";
+/** The controls are outside the live region. Only the current step is in the DOM. */
+function hintNavigation(stage, total, go, close, apply) {
+    const row = document.createElement('div');
+    row.className = 'pz-hint-nav';
+    const counter = document.createElement('span');
+    counter.textContent = `${stage + 1} / ${total}`;
+    row.append(counter);
+    function control(action, text, click) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.action = action;
+        b.textContent = text;
+        b.onclick = () => {
+            const root = row.closest('main');
+            const focused = document.activeElement === b;
+            click();
+            // Rendering a different step replaces this button. Keep keyboard focus
+            // on navigation, never on an action that changes the board.
+            if (focused && root) {
+                const nav = root.querySelector('.pz-hint-nav');
+                const next = nav?.querySelector(`[data-action="${action}"]:enabled`)
+                    ?? nav?.querySelector('button:enabled')
+                    ?? root.querySelector('#pzHint, .cl-tools button:nth-child(2)');
+                next?.focus({ preventScroll: true });
+            }
+        };
+        row.append(b);
+        return b;
+    }
+    control('back', hintText('上一步', '上一步', 'Previous', '戻る'), () => go(stage - 1)).disabled = stage === 0;
+    if (stage + 1 < total) {
+        control('next', hintText('下一步', '下一步', 'Next', '次へ'), () => go(stage + 1));
+    }
+    else if (apply) {
+        control('apply', hintText('应用', '套用', 'Apply', '適用'), apply);
+    }
+    const dismiss = control('dismiss', '×', close);
+    dismiss.title = hintText('关闭提示', '關閉提示', 'Close hint', 'ヒントを閉じる');
+    dismiss.setAttribute('aria-label', dismiss.title);
+    return row;
+}
 const puzzleShell = (() => {
     let active = null;
     let altMode = false;
     let paused = false;
     let lastTick = performance.now();
     let bannerText = null;
+    let guide = null;
+    let stage = 0;
     let rafId = 0;
     let canvasW = 480;
     let canvasH = 480;
@@ -1724,6 +2729,55 @@ const puzzleShell = (() => {
     const board = () => get('#pzBoard');
     const tx = () => puzzlesText[document.documentElement.lang in puzzlesText
         ? document.documentElement.lang : 'en'];
+    // Controllers opt in individually. A single rule and short deductions
+    // still show the original hint immediately.
+    function countHint(move, intro, action, highlight, apply) {
+        if (!move.proof) {
+            highlight(true);
+            return move.reason + '\n' + action;
+        }
+        const { focus, assumption, deductions, conclusion } = move.proof;
+        const pages = [{
+                title: hintText('观察线索', '觀察線索', 'Look at the clues', '手掛かりを確認'),
+                text: [intro, focus].filter(Boolean).join('\n'),
+            }];
+        // Keep each deduction intact and leave the final inference for the reveal.
+        // Repeat the premise on each page so an assumption never looks like a fact.
+        const title = assumption ? hintText('检验假设', '檢驗假設', 'Test the assumption', '仮定を検証')
+            : hintText('逐项排除', '逐項排除', 'Narrow the options', '候補を絞る');
+        for (let i = 0; i < deductions.length; i += 4) {
+            const text = [assumption, ...deductions.slice(i, i + 4)].filter(Boolean).join('\n');
+            pages.push({ title, text });
+        }
+        pages.push({
+            title: hintText('得出结论', '得出結論', 'Conclusion', '結論'),
+            text: [assumption, conclusion, action].filter(Boolean).join('\n'),
+        });
+        return { pages, highlight, apply };
+    }
+    function clearHint() {
+        guide?.highlight(false);
+        guide = null;
+        stage = 0;
+        bannerText = null;
+    }
+    function showStep(index) {
+        if (!guide || paused || !guide.pages[index])
+            return;
+        stage = index;
+        guide.highlight(index === guide.pages.length - 1);
+        renderUI();
+    }
+    function dismissHint() {
+        clearHint();
+        renderUI();
+    }
+    function applyStep() {
+        if (!active || paused || !guide || stage !== guide.pages.length - 1 || active.getInfo(tx()).won)
+            return;
+        if (guide.apply())
+            finishMove(active, false, 520);
+    }
     function readColors() {
         const cs = getComputedStyle(document.body);
         const dark = document.body.dataset.mode === 'dark';
@@ -1811,6 +2865,15 @@ const puzzleShell = (() => {
         displayTime(get('#pzTime'), formatTime(active.getElapsed()));
         const msgH = get('#puzzleView .pz-message h2');
         const msgP = get('#puzzleView .pz-message p');
+        const page = !paused && !info.won && guide ? guide.pages[stage] : null;
+        msgP.classList.toggle('is-hint', !!page || (!!bannerText && !paused && !info.won));
+        const nav = get('#pzHintPages');
+        nav.hidden = !page;
+        nav.replaceChildren();
+        if (guide && page) {
+            nav.append(hintNavigation(stage, guide.pages.length, showStep, dismissHint, applyStep));
+            msgP.scrollTop = 0;
+        }
         if (paused) {
             msgH.textContent = m.paused;
             msgP.textContent = m.resume;
@@ -1819,8 +2882,12 @@ const puzzleShell = (() => {
             msgH.textContent = m.won;
             msgP.textContent = m.wonSub.replace('{time}', formatTime(active.getElapsed()));
         }
+        else if (guide && page) {
+            msgH.textContent = page.title;
+            msgP.textContent = page.text;
+        }
         else if (bannerText) {
-            msgH.textContent = info.title;
+            msgH.textContent = m.hint;
             msgP.textContent = bannerText;
         }
         else {
@@ -1937,7 +3004,7 @@ const puzzleShell = (() => {
         startBtn.textContent = m.start;
         startBtn.onclick = () => {
             paused = false;
-            bannerText = null;
+            clearHint();
             ctrl.newGame(chosenDiff, input.value.trim() || undefined);
             ctrl.setElapsed(0);
             ctrl.persist();
@@ -1947,24 +3014,26 @@ const puzzleShell = (() => {
         form.append(diffRow, seedRow, startBtn);
         content.append(form);
     }
+    function finishMove(controller, wasWon, frequency) {
+        clearHint();
+        controller.persist();
+        if (!wasWon && controller.getInfo(tx()).won) {
+            tone(523, 0);
+            tone(659, 0.08);
+            tone(784, 0.16);
+            tone(1047, 0.25);
+        }
+        else {
+            tone(frequency);
+        }
+        renderUI();
+    }
     function triggerDigit(digit) {
         if (!active || paused || !active.onDigit)
             return;
         const wasWon = active.getInfo(tx()).won;
-        bannerText = null;
         if (active.onDigit(digit, altMode)) {
-            active.persist();
-            const nowWon = active.getInfo(tx()).won;
-            if (nowWon && !wasWon) {
-                tone(523, 0);
-                tone(659, 0.08);
-                tone(784, 0.16);
-                tone(1047, 0.25);
-            }
-            else {
-                tone(digit === 0 ? 300 : altMode ? 360 : 500);
-            }
-            renderUI();
+            finishMove(active, wasWon, digit === 0 ? 300 : altMode ? 360 : 500);
         }
     }
     function pointerCoords(ev) {
@@ -1993,20 +3062,13 @@ const puzzleShell = (() => {
             cv.setPointerCapture(ev.pointerId);
             const [x, y] = pointerCoords(ev);
             const wasWon = active.getInfo(tx()).won;
-            bannerText = null;
+            const hadHint = !!guide || !!bannerText;
+            clearHint();
             const changed = active.onPointerDown(x, y, ev.button, altMode, canvasW, canvasH);
             if (changed) {
-                active.persist();
-                const nowWon = active.getInfo(tx()).won;
-                if (nowWon && !wasWon) {
-                    tone(523, 0);
-                    tone(659, 0.08);
-                    tone(784, 0.16);
-                    tone(1047, 0.25);
-                }
-                else {
-                    tone(ev.button === 2 || altMode ? 320 : 480);
-                }
+                finishMove(active, wasWon, ev.button === 2 || altMode ? 320 : 480);
+            }
+            else if (hadHint || bannerText) {
                 renderUI();
             }
             else {
@@ -2019,6 +3081,7 @@ const puzzleShell = (() => {
             const [x, y] = pointerCoords(ev);
             const changed = active.onPointerMove(x, y, ev.buttons, altMode, canvasW, canvasH);
             if (changed) {
+                clearHint();
                 active.persist();
                 renderUI();
             }
@@ -2032,20 +3095,8 @@ const puzzleShell = (() => {
             const [x, y] = pointerCoords(ev);
             const wasWon = active.getInfo(tx()).won;
             const changed = active.onPointerUp(x, y, ev.button, altMode, canvasW, canvasH);
-            if (changed) {
-                active.persist();
-                const nowWon = active.getInfo(tx()).won;
-                if (nowWon && !wasWon) {
-                    tone(523, 0);
-                    tone(659, 0.08);
-                    tone(784, 0.16);
-                    tone(1047, 0.25);
-                }
-                else {
-                    tone(480);
-                }
-                renderUI();
-            }
+            if (changed)
+                finishMove(active, wasWon, 480);
         });
         cv.addEventListener('pointerleave', () => {
             active?.onPointerLeave?.();
@@ -2062,28 +3113,38 @@ const puzzleShell = (() => {
         button('pzUndo').onclick = () => {
             if (!active || paused)
                 return;
-            bannerText = null;
             if (active.undo()) {
+                clearHint();
                 tone(340);
                 active.persist();
                 renderUI();
             }
         };
         button('pzHint').onclick = () => {
-            if (!active || paused)
+            if (!active || paused || active.getInfo(tx()).won)
                 return;
-            const msg = active.hint(tx());
-            if (msg) {
-                bannerText = msg;
-                tone(660);
-                renderUI();
+            if (guide) {
+                showStep(stage + 1);
+                return;
             }
+            const msg = active.hint(tx());
+            if (msg && typeof msg !== 'string') {
+                guide = msg;
+                bannerText = null;
+                showStep(0);
+                tone(660);
+                return;
+            }
+            bannerText = msg || hintText('目前未能证明下一步。请检查已有标记或换一组线索。', '目前未能證明下一步。請檢查已有標記或換一組線索。', 'No next move has been proved. Check your marks or try another clue.', '次の手を確定できません。印を確認するか別の手掛かりを試してください。');
+            if (msg)
+                tone(660);
+            renderUI();
         };
         button('pzReset').onclick = () => {
             if (!active)
                 return;
             paused = false;
-            bannerText = null;
+            clearHint();
             active.reset();
             active.setElapsed(0);
             active.persist();
@@ -2112,7 +3173,7 @@ const puzzleShell = (() => {
                 return;
             const diff = active.getInfo(tx()).difficulty;
             paused = false;
-            bannerText = null;
+            clearHint();
             active.newGame(diff);
             active.setElapsed(0);
             active.persist();
@@ -2121,6 +3182,9 @@ const puzzleShell = (() => {
         };
         button('pzNew').onclick = startFresh;
         button('pzFloatNew').onclick = startFresh;
+        const arrows = {
+            arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1],
+        };
         document.addEventListener('keydown', ev => {
             if (!active || dialog.open)
                 return;
@@ -2134,15 +3198,26 @@ const puzzleShell = (() => {
                 ev.preventDefault();
                 button('pzUndo').click();
             }
+            else if (k === 'escape' && guide) {
+                ev.preventDefault();
+                dismissHint();
+            }
             else if (k === 'h') {
                 ev.preventDefault();
-                button('pzHint').click();
+                if (ev.repeat)
+                    return;
+                if (ev.shiftKey && guide)
+                    showStep(stage - 1);
+                else
+                    button('pzHint').click();
             }
             else if (k === 'r') {
                 ev.preventDefault();
                 button('pzReset').click();
             }
             else if (k === ' ') {
+                if (ev.target instanceof HTMLElement && ev.target.closest('.pz-hint-nav'))
+                    return;
                 ev.preventDefault();
                 button('pzPause').click();
             }
@@ -2159,27 +3234,17 @@ const puzzleShell = (() => {
                 altMode = !altMode;
                 renderUI();
             }
-            else if (active.onArrow) {
-                if (k === 'arrowup') {
-                    ev.preventDefault();
-                    if (active.onArrow(-1, 0))
-                        drawNow();
+            else if (active.onArrow && arrows[k]) {
+                ev.preventDefault();
+                if (paused)
+                    return;
+                const wasWon = active.getInfo(tx()).won;
+                const result = active.onArrow(...arrows[k]);
+                if (result === 'move') {
+                    finishMove(active, wasWon, 480);
                 }
-                else if (k === 'arrowdown') {
-                    ev.preventDefault();
-                    if (active.onArrow(1, 0))
-                        drawNow();
-                }
-                else if (k === 'arrowleft') {
-                    ev.preventDefault();
-                    if (active.onArrow(0, -1))
-                        drawNow();
-                }
-                else if (k === 'arrowright') {
-                    ev.preventDefault();
-                    if (active.onArrow(0, 1))
-                        drawNow();
-                }
+                else if (result)
+                    drawNow();
             }
         });
         window.addEventListener('resize', () => {
@@ -2208,15 +3273,16 @@ const puzzleShell = (() => {
                 }
             },
             render: () => {
+                clearHint();
                 active = controller;
                 paused = false;
-                bannerText = null;
                 altMode = false;
                 renderUI();
                 startLoop();
             },
             leave: () => {
                 if (active === controller) {
+                    clearHint();
                     controller.clearTransient?.();
                     controller.persist();
                     active = null;
@@ -2233,7 +3299,8 @@ const puzzleShell = (() => {
         };
     }
     function setBanner(msg) {
+        clearHint();
         bannerText = msg;
     }
-    return { register, setBanner };
+    return { register, setBanner, countHint };
 })();

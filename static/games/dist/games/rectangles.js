@@ -52,7 +52,7 @@ var Rectangles;
         split(0, 0, h - 1, w - 1);
         return out;
     }
-    function countSolutions(w, h, clues, limit = 2, nodeLimit = 25000) {
+    function candidates(w, h, clues) {
         const clueList = [];
         for (let r = 0; r < h; r++) {
             for (let c = 0; c < w; c++) {
@@ -91,6 +91,11 @@ var Rectangles;
             }
             return list;
         });
+        return { clueList, cands };
+    }
+    Rectangles.candidates = candidates;
+    function countSolutions(w, h, clues, limit = 2, nodeLimit = 25000, assumption) {
+        const { clueList, cands } = candidates(w, h, clues);
         const used = new Uint8Array(w * h);
         const placed = new Uint8Array(clueList.length);
         const chosen = [];
@@ -125,6 +130,11 @@ var Rectangles;
                     continue;
                 const opts = [];
                 for (const rect of cands[i]) {
+                    if (assumption) {
+                        const same = rectsEqual(rect, assumption.rect);
+                        if (assumption.on ? !same && rectsOverlap(rect, assumption.rect) : same)
+                            continue;
+                    }
                     if (fits(rect))
                         opts.push(rect);
                 }
@@ -293,12 +303,7 @@ var Rectangles;
         hint() {
             if (this.won)
                 return null;
-            for (const solRect of this.puzzle.solution) {
-                if (!this.rects.some(r => rectsEqual(r, solRect))) {
-                    return { rect: solRect, area: rectArea(solRect) };
-                }
-            }
-            return null;
+            return GridHints.rectangles(this);
         }
         toJSON() {
             return {
@@ -430,12 +435,16 @@ function rectanglesGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.rectangles(game);
             if (!h)
                 return null;
-            hintRect = h.rect;
-            hintAt = performance.now();
-            return tx.rectanglesHint.replace('{n}', String(h.area));
+            const intro = hintText('先把数字拆成几组长和宽。每个矩形只能含一个数字，再看哪些画法能让每格恰好被覆盖一次。', '先把數字拆成幾組長和寬。每個矩形只能含一個數字，再看哪些畫法能讓每格恰好被覆蓋一次。', 'Try each pair of side lengths whose product is the clue. Keep rectangles with just one clue and check how each cell can be covered exactly once.', '数字を縦と横の長さの積に分けます。数字を一つだけ含む長方形のうち、各マスを重ならずに覆える組み合わせを考えましょう。');
+            const action = tx.rectanglesHint.replace('{n}', String(h.area));
+            return puzzleShell.countHint(h, intro, action, visible => {
+                hintRect = visible ? h.rect : null;
+                if (visible)
+                    hintAt = performance.now();
+            }, () => game.addRect(h.rect));
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, bh, ox, oy } = layout(width, height);

@@ -88,7 +88,7 @@ var Unruly;
         for (let i = 0; i < total; i++) {
             if (givens[i] === 1 || givens[i] === 2) {
                 if (!assign(i, givens[i]))
-                    return { count: 0, solution: null };
+                    return { count: 0, solution: null, truncated: false };
             }
         }
         function propagateLine(indices) {
@@ -216,7 +216,7 @@ var Unruly;
             undo(mark);
         }
         search();
-        return { count: solutions, solution: firstSol };
+        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     Unruly.countSolutions = countSolutions;
     function generate(difficulty, rawSeed) {
@@ -236,7 +236,7 @@ var Unruly;
             const saved = givens[idx];
             givens[idx] = 0;
             const check = countSolutions(n, givens, 2, 6000);
-            if (check.count === 1) {
+            if (check.count === 1 && !check.truncated) {
                 kept--;
             }
             else {
@@ -374,16 +374,39 @@ var Unruly;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let i = 0; i < this.tiles.length; i++) {
-                if (this.tiles[i] > 0 && this.tiles[i] !== sol[i])
-                    return { index: i, tile: sol[i] };
-            }
-            for (let i = 0; i < this.tiles.length; i++) {
-                if (this.tiles[i] === 0)
-                    return { index: i, tile: sol[i] };
-            }
-            return null;
+            const { size: n } = this.puzzle;
+            const symbol = (d) => d === 1 ? '1' : '0';
+            const half = n / 2;
+            const label = hintText(`0 和 1 各 ${half} 个`, `0 和 1 各 ${half} 個`, `${half} of each digit`, `0 と 1 は各 ${half} 個`);
+            const orders = NumberHints.tuples(n, 3, false).filter(row => row.filter(d => d === 1).length === half &&
+                row.every((d, j) => d !== row[j - 1] || d !== row[j - 2]));
+            const rules = NumberHints.lines(n, (cells, name) => {
+                const line = NumberHints.table(cells, `${name} ${label}`, orders, symbol);
+                return {
+                    ...line,
+                    supports(masks) {
+                        const result = line.supports(masks);
+                        const detail = (k) => {
+                            const excluded = result.allowed[k] === 1 ? 2 : 1;
+                            const digit = symbol(excluded);
+                            const pattern = cells.map(i => masks[i] === 3 ? '□' : symbol(masks[i]));
+                            for (let j = Math.max(0, k - 2); j <= Math.min(k, n - 3); j++) {
+                                if (pattern.slice(j, j + 3).filter(v => v === digit).length !== 2)
+                                    continue;
+                                return `${pattern.join('')} → × ${digit.repeat(3)}`;
+                            }
+                            if (pattern.filter(v => v === digit).length === half) {
+                                return `${pattern.join('')} → ${digit} (${half}/${half})`;
+                            }
+                            return result.example ?? '';
+                        };
+                        return { ...result, detail };
+                    },
+                };
+            });
+            const principle = hintText('每行每列 0 和 1 数量相同，不能连续三个相同。', '每行每列 0 和 1 數量相同，不能連續三個相同。', 'Each row and column needs equal numbers of 0s and 1s, with no three alike in a row.', '各行・各列の 0 と 1 は同数で、同じ数字の 3 連続は禁止です。');
+            const move = NumberHints.explain(n, 2, this.tiles, rules, principle, this.puzzle.givens, symbol);
+            return move && { index: move.index, tile: move.value, reason: move.reason, kind: move.kind };
         }
         toJSON() {
             return {
@@ -512,13 +535,13 @@ function unrulyGame() {
             hintIdx = -1;
             return game.undo();
         },
-        hint: tx => {
+        hint: () => {
             const h = game.hint();
             if (!h)
                 return null;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.tile === 1 ? tx.unrulyHintDark : tx.unrulyHintLight;
+            return h.reason;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, ox, oy } = layout(width, height);

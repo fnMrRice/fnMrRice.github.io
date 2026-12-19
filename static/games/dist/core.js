@@ -592,16 +592,12 @@ function paginateCatalog(items, page, pageSize = LOBBY_PAGE_SIZE) {
     };
 }
 function hasSavedProgress(key, check) {
-    try {
-        const text = localStorage.getItem('mountain.' + key);
-        if (!text)
-            return false;
-        const raw = JSON.parse(text);
-        return isObject(raw) && check(raw);
-    }
-    catch {
+    const raw = read(key);
+    if (!isObject(raw))
         return false;
-    }
+    // A lazy game can tell the lobby whether its board is in progress without
+    // loading its generator. Older saves still use the format-specific check.
+    return typeof raw.resumable === 'boolean' ? raw.resumable : check(raw);
 }
 const cubeTitles = {
     cube: { 'zh-CN': '魔方', 'zh-TW': '魔術方塊', en: "Rubik's Cube", ja: 'ルービックキューブ' },
@@ -623,18 +619,35 @@ function cubeOrder() {
     const n = isObject(saved) && typeof saved.n === 'number' ? saved.n : 3;
     return { n, arrows: isObject(saved) && saved.arrows === true };
 }
-function cubeSlot(id, order = cubeOrder()) {
-    return id === 'cube' ? 'cube.v2.' + order.n + (order.arrows ? '.arrows' : '.plain') : id + '.v1';
+// Adapter IDs double as save keys. Sizes start at 2. The two- and four-layer
+// Square-1 adapters retain their original IDs, distinct from the Square-2 series.
+const cubeVariants = {
+    sq0: { key: 'cube.sq0Layers', ids: ['sq0_2', 'sq0_3', 'sq0_4', 'sq0_5', 'sq0_6'] },
+    sq1: { key: 'cube.sq1Layers', ids: ['sq2', 'sq1', 'sq4', 'sq1_5', 'sq1_6'] },
+    sq2: { key: 'cube.sq2Layers', ids: ['sq2_2', 'sq2_3', 'sq2_4', 'sq2_5', 'sq2_6'] },
+    ssq: { key: 'cube.ssqLayers', ids: ['ssq_2', 'ssq_3', 'ssq_4', 'ssq_5', 'ssq_6'] },
+    pyraminx: { key: 'cube.pyraOrder', ids: ['pyra2', 'pyraminx', 'pyra4', 'pyra5'] },
+    mastermorphix: { key: 'cube.morphOrder', ids: ['morph2', 'mastermorphix', 'morph4', 'morph5'] },
+};
+function hasCubeVariants(id) {
+    return id in cubeVariants;
+}
+function cubePuzzleId(id) {
+    if (!hasCubeVariants(id))
+        return id;
+    const { key, ids } = cubeVariants[id];
+    const size = read(key);
+    const selected = typeof size === 'number' ? ids[size - 2] : undefined;
+    return selected ?? ids[id === 'ssq' ? 0 : 1];
+}
+function cubeSlot(id, order) {
+    if (id !== 'cube')
+        return id + '.v1';
+    const { n, arrows } = order ?? cubeOrder();
+    return 'cube.v2.' + n + (arrows ? '.arrows' : '.plain');
 }
 function cubeEntrySlot(id) {
-    if (id === 'sq0' || id === 'sq2' || id === 'ssq') {
-        const key = id === 'sq0' ? 'cube.sq0Layers' : id === 'sq2' ? 'cube.sq2Layers' : 'cube.ssqLayers';
-        const lv = read(key);
-        const def = id === 'ssq' ? 2 : 3;
-        const layers = lv === 2 || lv === 3 || lv === 4 || lv === 5 || lv === 6 ? lv : def;
-        return `${id}_${layers}.v1`;
-    }
-    return cubeSlot(id);
+    return cubeSlot(id === 'cube' ? id : cubePuzzleId(id));
 }
 const cubeEntries = Object.keys(cubeTitles).map(id => ({
     id, view: 'cube', category: 'cube', bundle: 'cube',
@@ -695,7 +708,11 @@ function createCatalog() {
             scripts: ['dist/games/mines.js'],
             styles: ['static/styles/mines.css'],
             titles: { 'zh-CN': '经典扫雷', 'zh-TW': '經典踩地雷', en: 'Classic Minesweeper', ja: 'マインスイーパー' },
-            resumable: () => hasSavedProgress('mines.v1', raw => raw.state === 'playing'),
+            resumable: () => hasSavedProgress('mines.v1', raw => {
+                const g = raw.game;
+                return isObject(g) && Array.isArray(g.open) && Array.isArray(g.flags) &&
+                    (g.open.length > 0 || g.flags.length > 0);
+            }),
             preview: () => svgPreviewById('mines'),
         },
         {
@@ -720,10 +737,7 @@ function createCatalog() {
             scripts: ['dist/games/nonogram.js'],
             styles: ['static/styles/nonogram.css'],
             titles: { 'zh-CN': '黑白数织', 'zh-TW': '黑白數織', en: 'Nonogram', ja: 'ノノグラム' },
-            resumable: () => hasSavedProgress('nonogram.mono.v1', raw => {
-                const g = raw.game;
-                return isObject(g) && Array.isArray(g.cells) && g.cells.some(c => c !== 0);
-            }),
+            resumable: puzzleResumable('nonogram.mono.v1', 'cells'),
             preview: () => svgPreviewById('nonogram'),
         },
         {
@@ -734,10 +748,7 @@ function createCatalog() {
             scripts: ['dist/games/nonogram.js'],
             styles: ['static/styles/nonogram.css'],
             titles: { 'zh-CN': '彩色数织', 'zh-TW': '彩色數織', en: 'Color Nonogram', ja: 'カラーノノグラム' },
-            resumable: () => hasSavedProgress('nonogram.color.v1', raw => {
-                const g = raw.game;
-                return isObject(g) && Array.isArray(g.cells) && g.cells.some(c => c !== 0);
-            }),
+            resumable: puzzleResumable('nonogram.color.v1', 'cells'),
             preview: () => svgPreviewById('nonogram-color'),
         },
         {
@@ -1524,52 +1535,43 @@ function withAppVersion(url) {
     const sep = url.includes('?') ? '&' : '?';
     return url + sep + 'v=' + encodeURIComponent(version);
 }
-const loadedStyles = new Map();
-function loadStyle(href) {
-    const existing = loadedStyles.get(href);
+const loadedAssets = new Map();
+function discardAsset(url) {
+    loadedAssets.get(url)?.element.remove();
+    loadedAssets.delete(url);
+}
+function loadAsset(url, kind) {
+    const existing = loadedAssets.get(url);
     if (existing)
-        return existing;
-    const versioned = withAppVersion(href);
-    if (document.querySelector(`link[rel="stylesheet"][href="${href}"], link[rel="stylesheet"][href="${versioned}"]`)) {
-        const done = Promise.resolve();
-        loadedStyles.set(href, done);
-        return done;
+        return existing.promise;
+    const versioned = withAppVersion(url);
+    let element;
+    if (kind === 'stylesheet') {
+        if (document.querySelector(`link[rel="stylesheet"][href="${url}"], link[rel="stylesheet"][href="${versioned}"]`)) {
+            return Promise.resolve();
+        }
+        element = document.createElement('link');
+        element.rel = 'stylesheet';
+        element.href = versioned;
+    }
+    else {
+        element = document.createElement('script');
+        element.src = versioned;
+        element.async = false;
     }
     const promise = new Promise((resolve, reject) => {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = versioned;
-        link.onload = () => resolve();
-        link.onerror = () => {
-            loadedStyles.delete(href);
-            link.remove();
-            reject(new Error('Failed to load stylesheet ' + href));
-        };
-        document.head.append(link);
+        element.onload = () => resolve();
+        element.onerror = () => reject(new Error('Failed to load ' + kind + ' ' + url));
+        document.head.append(element);
+    }).catch(error => {
+        discardAsset(url);
+        throw error;
     });
-    loadedStyles.set(href, promise);
+    loadedAssets.set(url, { element, promise });
     return promise;
 }
-const loadedScripts = new Map();
-function loadScript(src) {
-    const existing = loadedScripts.get(src);
-    if (existing)
-        return existing;
-    const promise = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = withAppVersion(src);
-        script.async = false;
-        script.onload = () => resolve();
-        script.onerror = () => {
-            loadedScripts.delete(src);
-            script.remove();
-            reject(new Error('Failed to load script ' + src));
-        };
-        document.head.append(script);
-    });
-    loadedScripts.set(src, promise);
-    return promise;
-}
+const loadScript = (src) => loadAsset(src, 'script');
+const loadStyle = (href) => loadAsset(href, 'stylesheet');
 function activeLocale() {
     return language === 'auto' ? detectLanguage(navigator.languages) : language;
 }
@@ -1579,7 +1581,7 @@ function launch(entries) {
     let currentEntry;
     let routeToken = 0;
     let activeCategory = 'all';
-    let lastLaunchKey = '';
+    let routedUrl = '';
     const loadedGames = new Map();
     const bundlePromises = new Map();
     const lobby = get('#lobby');
@@ -1600,28 +1602,27 @@ function launch(entries) {
             case 'deduction': return t.catDeduction;
         }
     }
+    async function loadBundle(entry) {
+        await Promise.all(entry.styles.map(loadStyle));
+        if (!bundleFactories.has(entry.bundle)) {
+            for (const src of entry.scripts)
+                await loadScript(src);
+        }
+        const factory = bundleFactories.get(entry.bundle);
+        if (!factory) {
+            // A script can fire load without registering its bundle. Keep shared dependencies.
+            const script = entry.scripts.at(-1);
+            if (script)
+                discardAsset(script);
+            throw new Error('Missing bundle factory ' + entry.bundle);
+        }
+        for (const game of factory())
+            loadedGames.set(game.id, game);
+    }
     async function ensureEntryLoaded(entry) {
-        const cached = loadedGames.get(entry.id);
-        if (cached)
-            return cached;
         let pending = bundlePromises.get(entry.bundle);
         if (!pending) {
-            pending = (async () => {
-                await Promise.all(entry.styles.map(loadStyle));
-                if (!bundleFactories.has(entry.bundle)) {
-                    for (const src of entry.scripts)
-                        await loadScript(src);
-                }
-                const factory = bundleFactories.get(entry.bundle);
-                if (!factory)
-                    throw new Error('Missing bundle factory ' + entry.bundle);
-                for (const game of factory()) {
-                    loadedGames.set(game.id, game);
-                }
-            })().catch(err => {
-                bundlePromises.delete(entry.bundle);
-                throw err;
-            });
+            pending = loadBundle(entry).finally(() => bundlePromises.delete(entry.bundle));
             bundlePromises.set(entry.bundle, pending);
         }
         await pending;
@@ -1651,20 +1652,8 @@ function launch(entries) {
             badge.textContent = String(count);
             btn.append(labelSpan, badge);
             btn.onclick = () => {
-                if (activeCategory === cat)
-                    return;
-                activeCategory = cat;
-                const targetHash = cat === 'all' ? '' : '#?cat=' + cat;
-                try {
-                    const url = new URL(location.href);
-                    url.searchParams.delete('cat');
-                    url.searchParams.delete('category');
-                    history.replaceState(null, '', url.pathname + url.search + targetHash);
-                }
-                catch {
-                    location.hash = targetHash;
-                }
-                listGames();
+                if (activeCategory !== cat)
+                    visitLobby(cat, 'replaceState');
             };
             tabs.append(btn);
         }
@@ -1771,57 +1760,74 @@ function launch(entries) {
         for (const id of allViews)
             get('#' + id).hidden = true;
     }
-    function clearLaunchSearch() {
+    function visitLobby(category, method) {
         const url = new URL(location.href);
-        let changed = false;
-        for (const k of LAUNCH_PARAM_KEYS) {
-            if (url.searchParams.has(k)) {
-                url.searchParams.delete(k);
-                changed = true;
-            }
+        for (const key of LAUNCH_PARAM_KEYS) {
+            if (url.searchParams.has(key))
+                url.searchParams.delete(key);
         }
-        if (changed || url.hash) {
-            history.pushState(null, '', url.pathname + url.search);
+        url.hash = category === 'all' ? '' : '?cat=' + category;
+        try {
+            history[method](null, '', url.href);
         }
-    }
-    function applyLaunchIfNeeded(game, options, launchKey) {
-        if (!hasLaunchSetup(options) || launchKey === lastLaunchKey)
+        catch {
+            // Some browsers restrict rewriting the query string of a local file.
+            if (method === 'replaceState')
+                location.replace(url.href);
+            else
+                location.assign(url.href);
             return;
-        lastLaunchKey = launchKey;
-        game.launch?.(options);
+        }
+        void route();
     }
-    function route(startNew = false) {
+    async function route(startNew = false) {
+        // Traversing one history entry can fire both popstate and hashchange.
+        if (!startNew && routedUrl === location.href)
+            return;
+        routedUrl = location.href;
         const token = ++routeToken;
+        const isCurrent = () => token === routeToken && routedUrl === location.href;
         closeModal();
         current?.leave();
         roundBar.hidden = true;
         document.querySelectorAll('main.round-paused').forEach(root => pauseRound(root, false));
         current = undefined;
         const launchOptions = parseLaunchQuery(location.search, location.hash);
-        const launchKey = location.search + '|' + location.hash;
-        if (launchOptions.category && !launchOptions.game) {
-            activeCategory = launchOptions.category;
-        }
         const entry = entries.find(e => e.id === launchOptions.game);
         currentEntry = entry;
         const notice = get('#notice');
+        if (launchOptions.category)
+            activeCategory = launchOptions.category;
         if (!entry) {
-            if (launchOptions.category)
-                activeCategory = launchOptions.category;
-            else if (!location.hash && !location.search)
+            if (!launchOptions.category && !location.hash)
                 activeCategory = 'all';
-            lastLaunchKey = '';
+            // A game query overrides the hash links on lobby cards.
+            const query = new URLSearchParams(location.search);
+            if (query.has('game') || query.has('g')) {
+                visitLobby(activeCategory, 'replaceState');
+                return;
+            }
             notice.hidden = true;
             hideAllViews();
             render();
             window.scrollTo(0, 0);
             return;
         }
-        function showGame(game) {
+        try {
+            let game = loadedGames.get(entry.id);
+            if (!game) {
+                hideAllViews();
+                render();
+                notice.textContent = t.loadingGame;
+                notice.hidden = false;
+                game = await ensureEntryLoaded(entry);
+                if (!isCurrent())
+                    return;
+            }
             notice.hidden = true;
+            if (!startNew && hasLaunchSetup(launchOptions))
+                game.launch?.(launchOptions);
             current = game;
-            if (!startNew)
-                applyLaunchIfNeeded(game, launchOptions, launchKey);
             const view = game.view ?? game.id;
             for (const id of allViews)
                 get('#' + id).hidden = id !== view;
@@ -1830,28 +1836,15 @@ function launch(entries) {
             if (startNew)
                 game.newGame?.();
         }
-        const cached = loadedGames.get(entry.id);
-        if (cached) {
-            showGame(cached);
-            return;
-        }
-        hideAllViews();
-        render();
-        notice.textContent = t.loadingGame;
-        notice.hidden = false;
-        void ensureEntryLoaded(entry).then(game => {
-            if (token !== routeToken)
+        catch (error) {
+            if (!isCurrent())
                 return;
-            showGame(game);
-        }).catch(() => {
-            if (token !== routeToken)
-                return;
-            currentEntry = undefined;
-            hideAllViews();
-            render();
+            console.error('Failed to open game ' + entry.id, error);
+            // Drop the failed URL so clicking the same card can start a new navigation.
+            visitLobby(activeCategory, 'replaceState');
             notice.textContent = t.loadFailed;
             notice.hidden = false;
-        });
+        }
     }
     function preferences() {
         saveSettings();
@@ -2147,7 +2140,7 @@ function launch(entries) {
             return el;
         }
         if (current)
-            item('backIcon', t.home, () => { closeModal(); location.hash = ''; });
+            item('backIcon', t.home, () => visitLobby(activeCategory, 'pushState'));
         const soundBtn = item(sound ? 'volume' : 'mute', sound ? t.soundOff : t.soundOn, () => {
             toggleSound();
             soundBtn.querySelector('use').setAttribute('href', sound ? '#volume' : '#mute');
@@ -2238,16 +2231,8 @@ function launch(entries) {
     button('settings').onclick = openSettings;
     button('help').onclick = () => current?.help();
     get('#back').onclick = event => {
-        const targetHash = activeCategory === 'all' ? '' : '#?cat=' + activeCategory;
-        if (location.search || targetHash) {
-            event.preventDefault();
-            if (location.search)
-                clearLaunchSearch();
-            if (location.hash !== targetHash)
-                location.hash = targetHash;
-            else
-                route();
-        }
+        event.preventDefault();
+        visitLobby(activeCategory, 'pushState');
     };
     window.addEventListener('languagechange', () => { if (language === 'auto') {
         closeModal();

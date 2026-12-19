@@ -182,7 +182,7 @@ var Calcudoku;
             }
         }
         search();
-        return { count: solutions, solution: firstSol };
+        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     Calcudoku.countSolutions = countSolutions;
     function partitionCages(n, maxCage, solution, rng) {
@@ -249,7 +249,7 @@ var Calcudoku;
             const solution = PuzzleCore.generateLatinSquare(n, rng);
             const cages = partitionCages(n, cfg.maxCage, solution, rng);
             const check = countSolutions(n, cages, 2, 18000);
-            if (check.count === 1) {
+            if (check.count === 1 && !check.truncated) {
                 const cellCage = new Array(n * n).fill(0);
                 for (const cage of cages)
                     for (const idx of cage.cells)
@@ -396,16 +396,19 @@ var Calcudoku;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let i = 0; i < this.values.length; i++) {
-                if (this.values[i] > 0 && this.values[i] !== sol[i])
-                    return { index: i, value: sol[i], fix: true };
-            }
-            for (let i = 0; i < this.values.length; i++) {
-                if (this.values[i] === 0)
-                    return { index: i, value: sol[i], fix: false };
-            }
-            return null;
+            const { size: n, cages } = this.puzzle;
+            const all = (1 << n) - 1;
+            const orders = NumberHints.tuples(n, all, true);
+            const rules = cages.map(cage => {
+                const { cells } = cage;
+                const local = { ...cage, cells: cells.map((_, j) => j) };
+                const choices = NumberHints.tuples(cells.length, all, false).filter(row => checkCageComplete(local, row) && cells.every((a, k) => cells.every((b, j) => j >= k || row[j] !== row[k] || (a % n !== b % n && Math.floor(a / n) !== Math.floor(b / n)))));
+                const label = `${cageLabel(cage)} [${cells.map(i => NumberHints.coord(i, n)).join(', ')}]`;
+                return NumberHints.table(cells, label, choices);
+            });
+            rules.push(...NumberHints.lines(n, (cells, name) => NumberHints.table(cells, `${name} ${NumberHints.distinct(n)}`, orders)));
+            const principle = hintText('每个框都要算出目标数，同一行或列不能重复。', '每個框都要算出目標數，同一行或列不能重複。', 'Match each cage target and exclude repeats in the same row or column.', '各枠の計算結果を目標値に合わせ、行や列の重複を除きます。');
+            return NumberHints.explain(n, n, this.values, rules, principle);
         }
         toJSON() {
             return {
@@ -559,14 +562,14 @@ function calcudokuGame() {
             hintIdx = -1;
             return game.undo();
         },
-        hint: tx => {
+        hint: () => {
             const h = game.hint();
             if (!h)
                 return null;
             selected = h.index;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.fix ? tx.calcudokuHintFix : tx.calcudokuHintPlace.replace('{n}', String(h.value));
+            return h.reason;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, ox, oy } = layout(width, height);

@@ -43,7 +43,7 @@ var Singles;
         }
         return q.length === whites;
     }
-    function countSolutions(n, numbers, limit = 2, nodeLimit = 22000) {
+    function countSolutions(n, numbers, limit = 2, nodeLimit = 22000, assumption) {
         const total = n * n;
         // Precompute peers with same number in same row or column
         const samePeers = Array.from({ length: total }, () => []);
@@ -99,9 +99,10 @@ var Singles;
             while (trail.length > mark)
                 state[trail.pop()] = 0;
         }
-        // Cells with no duplicate in row or col are always white
+        // A shaded non-duplicate can be unshaded without breaking connectivity or
+        // creating a duplicate. Keep the queried cell free when testing its color.
         for (let i = 0; i < total; i++) {
-            if (samePeers[i].length === 0) {
+            if (i !== assumption?.index && samePeers[i].length === 0) {
                 if (!assign(i, -1))
                     return { count: 0, solution: null, truncated: false };
             }
@@ -145,7 +146,8 @@ var Singles;
                 undo(m2);
             }
         }
-        search();
+        if (!assumption || assign(assumption.index, assumption.on ? 1 : -1))
+            search();
         return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     Singles.countSolutions = countSolutions;
@@ -357,16 +359,8 @@ var Singles;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let i = 0; i < this.marks.length; i++) {
-                if (this.marks[i] === 1 && !sol[i])
-                    return { index: i, action: 'keep' };
-            }
-            for (let i = 0; i < this.marks.length; i++) {
-                if (sol[i] && this.marks[i] !== 1)
-                    return { index: i, action: 'shade' };
-            }
-            return null;
+            const h = GridHints.singles(this, true);
+            return h && { ...h, action: h.on ? 'shade' : 'keep' };
         }
         toJSON() {
             return {
@@ -497,12 +491,13 @@ function singlesGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.singles(game);
             if (!h)
                 return null;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.action === 'shade' ? tx.singlesHintShade : tx.singlesHintKeep;
+            const action = h.on ? tx.singlesHintShade : tx.singlesHintKeep;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, ox, oy } = layout(width, height);

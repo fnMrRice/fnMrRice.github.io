@@ -17,8 +17,9 @@ body[data-mode=dark] #hexcells {
   --hex-black-stroke:#3b4d56;
 }
 body.cover #hexBoard { visibility:hidden }
+#hexcells .paper { display:flex; flex-direction:column }
 #hexWindow {
-  position:relative; height:100%; overflow:auto; overscroll-behavior:contain;
+  position:relative; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
   touch-action:pan-x pan-y; display:flex;
 }
 #hexWindow.dragging, #hexWindow.dragging * { cursor:grabbing !important }
@@ -58,6 +59,12 @@ body.cover #hexBoard { visibility:hidden }
   width:max-content; max-width:min(92%, 520px);
 }
 #hexOverlay.hint-only { padding-right:16px; pointer-events:none }
+#hexOverlay.hint-only:not(.err) {
+  position:static; transform:none; flex:none; display:block; pointer-events:auto;
+  max-height:32%; overflow:auto; margin:6px auto 10px; max-width:min(96%, 680px);
+  box-shadow:0 2px 12px rgb(0 0 0 / .12); overscroll-behavior:contain;
+}
+#hexOverlay.hint-only:not(.err) #hexOutcome { font-weight:500; line-height:1.5; color:var(--ink) }
 #hexOverlay.err #hexOutcome { color:var(--red) }
 #hexOverlay.hint-only #hexFloatNew { display:none }
 #hexOutcome { font-weight:700; font-size:14px; color:var(--accent); line-height:1.4 }
@@ -67,7 +74,7 @@ body.cover #hexBoard { visibility:hidden }
   0% { opacity:0; transform:translate(-50%,14px) scale(.96) }
   100% { opacity:1; transform:translate(-50%,0) scale(1) }
 }
-#hexcells:not(.no-anim) #hexOverlay:not([hidden]) {
+#hexcells:not(.no-anim) #hexOverlay:not([hidden]):is(.err,:not(.hint-only)) {
   animation:hexOverlayIn .22s cubic-bezier(.2,.8,.2,1) both;
 }
 

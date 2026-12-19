@@ -412,18 +412,17 @@ var Towers;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let i = 0; i < this.values.length; i++) {
-                if (this.values[i] > 0 && this.values[i] !== sol[i]) {
-                    return { index: i, value: sol[i], fix: true };
-                }
-            }
-            for (let i = 0; i < this.values.length; i++) {
-                if (this.values[i] === 0) {
-                    return { index: i, value: sol[i], fix: false };
-                }
-            }
-            return null;
+            const { size: n, left, right, top, bottom } = this.puzzle;
+            const orders = NumberHints.tuples(n, (1 << n) - 1, true);
+            const rules = NumberHints.lines(n, (cells, name, row, k) => {
+                const a = (row ? left : top)[k];
+                const b = (row ? right : bottom)[k];
+                const view = (a ? ` ${row ? '→' : '↓'}${a}` : '') + (b ? ` ${row ? '←' : '↑'}${b}` : '');
+                const clue = view && hintText(' 可见', ' 可見', ' visible', ' 見える数') + view;
+                return NumberHints.table(cells, `${name} ${NumberHints.distinct(n)}${clue}`, orders.filter(line => checkLineClues(line, a, b)));
+            });
+            const principle = hintText('顺着箭头看，只有比前面所有塔更高的塔才计入可见数。', '順著箭頭看，只有比前面所有塔更高的塔才計入可見數。', 'Look along each arrow. Count a tower only when it exceeds every earlier height.', '矢印の方向に見て、手前の塔すべてより高い塔だけを数えます。');
+            return NumberHints.explain(n, n, this.values, rules, principle, this.puzzle.givens);
         }
         toJSON() {
             return {
@@ -578,14 +577,14 @@ function towersGame() {
             hintIdx = -1;
             return game.undo();
         },
-        hint: tx => {
+        hint: () => {
             const h = game.hint();
             if (!h)
                 return null;
             selected = h.index;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.fix ? tx.towersHintFix : tx.towersHintPlace.replace('{n}', String(h.value));
+            return h.reason;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, ox, oy, gx, gy, gw } = layout(width, height);

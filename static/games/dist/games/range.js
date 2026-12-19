@@ -68,7 +68,7 @@ var RangePuzzle;
         return vis;
     }
     RangePuzzle.countVisible = countVisible;
-    function countSolutions(w, h, clues, limit = 2, nodeLimit = 35000) {
+    function countSolutions(w, h, clues, limit = 2, nodeLimit = 35000, assumption) {
         const n = w * h;
         // -1 = unknown, 0 = white, 1 = black
         const state = new Int8Array(n).fill(-1);
@@ -308,6 +308,14 @@ var RangePuzzle;
                 dfs(next);
             }
         }
+        if (assumption) {
+            if (state[assumption.index] === undefined)
+                throw new RangeError('Invalid range cell');
+            if (assumption.on && state[assumption.index] === 0) {
+                return { count: 0, sample: null, truncated: false }; // a clue cannot be a wall
+            }
+            state[assumption.index] = assumption.on ? 1 : 0;
+        }
         dfs(state);
         return { count: solutions, sample, truncated: nodes >= nodeLimit && solutions < limit };
     }
@@ -445,20 +453,8 @@ var RangePuzzle;
     }
     RangePuzzle.validate = validate;
     function getHint(puzzle, marks) {
-        const n = puzzle.width * puzzle.height;
-        // Fix wrongly placed walls first
-        for (let i = 0; i < n; i++) {
-            if (marks[i] === 1 && puzzle.solution[i] === 0) {
-                return { index: i, value: 2 };
-            }
-        }
-        // Suggest a missing wall
-        for (let i = 0; i < n; i++) {
-            if (puzzle.solution[i] === 1 && marks[i] !== 1) {
-                return { index: i, value: 1 };
-            }
-        }
-        return null;
+        const h = GridHints.range(puzzle, marks, true);
+        return h && { ...h, value: h.on ? 1 : 2 };
     }
     RangePuzzle.getHint = getHint;
 })(RangePuzzle || (RangePuzzle = {}));
@@ -557,12 +553,13 @@ const rangeGame = () => {
             return true;
         },
         hint: tx => {
-            const h = RangePuzzle.getHint(puzzle, marks);
+            const h = GridHints.range(puzzle, marks);
             if (!h)
                 return null;
             hintCell = h.index;
             hintTimer = performance.now() + 2600;
-            return h.value === 1 ? tx.rangeHintWall : tx.rangeHintWhite;
+            const action = h.on ? tx.rangeHintWall : tx.rangeHintWhite;
+            return h.reason + '\n' + action;
         },
         onPointerDown: (x, y, button, altMode, w, h) => {
             const idx = cellAt(x, y, w, h);

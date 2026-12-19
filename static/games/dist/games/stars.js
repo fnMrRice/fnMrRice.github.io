@@ -33,7 +33,7 @@ var Stars;
         }
         return place(0) ? Array.from(colOfRow) : null;
     }
-    function countSolutions(n, regions, limit = 2, nodeLimit = 20000) {
+    function countSolutions(n, regions, limit = 2, nodeLimit = 20000, assumption) {
         const usedCol = new Uint8Array(n);
         const usedReg = new Uint8Array(n);
         const colOfRow = new Int32Array(n).fill(-1);
@@ -57,6 +57,8 @@ var Stars;
                 if (usedCol[c])
                     continue;
                 if (r > 0 && Math.abs(colOfRow[r - 1] - c) <= 1)
+                    continue;
+                if (assumption && Math.floor(assumption.index / n) === r && (assumption.index % n === c) !== assumption.on)
                     continue;
                 const reg = regions[r * n + c];
                 if (usedReg[reg])
@@ -258,16 +260,8 @@ var Stars;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let i = 0; i < this.marks.length; i++) {
-                if (this.marks[i] === 1 && !sol[i])
-                    return { index: i, action: 'remove' };
-            }
-            for (let i = 0; i < this.marks.length; i++) {
-                if (sol[i] && this.marks[i] !== 1)
-                    return { index: i, action: 'place' };
-            }
-            return null;
+            const h = GridHints.stars(this, true);
+            return h && { ...h, action: h.on ? 'place' : 'remove' };
         }
         toJSON() {
             return {
@@ -418,12 +412,18 @@ function starsGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.stars(game);
             if (!h)
                 return null;
-            hintIdx = h.index;
-            hintAt = performance.now();
-            return h.action === 'remove' ? tx.starsHintRemove : tx.starsHintPlace;
+            const intro = hintText('每行、每列、每个区域都恰好有一颗星。排除与已确定的星相邻的格子，包括对角，再比较各处还剩哪些位置。', '每行、每列、每個區域都恰好有一顆星。排除與已確定的星相鄰的格子，包括對角，再比較各處還剩哪些位置。', 'Each row, column and region needs exactly one star. Rule out every neighbor of a confirmed star, including diagonals, then compare the remaining positions.', '各行、各列、各領域に星は一つずつです。確定した星に斜めも含めて隣接するマスを除き、残る候補を比べましょう。');
+            const next = h.on ? 1 : game.marks[h.index] === 1 ? 0 : 2;
+            const action = next === 1 ? tx.starsHintPlace : next === 0 ? tx.starsHintRemove
+                : hintText('在高亮格打叉。', '在高亮格打叉。', 'Cross out this square.', 'このマスに×を付けます。');
+            return puzzleShell.countHint(h, intro, action, visible => {
+                hintIdx = visible ? h.index : -1;
+                if (visible)
+                    hintAt = performance.now();
+            }, () => game.setMark(h.index, next));
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, ox, oy } = layout(width, height);

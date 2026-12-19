@@ -29,7 +29,10 @@ const cryptarithmEnglish = {
     leadZeroErr: 'Leading letters cannot be 0.',
     dupErr: 'Duplicate digit assigned to multiple letters.',
     sumErr: 'All letters assigned, but the sum does not match yet.',
-    hintMsg: 'Letter {letter} = {digit}.',
+    hintRecheck: 'The entries conflict with the sum. Ignore them and start from the equation.',
+    hintLeading: 'The sum has one extra digit, {letter}. It is the final carry. Even 9 + 9 + 1 = 19 carries only 1, and a leading digit cannot be 0.',
+    hintColumns: 'Work from the units leftwards. c1, c2… are carries. Keep assignments that satisfy every column so far, with distinct digits and no leading zero.',
+    hintMsg: 'Only {letter} = {digit} is possible.',
 };
 const cryptarithmText = {
     en: cryptarithmEnglish,
@@ -61,7 +64,10 @@ const cryptarithmText = {
         leadZeroErr: '首位字母不能为 0。',
         dupErr: '存在多个字母使用了相同数字。',
         sumErr: '所有字母已填完，但竖式加法结果不匹配。',
-        hintMsg: '提示：字母 {letter} 对应的数字是 {digit}。',
+        hintRecheck: '已填数字与算式冲突，先忽略这些数字，重新推导。',
+        hintLeading: '和比两个加数都多一位，首位 {letter} 只能来自进位。每列最多为 9 + 9 + 1 = 19，进位至多为 1，而首位不能为 0。',
+        hintColumns: '从个位向左逐列计算，c1、c2… 表示进位。不同字母用不同数字，首位非零，每步只保留同时满足已列算式的组合。',
+        hintMsg: '因此 {letter} 只能是 {digit}。',
     },
     'zh-TW': {
         title: '字母算式',
@@ -91,7 +97,10 @@ const cryptarithmText = {
         leadZeroErr: '首位字母不能為 0。',
         dupErr: '存在多個字母使用了相同數字。',
         sumErr: '所有字母已填完，但直式加法結果不匹配。',
-        hintMsg: '提示：字母 {letter} 對應的數字是 {digit}。',
+        hintRecheck: '已填數字與算式衝突，先忽略這些數字，重新推導。',
+        hintLeading: '和比兩個加數都多一位，首位 {letter} 只能來自進位。每欄最多為 9 + 9 + 1 = 19，進位至多為 1，而首位不能為 0。',
+        hintColumns: '從個位向左逐欄計算，c1、c2… 表示進位。不同字母用不同數字，首位非零，每步只保留同時滿足已列算式的組合。',
+        hintMsg: '因此 {letter} 只能是 {digit}。',
     },
     ja: {
         title: '覆面算',
@@ -121,7 +130,10 @@ const cryptarithmText = {
         leadZeroErr: '先頭の文字に 0 は使えません。',
         dupErr: '同じ数字が複数の文字に割り当てられています。',
         sumErr: 'すべての文字が入りましたが、足し算が一致しません。',
-        hintMsg: 'ヒント：文字 {letter} は {digit} です。',
+        hintRecheck: '記入した数字に矛盾があります。式だけで考え直します。',
+        hintLeading: '和は両方の加数より 1 桁長いので、先頭の {letter} は繰り上がりです。各桁の和は最大 9 + 9 + 1 = 19。繰り上がりは高々 1 で、先頭は 0 にできません。',
+        hintColumns: '一の位から左へ進みます。c1、c2… は繰り上がりです。文字ごとに異なる数字を使い、先頭の 0 を除き、ここまでの式をすべて満たす組み合わせを残します。',
+        hintMsg: 'よって {letter} は {digit} に限られます。',
     },
 };
 
@@ -133,6 +145,10 @@ var Cryptarithm;
 (function (Cryptarithm) {
     const LETTER_POOL = 'ABCDEFGHJKLMNPQRSTWXYZ';
     function countSolutions(word1, word2, result, limit = 2) {
+        return solve(word1, word2, result, limit);
+    }
+    Cryptarithm.countSolutions = countSolutions;
+    function solve(word1, word2, result, limit, fixed, columns) {
         const uniqueSet = new Set();
         for (const ch of word1 + word2 + result)
             uniqueSet.add(ch);
@@ -157,11 +173,33 @@ var Cryptarithm;
             colR[i] = letterIdx.get(result[result.length - 1 - i]);
         const assign = new Int8Array(letters.length).fill(-1);
         const used = new Uint8Array(10);
+        if (fixed) {
+            for (const [i, letter] of letters.entries()) {
+                const digit = fixed[letter];
+                if (digit === undefined)
+                    continue;
+                if (!Number.isInteger(digit) || digit < 0 || digit > 9 || used[digit] || (digit === 0 && leading[i])) {
+                    return { count: 0, sample: null };
+                }
+                assign[i] = digit;
+                used[digit] = 1;
+            }
+        }
         let count = 0;
         let sample = null;
         function solveCol(col, carry) {
             if (count >= limit)
                 return;
+            // Record all valid prefixes, including those later ruled out by higher columns.
+            if (columns && col > 0 && (col < maxLen || carry === 0)) {
+                const step = columns[col - 1];
+                step.carries.add(carry);
+                for (let i = 0; i < letters.length; i++) {
+                    const digit = assign[i];
+                    if (digit >= 0)
+                        step.digits.get(letters[i]).add(digit);
+                }
+            }
             if (col === maxLen) {
                 if (carry === 0) {
                     count++;
@@ -250,7 +288,6 @@ var Cryptarithm;
         solveCol(0, 0);
         return { count, sample };
     }
-    Cryptarithm.countSolutions = countSolutions;
     function makePuzzle(word1, word2, result, difficulty, seed, solution) {
         const letters = Array.from(new Set((word1 + word2 + result).split(''))).sort();
         const leading = Array.from(new Set([word1[0], word2[0], result[0]]));
@@ -381,22 +418,71 @@ var Cryptarithm;
     }
     Cryptarithm.validate = validate;
     function getHint(puzzle, mapping) {
-        for (const ch of puzzle.letters) {
-            const cur = mapping[ch];
-            const truth = puzzle.solution[ch];
-            if (typeof cur === 'number' && cur >= 0 && cur !== truth) {
-                return { letter: ch, digit: truth };
-            }
+        const { word1, word2, result, letters } = puzzle;
+        const { count, sample } = countSolutions(word1, word2, result);
+        if (count !== 1 || !sample)
+            return null;
+        const errors = letters.filter(ch => mapping[ch] !== undefined && mapping[ch] !== sample[ch]);
+        const correcting = errors.length > 0;
+        const targets = correcting ? errors : letters.filter(ch => mapping[ch] === undefined);
+        if (!targets.length)
+            return null;
+        const leading = result[0];
+        if (result.length > Math.max(word1.length, word2.length) && targets.includes(leading)) {
+            return { letter: leading, digit: 1, correcting, steps: [] };
         }
-        for (const ch of puzzle.letters) {
-            const cur = mapping[ch];
-            if (typeof cur !== 'number' || cur < 0) {
-                return { letter: ch, digit: puzzle.solution[ch] };
-            }
+        const fixed = correcting ? {} : mapping;
+        const columns = Array.from({ length: result.length }, () => ({
+            carries: new Set(),
+            digits: new Map(letters.map(ch => [ch, new Set()])),
+        }));
+        solve(word1, word2, result, Infinity, fixed, columns);
+        // Prefer the first deduction possible without looking at any higher column.
+        for (const [last, column] of columns.entries()) {
+            const letter = targets.find(ch => column.digits.get(ch).size === 1);
+            if (!letter)
+                continue;
+            const steps = columns.slice(0, last + 1).map(({ carries, digits }, col) => {
+                const term = (word) => {
+                    const ch = word.at(-col - 1);
+                    return ch ? fixed[ch] ?? ch : 0;
+                };
+                const addends = `${term(word1)} + ${term(word2)}${col ? ` + c${col}` : ''}`;
+                const sum = `${term(result)}${col + 1 < result.length ? ` + 10×c${col + 1}` : ''}`;
+                return {
+                    equation: `${addends} = ${sum}`,
+                    carries: col + 1 < result.length ? Array.from(carries).sort() : [],
+                    candidates: Array.from(digits.get(letter)).sort(),
+                };
+            });
+            return { letter, digit: steps[last].candidates[0], correcting, steps };
         }
         return null;
     }
     Cryptarithm.getHint = getHint;
+    function hintPages(hint, tx) {
+        const { letter, digit, steps } = hint;
+        const intro = steps.length ? tx.hintColumns : tx.hintLeading.replace('{letter}', letter);
+        const pages = [hint.correcting ? tx.hintRecheck + '\n' + intro : intro];
+        for (const [i, step] of steps.entries()) {
+            const carry = step.carries.length ? ` · c${i + 1} ∈ [${step.carries.join(', ')}]` : '';
+            let line = step.equation + carry;
+            if (step.candidates.length) {
+                const previous = steps[i - 1]?.candidates;
+                const before = previous && previous.length > step.candidates.length ? `[${previous.join(', ')}] → ` : '';
+                line += `\n${letter} ∈ ${before}[${step.candidates.join(', ')}]`;
+            }
+            pages.push(line);
+        }
+        // The last column is the first to leave a single digit. Reveal both together.
+        pages[pages.length - 1] += '\n' + tx.hintMsg.replace('{letter}', letter).replace('{digit}', String(digit));
+        return steps.length > 1 ? pages : [pages.join('\n')];
+    }
+    Cryptarithm.hintPages = hintPages;
+    function formatHint(hint, tx) {
+        return hintPages(hint, tx).join('\n');
+    }
+    Cryptarithm.formatHint = formatHint;
 })(Cryptarithm || (Cryptarithm = {}));
 
 // --- src/cryptarithm-ui.ts ---
@@ -408,8 +494,7 @@ const cryptarithmGame = () => {
     let history = [];
     let selectedLetter = '';
     let elapsed = 0;
-    let hintLetter = '';
-    let banner = null;
+    let hint = null;
     let timerHandle = 0;
     let lastTick = 0;
     let mounted = false;
@@ -427,8 +512,7 @@ const cryptarithmGame = () => {
         const view = get('#cryptarithmView');
         if (view.inert)
             pauseRound(view, false);
-        hintLetter = '';
-        banner = null;
+        hint = null;
     }
     function loadSave() {
         const raw = read(SAVE_KEY);
@@ -447,8 +531,7 @@ const cryptarithmGame = () => {
         history = [];
         selectedLetter = p.letters.find(ch => mapping[ch] === undefined) ?? p.letters[0] ?? '';
         elapsed = typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed) ? Math.max(0, raw.elapsed) : 0;
-        hintLetter = '';
-        banner = null;
+        hint = null;
         return true;
     }
     function persist() {
@@ -484,7 +567,32 @@ const cryptarithmGame = () => {
             timerHandle = 0;
         }
     }
+    function revealedHint() {
+        return hint && hint.stage === hint.total - 1 ? hint.proof : null;
+    }
+    function showHint(stage = 0) {
+        const proof = hint?.proof ?? Cryptarithm.getHint(puzzle, mapping);
+        if (!proof)
+            return;
+        const total = hint?.total ?? Cryptarithm.hintPages(proof, tx()).length;
+        if (stage < 0 || stage >= total)
+            return;
+        hint = { proof, stage, total };
+        renderView();
+        get('#cryptarithmView').querySelector(total > 1 ? '.pz-hint-nav' : '.cl-feedback')?.scrollIntoView({ block: 'nearest' });
+    }
+    function closeHint() {
+        hint = null;
+        renderView();
+    }
+    function selectLetter(ch) {
+        selectedLetter = ch;
+        closeHint();
+    }
     function assignDigit(digit) {
+        // The suggested letter is only a temporary selection while the conclusion
+        // is visible. Back and Close restore the player's own selection.
+        selectedLetter = revealedHint()?.letter ?? selectedLetter;
         if (!selectedLetter)
             return;
         history.push({ ...mapping });
@@ -503,17 +611,21 @@ const cryptarithmGame = () => {
             if (nextUnassigned)
                 selectedLetter = nextUnassigned;
         }
-        hintLetter = '';
-        banner = null;
+        hint = null;
         persist();
         renderView();
     }
     function onKeyDown(e) {
-        if (!mounted || dialog.open || get('#cryptarithmView').inert)
+        if (!mounted || dialog.open || get('#cryptarithmView').inert || e.defaultPrevented ||
+            e.isComposing || e.ctrlKey || e.metaKey || e.altKey)
             return;
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+        if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input, textarea, select')))
             return;
-        if (e.key >= '0' && e.key <= '9') {
+        if (e.key === 'Escape' && hint) {
+            e.preventDefault();
+            closeHint();
+        }
+        else if (e.key >= '0' && e.key <= '9') {
             e.preventDefault();
             assignDigit(Number(e.key));
         }
@@ -524,8 +636,11 @@ const cryptarithmGame = () => {
         else if (e.key.length === 1) {
             const up = e.key.toUpperCase();
             if (puzzle.letters.includes(up)) {
-                selectedLetter = up;
-                renderView();
+                selectLetter(up);
+            }
+            else if (up === 'H' && !e.repeat) {
+                e.preventDefault();
+                showHint(hint ? hint.stage + 1 : 0);
             }
         }
     }
@@ -591,6 +706,8 @@ const cryptarithmGame = () => {
         const v = Cryptarithm.validate(puzzle, mapping);
         const conflictSet = new Set([...v.leadZeroLetters, ...v.dupLetters]);
         const usedDigits = new Set(Object.values(mapping));
+        const revealed = revealedHint();
+        const selected = revealed?.letter ?? selectedLetter;
         root.innerHTML = '';
         // Main equation & keypad panel
         const board = document.createElement('section');
@@ -609,11 +726,11 @@ const cryptarithmGame = () => {
             for (const ch of word) {
                 const tile = document.createElement('div');
                 tile.className = 'cr-tile';
-                if (ch === selectedLetter)
+                if (ch === selected)
                     tile.classList.add('selected');
                 if (conflictSet.has(ch))
                     tile.classList.add('conflict');
-                if (ch === hintLetter)
+                if (ch === revealed?.letter)
                     tile.classList.add('hinted');
                 if (v.solved)
                     tile.classList.add('solved');
@@ -626,10 +743,7 @@ const cryptarithmGame = () => {
                 dEl.textContent = val === undefined ? '?' : String(val);
                 tile.appendChild(lEl);
                 tile.appendChild(dEl);
-                tile.onclick = () => {
-                    selectedLetter = ch;
-                    renderView();
-                };
+                tile.onclick = () => selectLetter(ch);
                 row.appendChild(tile);
             }
             return row;
@@ -648,16 +762,13 @@ const cryptarithmGame = () => {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'cr-chip';
-            if (ch === selectedLetter)
+            if (ch === selected)
                 btn.classList.add('selected');
             if (conflictSet.has(ch))
                 btn.classList.add('conflict');
             const val = mapping[ch];
             btn.textContent = `${ch} = ${val === undefined ? '?' : val}`;
-            btn.onclick = () => {
-                selectedLetter = ch;
-                renderView();
-            };
+            btn.onclick = () => selectLetter(ch);
             chips.appendChild(btn);
         }
         board.appendChild(chips);
@@ -705,8 +816,7 @@ const cryptarithmGame = () => {
             if (!prev)
                 return;
             mapping = prev;
-            hintLetter = '';
-            banner = null;
+            hint = null;
             persist();
             renderView();
         };
@@ -715,15 +825,7 @@ const cryptarithmGame = () => {
         hintBtn.type = 'button';
         hintBtn.title = m.hint;
         hintBtn.innerHTML = '<svg><use href="#bulb"/></svg>';
-        hintBtn.onclick = () => {
-            const h = Cryptarithm.getHint(puzzle, mapping);
-            if (!h)
-                return;
-            selectedLetter = h.letter;
-            hintLetter = h.letter;
-            banner = m.hintMsg.replace('{letter}', h.letter).replace('{digit}', String(h.digit));
-            renderView();
-        };
+        hintBtn.onclick = () => showHint(hint ? hint.stage + 1 : 0);
         tools.appendChild(hintBtn);
         const resetBtn = document.createElement('button');
         resetBtn.type = 'button';
@@ -732,8 +834,7 @@ const cryptarithmGame = () => {
         resetBtn.onclick = () => {
             history.push({ ...mapping });
             mapping = {};
-            hintLetter = '';
-            banner = null;
+            hint = null;
             persist();
             renderView();
         };
@@ -769,11 +870,16 @@ const cryptarithmGame = () => {
         msgBox.appendChild(h2);
         msgBox.appendChild(pEl);
         msgPanel.appendChild(msgBox);
-        if (banner) {
+        if (hint) {
             const fb = document.createElement('div');
             fb.className = 'cl-feedback';
-            fb.textContent = banner;
+            fb.setAttribute('role', 'status');
+            fb.textContent = Cryptarithm.hintPages(hint.proof, m)[hint.stage];
             msgPanel.appendChild(fb);
+            if (hint.total > 1) {
+                const apply = revealed ? () => assignDigit(revealed.digit) : undefined;
+                msgPanel.appendChild(hintNavigation(hint.stage, hint.total, showHint, closeHint, apply));
+            }
         }
         const prog = document.createElement('progress');
         prog.max = v.totalLetters;
@@ -824,6 +930,7 @@ const cryptarithmGame = () => {
         },
         leave: () => {
             mounted = false;
+            hint = null;
             window.removeEventListener('keydown', onKeyDown);
             stopTimer();
             persist();

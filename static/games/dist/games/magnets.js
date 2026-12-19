@@ -51,7 +51,7 @@ var Magnets;
         return mark === 1 ? -1 : 1;
     }
     Magnets.poleAt = poleAt;
-    function countSolutions(w, h, slots, rowPos, rowNeg, colPos, colNeg, limit = 2, nodeLimit = 22000) {
+    function countSolutions(w, h, slots, rowPos, rowNeg, colPos, colNeg, limit = 2, nodeLimit = 22000, assumption) {
         const n = w * h;
         const cellVal = new Int8Array(n); // 0 neutral/unk, 1 = +, -1 = -
         const slotMark = new Int8Array(slots.length);
@@ -98,6 +98,9 @@ var Magnets;
             cRem[cb] = cRem[cb] - 1;
             const tryState = (mark, va, vb) => {
                 if (solutions >= limit || nodes >= nodeLimit)
+                    return;
+                // A hint hypothesis addresses one of the three states of a slot.
+                if (assumption && Math.floor(assumption.index / 3) === si && (assumption.index % 3 === mark - 1) !== assumption.on)
                     return;
                 if (va !== 0 && poleConflict(sl.a, va))
                     return;
@@ -423,18 +426,7 @@ var Magnets;
         hint() {
             if (this.won)
                 return null;
-            for (let i = 0; i < this.marks.length; i++) {
-                const want = this.puzzle.solution[i];
-                if ((this.marks[i] === 1 || this.marks[i] === 2) && this.marks[i] !== want) {
-                    return { slotId: i, target: want };
-                }
-            }
-            for (let i = 0; i < this.marks.length; i++) {
-                const want = this.puzzle.solution[i];
-                if (want !== 3 && this.marks[i] !== want)
-                    return { slotId: i, target: want };
-            }
-            return null;
+            return GridHints.magnets(this);
         }
         toJSON() {
             return {
@@ -550,12 +542,16 @@ function magnetsGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.magnets(game);
             if (!h)
                 return null;
-            hintSlot = h.slotId;
-            hintAt = performance.now();
-            return tx.magnetsHintSet;
+            const intro = hintText('每个槽都可以是 +−、−+ 或中性。分别核对每行每列还缺几个正极和负极，并排除让同极上下或左右相邻的摆法。', '每個槽都可以是 +−、−+ 或中性。分別核對每行每列還缺幾個正極和負極，並排除讓同極上下或左右相鄰的擺法。', 'Try +−, −+ or neutral in each slot. Check the remaining positive and negative totals in each row and column. Like poles cannot touch horizontally or vertically.', '各枠で +−、−+、中性を考えます。行と列ごとに正極と負極の残りの数を調べ、同じ極が上下左右に隣り合う配置を除きます。');
+            const action = h.target === 3 ? hintText('将此槽标为中性 ××。', '將此槽標為中性 ××。', 'Mark this slot as neutral ××.', 'この枠は中性の ×× にします。') : tx.magnetsHintSet;
+            return puzzleShell.countHint(h, intro, action, visible => {
+                hintSlot = visible ? h.slotId : -1;
+                if (visible)
+                    hintAt = performance.now();
+            }, () => game.setSlot(h.slotId, h.target));
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, ox, oy, gx, gy, gw, gh } = layout(width, height);

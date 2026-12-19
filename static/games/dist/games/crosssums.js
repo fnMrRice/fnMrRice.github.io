@@ -434,22 +434,15 @@ var CrossSums;
     }
     CrossSums.validate = validate;
     function getHint(puzzle, values) {
-        const n = puzzle.width * puzzle.height;
-        for (let i = 0; i < n; i++) {
-            if (puzzle.solid[i])
-                continue;
-            if (values[i] > 0 && values[i] !== puzzle.solution[i]) {
-                return { index: i, value: puzzle.solution[i], fix: true };
-            }
-        }
-        for (let i = 0; i < n; i++) {
-            if (puzzle.solid[i])
-                continue;
-            if (values[i] === 0) {
-                return { index: i, value: puzzle.solution[i], fix: false };
-            }
-        }
-        return null;
+        const rules = puzzle.runs.map(run => {
+            const sets = SUBSETS.get(`${run.cells.length}:${run.target}`) ?? [];
+            const choices = sets.flatMap(mask => NumberHints.tuples(run.cells.length, mask, true));
+            const start = NumberHints.coord(run.clueCell, puzzle.width);
+            const label = `${start} ${run.dir === 'across' ? '→' : '↓'} Σ=${run.target}, ${NumberHints.distinct(9)}`;
+            return NumberHints.table(run.cells, label, choices);
+        });
+        const principle = hintText('排除重复数字和总和不符的排列，交叉格必须同时满足横竖两组。', '排除重複數字和總和不符的排列，交叉格必須同時滿足橫豎兩組。', 'Discard repeats and wrong sums. A crossing must satisfy both runs.', '重複や合計の合わない並びを除き、交点では縦横の条件を両方満たします。');
+        return NumberHints.explain(puzzle.width, 9, values, rules, principle);
     }
     CrossSums.getHint = getHint;
 })(CrossSums || (CrossSums = {}));
@@ -560,14 +553,14 @@ const crosssumsGame = () => {
             persist();
             return true;
         },
-        hint: tx => {
+        hint: () => {
             const h = CrossSums.getHint(puzzle, values);
             if (!h)
                 return null;
             selected = h.index;
             hintCell = h.index;
             hintTimer = performance.now() + 2600;
-            return h.fix ? tx.crosssumsHintFix : tx.crosssumsHintPlace.replace('{n}', String(h.value));
+            return h.reason;
         },
         onPointerDown: (x, y, button, _altMode, w, h) => {
             const idx = cellAt(x, y, w, h);

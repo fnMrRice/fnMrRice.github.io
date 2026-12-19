@@ -70,42 +70,41 @@ var Flood;
     Flood.isSolved = isSolved;
     // 2-ply greedy lookahead hint
     function bestColor(w, h, numColors, grid) {
+        return analyzeColors(w, h, numColors, grid).color;
+    }
+    Flood.bestColor = bestColor;
+    function analyzeColors(w, h, numColors, grid) {
         const curColor = grid[0];
         const curSize = regionSize(w, h, grid);
-        let bestC = -1;
-        let bestScore = -1;
+        let best = { color: curColor, before: curSize, after: curSize, two: curSize, follow: curColor };
         for (let c1 = 1; c1 <= numColors; c1++) {
             if (c1 === curColor)
                 continue;
             const g1 = applyFlood(w, h, grid, c1);
             const s1 = regionSize(w, h, g1);
             if (s1 === w * h)
-                return c1;
+                return { color: c1, before: curSize, after: s1, two: s1, follow: c1 };
             if (s1 <= curSize)
                 continue;
             let s2Max = s1;
+            let follow = c1;
             for (let c2 = 1; c2 <= numColors; c2++) {
                 if (c2 === c1)
                     continue;
                 const g2 = applyFlood(w, h, g1, c2);
                 const s2 = regionSize(w, h, g2);
-                if (s2 > s2Max)
+                if (s2 > s2Max) {
                     s2Max = s2;
+                    follow = c2;
+                }
             }
-            const score = s2Max * 100 + s1;
-            if (score > bestScore) {
-                bestScore = score;
-                bestC = c1;
+            if (s2Max > best.two || (s2Max === best.two && s1 > best.after)) {
+                best = { color: c1, before: curSize, after: s1, two: s2Max, follow };
             }
         }
-        if (bestC < 0) {
-            for (let c = 1; c <= numColors; c++)
-                if (c !== curColor)
-                    return c;
-        }
-        return bestC;
+        return best;
     }
-    Flood.bestColor = bestColor;
+    Flood.analyzeColors = analyzeColors;
     function solveGreedy(w, h, numColors, initial) {
         let g = initial.slice();
         const moves = [];
@@ -243,10 +242,13 @@ const floodGame = () => {
         hint: tx => {
             if (Flood.isSolved(grid))
                 return null;
-            const c = Flood.bestColor(puzzle.width, puzzle.height, puzzle.numColors, grid);
-            hintColor = c;
+            const plan = Flood.analyzeColors(puzzle.width, puzzle.height, puzzle.numColors, grid);
+            hintColor = plan.color;
             hintTimer = performance.now() + 2600;
-            return tx.floodHintPick.replace('{n}', String(c));
+            const why = hintText('比较两步内能连成的最大面积，同分优先第一步扩张多的颜色。', '比較兩步內能連成的最大面積，同分優先第一步擴張多的顏色。', 'Maximize area within two moves. Break ties by first-move growth.', '2手以内の面積を最大にし、同じなら初手の拡大が大きい色を選びます。');
+            const gain = plan.before + ' → #' + plan.color + ' → ' + plan.after +
+                (plan.two > plan.after ? ' → #' + plan.follow + ' → ' + plan.two : '');
+            return why + '\n' + gain + '\n' + tx.floodHintPick.replace('{n}', String(plan.color));
         },
         onPointerDown: (x, y, button, _altMode, w, h) => {
             if (button !== 0)

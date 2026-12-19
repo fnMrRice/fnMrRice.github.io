@@ -37,7 +37,7 @@ var LightUp;
         }
         return { vis, whiteIds };
     }
-    function countSolutions(w, h, cells, limit = 2, nodeLimit = 25000) {
+    function countSolutions(w, h, cells, limit = 2, nodeLimit = 25000, assumption) {
         const n = w * h;
         const { vis, whiteIds } = buildLightMap(w, h, cells);
         // state: 0 = unknown, 1 = bulb, -1 = forbidden
@@ -72,6 +72,8 @@ var LightUp;
         const trailCell = [];
         const trailPrev = [];
         function assign(idx, val) {
+            if (val === 1 && cells[idx] !== -2)
+                return false;
             const cur = state[idx];
             if (cur === val)
                 return true;
@@ -268,8 +270,9 @@ var LightUp;
             }
             undo(mark);
         }
-        search();
-        return { count: solutions, solution: firstSol };
+        if (!assumption || assign(assumption.index, assumption.on ? 1 : -1))
+            search();
+        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     LightUp.countSolutions = countSolutions;
     function tryBuildCandidate(w, h, wallRatio, clueKeep, rng) {
@@ -336,7 +339,7 @@ var LightUp;
         }
         // Check uniqueness with all clues present
         const fullCheck = countSolutions(w, h, cells, 2, 12000);
-        if (fullCheck.count !== 1)
+        if (fullCheck.count !== 1 || fullCheck.truncated)
             return null;
         // Prune redundant wall numbers while preserving unique solution
         PuzzleCore.shuffle(wallIndices, rng);
@@ -348,7 +351,7 @@ var LightUp;
             const saved = cells[idx];
             cells[idx] = -1;
             const check = countSolutions(w, h, cells, 2, 8000);
-            if (check.count === 1) {
+            if (check.count === 1 && !check.truncated) {
                 kept--;
             }
             else {
@@ -546,37 +549,8 @@ var LightUp;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            // 1. Remove any misplaced bulb first
-            for (let i = 0; i < this.marks.length; i++) {
-                if (this.puzzle.cells[i] === -2 && this.marks[i] === 1 && !sol[i]) {
-                    return { index: i, action: 'remove' };
-                }
-            }
-            // 2. Place a missing bulb (preferring one adjacent to an unsatisfied numbered wall)
-            const st = this.status;
-            for (let i = 0; i < this.marks.length; i++) {
-                if (this.puzzle.cells[i] === -2 && sol[i] && this.marks[i] !== 1) {
-                    const r = Math.floor(i / this.puzzle.width);
-                    const c = i % this.puzzle.width;
-                    for (const [dr, dc] of PuzzleCore.DIRS4) {
-                        const nr = r + dr;
-                        const nc = c + dc;
-                        if (nr >= 0 && nr < this.puzzle.height && nc >= 0 && nc < this.puzzle.width) {
-                            const widx = nr * this.puzzle.width + nc;
-                            if (this.puzzle.cells[widx] >= 0 && st.wallState[widx] !== 1) {
-                                return { index: i, action: 'place' };
-                            }
-                        }
-                    }
-                }
-            }
-            for (let i = 0; i < this.marks.length; i++) {
-                if (this.puzzle.cells[i] === -2 && sol[i] && this.marks[i] !== 1) {
-                    return { index: i, action: 'place' };
-                }
-            }
-            return null;
+            const h = GridHints.lightup(this, true);
+            return h && { ...h, action: h.on ? 'place' : 'remove' };
         }
         toJSON() {
             return {
@@ -742,16 +716,13 @@ function lightupGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.lightup(game);
             if (!h)
                 return null;
             hintIdx = h.index;
             hintAt = performance.now();
-            return h.action === 'remove'
-                ? tx.lightupHintRemove
-                : h.action === 'place'
-                    ? tx.lightupHintPlace
-                    : tx.lightupHintMark;
+            const action = h.on ? tx.lightupHintPlace : game.marks[h.index] === 1 ? tx.lightupHintRemove : tx.lightupHintMark;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, bh, ox, oy } = layout(width, height);

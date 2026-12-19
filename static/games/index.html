@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>逻辑游戏</title>
-  <link rel="stylesheet" href="static/styles/style.css?v=1.4.0-d072510-20261218093220">
-  <script src="dist/core.js?v=1.4.0-d072510-20261218093220" defer></script>
-  <meta name="app-version" content="1.4.0-d072510-20261218093220">
+  <link rel="stylesheet" href="static/styles/style.css?v=1.4.0-4d53edb-20261219133135">
+  <script src="dist/core.js?v=1.4.0-4d53edb-20261219133135" defer></script>
+  <meta name="app-version" content="1.4.0-4d53edb-20261219133135">
 </head>
 <body>
   <header>
@@ -97,6 +97,7 @@
       <div class="game-tools">
         <button class="board-info" id="mineInfo" aria-haspopup="dialog"><svg><use href="#infoIcon"/></svg></button>
         <button class="primary" id="mineNew"><svg><use href="#plus"/></svg><span></span></button>
+        <button id="mineHint"><svg><use href="#bulb"/></svg></button>
         <button id="mineRestart"><svg><use href="#restart"/></svg></button>
         <button class="game-options" id="mineOptions"><svg><use href="#gear"/></svg></button>
       </div>
@@ -214,9 +215,12 @@
         </div>
       </section>
       <section class="panel pz-controls">
-        <div class="pz-message" role="status">
-          <h2></h2>
-          <p></p>
+        <div class="pz-message">
+          <div role="status" aria-atomic="true">
+            <h2></h2>
+            <p></p>
+          </div>
+          <div id="pzHintPages" hidden></div>
         </div>
         <div class="pz-progress">
           <div class="row"><span id="pzProgressLabel"></span><b id="pzProgressPct"></b></div>

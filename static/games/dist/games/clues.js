@@ -28,7 +28,10 @@ const cluesEnglish = {
     wonSub: 'All suspects deduced with zero guessing ({time}).',
     notForced: 'Not enough clues yet to deduce {name} — no guessing!',
     wrongGuess: '{name} contradicts the current clues!',
-    hintMsg: 'Current clues logically prove {name} is {role}.',
+    hintAssume: 'Keep the revealed identities. Assume {name} has the role {role}. Possible assignments · {n}.',
+    hintCounts: 'Under this assumption the possible criminal counts are [{counts}]. None equals {k}.',
+    hintLeft: 'Assignments left · {n}',
+    hintMsg: 'The assumption fails. The only possible role for {name} is {role}.',
     colPrefix: 'Col',
     rowPrefix: 'Row',
     // Clue templates
@@ -80,7 +83,10 @@ const cluesText = {
         wonSub: '全程无猜完成全部推理（{time}）。',
         notForced: '现有证词还不足以唯一推出 {name} 的身份，禁止猜测！',
         wrongGuess: '指认 {name} 与现有证词矛盾！',
-        hintMsg: '根据当前证词，可以唯一推出 {name} 是「{role}」。',
+        hintAssume: '固定已翻开的身份。假设{name}是「{role}」，共有 {n} 种身份组合。',
+        hintCounts: '在上述假设下，这个范围内的罪犯人数只能取 [{counts}]，不可能是 {k}。',
+        hintLeft: '还剩 {n} 种组合',
+        hintMsg: '假设不成立，所以{name}只能是「{role}」。',
         colPrefix: '列',
         rowPrefix: '第',
         clueNeighCount: '{name} 的周围邻居里恰好有 {k} 名罪犯。',
@@ -129,7 +135,10 @@ const cluesText = {
         wonSub: '全程無猜完成全部推理（{time}）。',
         notForced: '現有證詞還不足以唯一推出 {name} 的身分，禁止猜測！',
         wrongGuess: '指認 {name} 與現有證詞矛盾！',
-        hintMsg: '根據目前證詞，可以唯一推出 {name} 是「{role}」。',
+        hintAssume: '固定已翻開的身分。假設{name}是「{role}」，共有 {n} 種身分組合。',
+        hintCounts: '在上述假設下，這個範圍內的罪犯人數只能取 [{counts}]，不可能是 {k}。',
+        hintLeft: '還剩 {n} 種組合',
+        hintMsg: '假設不成立，所以{name}只能是「{role}」。',
         colPrefix: '行',
         rowPrefix: '第',
         clueNeighCount: '{name} 的周圍鄰居裡恰好有 {k} 名罪犯。',
@@ -178,7 +187,10 @@ const cluesText = {
         wonSub: '推測なしで全員を推理しました（{time}）。',
         notForced: '現在の証言だけでは {name} を確定できません（推測不可）！',
         wrongGuess: '{name} の判定は現在の証言と矛盾しています！',
-        hintMsg: '現在の証言から、{name} は「{role}」と論理的に確定できます。',
+        hintAssume: '公開された身分を固定し、{name} が「{role}」だと仮定すると、組み合わせは {n} 通りです。',
+        hintCounts: 'この仮定では範囲内の犯人の数は [{counts}] に限られ、{k} 人にはなりません。',
+        hintLeft: '残り {n} 通り',
+        hintMsg: '仮定は矛盾します。よって {name} は「{role}」です。',
         colPrefix: '列',
         rowPrefix: '行',
         clueNeighCount: '{name} の周囲にはちょうど {k} 人の犯人がいる。',
@@ -337,31 +349,24 @@ var Clues;
         }
     }
     Clues.evalClue = evalClue;
+    function countArea(cols, rows, clue) {
+        switch (clue.kind) {
+            case 'neigh_count': return neighborsMask(cols, rows, clue.a);
+            case 'row_count': return rowMask(cols, clue.a);
+            case 'col_count': return colMask(cols, rows, clue.a);
+            case 'corners_count': return 1 | (1 << (cols - 1)) | (1 << ((rows - 1) * cols)) | (1 << (rows * cols - 1));
+            case 'total_count': return (1 << (rows * cols)) - 1;
+            case 'dir_above': return dirMask(cols, rows, clue.a, 'above');
+            case 'dir_below': return dirMask(cols, rows, clue.a, 'below');
+            case 'dir_left': return dirMask(cols, rows, clue.a, 'left');
+            case 'dir_right': return dirMask(cols, rows, clue.a, 'right');
+            default: return null;
+        }
+    }
     function makePredicate(cols, rows, clue) {
-        if (clue.kind === 'neigh_count') {
-            const m = neighborsMask(cols, rows, clue.a);
-            const k = clue.k;
-            return w => popcount(w & m) === k;
-        }
-        if (clue.kind === 'row_count') {
-            const m = rowMask(cols, clue.a);
-            const k = clue.k;
-            return w => popcount(w & m) === k;
-        }
-        if (clue.kind === 'col_count') {
-            const m = colMask(cols, rows, clue.a);
-            const k = clue.k;
-            return w => popcount(w & m) === k;
-        }
-        if (clue.kind === 'corners_count') {
-            const m = (1 << 0) | (1 << (cols - 1)) | (1 << ((rows - 1) * cols)) | (1 << (rows * cols - 1));
-            const k = clue.k;
-            return w => popcount(w & m) === k;
-        }
-        if (clue.kind === 'total_count') {
-            const k = clue.k;
-            return w => popcount(w) === k;
-        }
+        const area = countArea(cols, rows, clue);
+        if (area !== null)
+            return w => popcount(w & area) === clue.k;
         if (clue.kind === 'more_row') {
             const ma = rowMask(cols, clue.a);
             const mb = rowMask(cols, clue.b);
@@ -391,26 +396,6 @@ var Clues;
             const a = clue.a;
             const b = clue.b;
             return w => ((w >>> a) & 1) !== ((w >>> b) & 1);
-        }
-        if (clue.kind === 'dir_above') {
-            const m = dirMask(cols, rows, clue.a, 'above');
-            const k = clue.k;
-            return w => popcount(w & m) === k;
-        }
-        if (clue.kind === 'dir_below') {
-            const m = dirMask(cols, rows, clue.a, 'below');
-            const k = clue.k;
-            return w => popcount(w & m) === k;
-        }
-        if (clue.kind === 'dir_left') {
-            const m = dirMask(cols, rows, clue.a, 'left');
-            const k = clue.k;
-            return w => popcount(w & m) === k;
-        }
-        if (clue.kind === 'dir_right') {
-            const m = dirMask(cols, rows, clue.a, 'right');
-            const k = clue.k;
-            return w => popcount(w & m) === k;
         }
         return w => evalClue(cols, rows, clue, w);
     }
@@ -510,20 +495,21 @@ var Clues;
         }
         return out;
     }
-    function computeForced(puzzle, revealed) {
-        const n = puzzle.cols * puzzle.rows;
-        const totalWorlds = 1 << n;
+    function visibleEvidence(puzzle, revealed) {
         let revealedMask = 0;
-        let knownOne = 0;
-        const preds = [];
-        for (let i = 0; i < n; i++) {
+        const rules = [];
+        for (let i = 0; i < puzzle.cols * puzzle.rows; i++) {
             if (!revealed[i])
                 continue;
             revealedMask |= 1 << i;
-            if ((puzzle.solutionMask >>> i) & 1)
-                knownOne |= 1 << i;
-            preds.push(makePredicate(puzzle.cols, puzzle.rows, puzzle.clues[i]));
+            rules.push({ index: i, test: makePredicate(puzzle.cols, puzzle.rows, puzzle.clues[i]) });
         }
+        return { revealedMask, knownOne: puzzle.solutionMask & revealedMask, rules };
+    }
+    function computeForced(puzzle, revealed) {
+        const n = puzzle.cols * puzzle.rows;
+        const totalWorlds = 1 << n;
+        const { revealedMask, knownOne, rules } = visibleEvidence(puzzle, revealed);
         const full = totalWorlds - 1;
         let allOne = full;
         let allZero = full;
@@ -532,8 +518,8 @@ var Clues;
             if ((w & revealedMask) !== knownOne)
                 continue;
             let ok = true;
-            for (let p = 0; p < preds.length; p++) {
-                if (!preds[p](w)) {
+            for (let p = 0; p < rules.length; p++) {
+                if (!rules[p].test(w)) {
                     ok = false;
                     break;
                 }
@@ -561,6 +547,45 @@ var Clues;
         return out;
     }
     Clues.computeForced = computeForced;
+    function getHint(puzzle, revealed) {
+        const forced = computeForced(puzzle, revealed)[0];
+        if (!forced)
+            return null;
+        const { revealedMask, knownOne, rules } = visibleEvidence(puzzle, revealed);
+        const { cols, rows, clues } = puzzle;
+        const bit = 1 << forced.index;
+        const contrary = [];
+        for (let w = 0; w < (1 << (cols * rows)); w++) {
+            if ((w & revealedMask) === knownOne && Boolean(w & bit) !== forced.isCriminal)
+                contrary.push(w);
+        }
+        const proof = PuzzleCore.traceContradiction(contrary, rules, (rule, w) => rule.test(w));
+        const steps = proof.map(({ rule, remaining, eliminated }) => {
+            const area = countArea(cols, rows, clues[rule.index]);
+            // At a contradiction, every surviving assignment fails the final clue.
+            const counts = remaining || area === null ? [] :
+                Array.from(new Set(eliminated.map(w => popcount(w & area)))).sort((a, b) => a - b);
+            return { index: rule.index, remaining, counts };
+        });
+        return { ...forced, initial: contrary.length, steps };
+    }
+    Clues.getHint = getHint;
+    function formatHint(puzzle, hint, tx) {
+        const names = tx.names.split(',');
+        const who = `${names[hint.index % names.length]} (${coordLabel(puzzle.cols, hint.index)})`;
+        const lines = [tx.hintAssume.replace('{name}', who)
+                .replace('{role}', hint.isCriminal ? tx.innocent : tx.criminal).replace('{n}', String(hint.initial))];
+        for (const { index, remaining, counts } of hint.steps) {
+            const clue = puzzle.clues[index];
+            lines.push(`${coordLabel(puzzle.cols, index)} · ${formatClue(puzzle.cols, clue, tx)}`);
+            if (counts.length)
+                lines.push(tx.hintCounts.replace('{counts}', counts.join(', ')).replace('{k}', String(clue.k)));
+            lines.push(`→ ${tx.hintLeft.replace('{n}', String(remaining))}`);
+        }
+        lines.push(tx.hintMsg.replace('{name}', who).replace('{role}', hint.isCriminal ? tx.criminal : tx.innocent));
+        return lines.join('\n');
+    }
+    Clues.formatHint = formatHint;
     function verifyNoGuess(puzzle) {
         const n = puzzle.cols * puzzle.rows;
         const rev = new Array(n).fill(false);
@@ -900,7 +925,6 @@ const cluesGame = () => {
     let mistakes = 0;
     let elapsed = 0;
     let feedback = null;
-    let hintIdx = -1;
     let shakeIdx = -1;
     let timerHandle = 0;
     let lastTick = 0;
@@ -923,7 +947,6 @@ const cluesGame = () => {
         if (view.inert)
             pauseRound(view, false);
         feedback = null;
-        hintIdx = -1;
         shakeIdx = -1;
     }
     function loadSave() {
@@ -945,7 +968,6 @@ const cluesGame = () => {
         mistakes = typeof raw.mistakes === 'number' && Number.isFinite(raw.mistakes) ? Math.max(0, raw.mistakes) : 0;
         elapsed = typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed) ? Math.max(0, raw.elapsed) : 0;
         feedback = null;
-        hintIdx = -1;
         return true;
     }
     function persist() {
@@ -1074,7 +1096,6 @@ const cluesGame = () => {
         }
         revealed[idx] = true;
         feedback = null;
-        hintIdx = -1;
         shakeIdx = -1;
         persist();
         renderView();
@@ -1130,7 +1151,7 @@ const cluesGame = () => {
                     renderView();
                 };
             }
-            if (i === hintIdx && !isRev)
+            if (feedback?.kind === 'hint' && i === feedback.proof.index && !isRev)
                 card.classList.add('hinted');
             if (i === shakeIdx && !isRev)
                 card.classList.add('shake');
@@ -1199,15 +1220,12 @@ const cluesGame = () => {
         hintBtn.onclick = () => {
             if (isWon())
                 return;
-            const forced = Clues.computeForced(puzzle, revealed);
-            if (forced.length === 0)
+            const proof = Clues.getHint(puzzle, revealed);
+            if (!proof)
                 return;
-            const f = forced[0];
-            hintIdx = f.index;
-            const who = `${names[f.index % names.length]} (${Clues.coordLabel(puzzle.cols, f.index)})`;
-            const role = f.isCriminal ? m.criminal : m.innocent;
-            feedback = { text: m.hintMsg.replace('{name}', who).replace('{role}', role), kind: '' };
+            feedback = { proof, kind: 'hint' };
             renderView();
+            root.querySelector('.cl-feedback')?.scrollIntoView({ block: 'nearest' });
         };
         tools.appendChild(hintBtn);
         const resetBtn = document.createElement('button');
@@ -1245,7 +1263,8 @@ const cluesGame = () => {
         if (feedback) {
             const fb = document.createElement('div');
             fb.className = `cl-feedback ${feedback.kind}`;
-            fb.textContent = feedback.text;
+            fb.setAttribute('role', 'status');
+            fb.textContent = feedback.kind === 'hint' ? Clues.formatHint(puzzle, feedback.proof, m) : feedback.text;
             msgPanel.appendChild(fb);
         }
         const prog = document.createElement('progress');

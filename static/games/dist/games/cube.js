@@ -46,6 +46,7 @@ var Rubik;
     ];
     const key = (p, n) => p.join(',') + '|' + n.join(',');
     const spins = new WeakMap();
+    const affected = new WeakMap();
     const geometries = new Map();
     function geometry(order) {
         const cached = geometries.get(order);
@@ -114,12 +115,14 @@ var Rubik;
         const q = quarterTurns(move);
         const perm = new Uint16Array(faces.length);
         const deltas = new Uint8Array(faces.length);
+        const moved = [];
         const area = n * n;
         faces.forEach((f, i) => {
             if (!layers.includes(f.pos[axis])) {
                 perm[i] = i;
                 return;
             }
+            moved.push(i);
             const dest = index.get(key(rotate(f.pos, axis, q), rotate(f.normal, axis, q)));
             perm[i] = dest;
             const right = rotate(Rubik.FACE_FRAMES[Math.floor(i / area)].right, axis, q);
@@ -128,6 +131,7 @@ var Rubik;
             deltas[i] = dot(frame.right) === 1 ? 0 : dot(frame.down) === 1 ? 1 : dot(frame.right) === -1 ? 2 : 3;
         });
         spins.set(perm, deltas);
+        affected.set(perm, Uint16Array.from(moved));
         perms.set(id, perm);
         return perm;
     }
@@ -155,10 +159,25 @@ var Rubik;
     }
     Rubik.applyMove = applyMove;
     function applyMoves(state, moves) {
-        let s = state.slice();
-        for (const m of moves)
-            s = applyMove(s, m);
-        return s;
+        if (moves.length < 2)
+            return moves.length ? applyMove(state, moves[0]) : state.slice();
+        // A high-order solution can contain thousands of slice turns. Only copy
+        // the selected stickers, including centers that rotate in place.
+        const n = Rubik.orderOf(state), arrows = Rubik.directed(state);
+        const result = state.slice(), scratch = new Array(state.length);
+        for (const move of moves) {
+            const perm = permutation(move, n);
+            const ids = affected.get(perm);
+            const delta = arrows ? spins.get(perm) : undefined;
+            for (let i = 0; i < ids.length; i++)
+                scratch[i] = result[ids[i]];
+            for (let i = 0; i < ids.length; i++) {
+                const src = ids[i];
+                const value = scratch[i] + (delta ? 6 * delta[src] : 0);
+                result[perm[src]] = delta && value >= 30 ? value - 24 : value;
+            }
+        }
+        return result;
     }
     Rubik.applyMoves = applyMoves;
     function isSolved(state) {
@@ -657,13 +676,18 @@ const cubeText = {
         phaseSqEdges: '棱块归位 (EO + EP)',
         phaseSq4Outer: '多层 SQ · 外层复形与归位 (CS → CP → EP)',
         phaseSq4Inner: '多层 SQ · 内层归位（保持外层）',
-        algSqShape: '风筝对风筝复形 (Kite-Kite / CS)',
-        algSqCorner: '邻角互换 / J-Perm (CP)',
-        algSqEdge: 'M2 换棱公式 (EO / EP)',
-        algSqOpp: '双对棱互换 (Opp-Opp EP)',
+        algSqCycle: '四角循环',
+        algSqSwap: '交叉换角',
+        algSqDiagonal: '对角互换',
+        descSqCycle: '在上下两层之间循环移动四个角块。',
+        descSqSwap: '将上层的一对对角块与下层的一对对角块交叉互换。',
+        descSqDiagonal: '上层和下层各交换一对对角块。',
+        algSqCorner: '角棱循环',
+        algSqEdge: 'M2 换棱',
+        algSqOpp: '双对棱',
         algSqMid: '中层翻正 (Equator Flip)',
-        descSqCorner: '保持正方形外形，交换上下层角块与棱块位置。',
-        descSqEdge: 'SQ-1 最核心的 M2 换棱触发器，不改变全部 8 个角块位置。',
+        descSqCorner: '从标准正方形开始，四个角块和四个棱块分别循环换位。',
+        descSqEdge: '保持角块不动，将上层前、后棱分别与下层后、前棱互换。',
         descSqOpp: '保持所有角块不动，同时互换顶层前后对棱与底层前后对棱。',
         descSqMid: '保持上下两层完全不变，单独将中层翻转 180°。',
         blocked: '切缝未对齐，请先转动上层或下层。',
@@ -738,8 +762,8 @@ const cubeText = {
         helpRules: '目标是让魔方每个面都恢复为同一种颜色。标准配色：白顶黄底、绿前蓝后、红右橙左。',
         helpNotation: '记号：U 上、D 下、R 右、L 左、F 前、B 后，单字母为顺时针 90°（面对该面看），加 \' 为逆时针，加 2 为 180°。小写字母或加 w 表示同时转动两层；M/E/S 为中间层；x/y/z 为整体旋转。',
         helpControls: '在画布上拖动贴纸可转动所在层，拖动空白处旋转视角，滚轮缩放，双击空白处重置视角。开启「仅转视角」后拖动魔方也不会误触拧层。也可以在指令框中输入公式按回车执行，或点击右侧按钮。',
-        helpSolver: '层先法从底层开始，逐层还原。最少步骤会尽量缩短步骤数（不保证严格最短），并且只显示转动步骤。',
-        helpLargeSolver: '层先法用三循环从底向上逐层还原，显示每段的目标层和公式。降阶法先拼中心、合并棱块，再按三阶还原。最少步骤会尽量缩短步骤数（不保证严格最短），并且只显示转动步骤。',
+        helpSolver: '层先法从底层开始，逐层还原。最少步骤会尽量缩短步骤数（不保证严格最短），并显示每步的验证依据。',
+        helpLargeSolver: '层先法用三循环从底向上逐层还原，显示每段的目标层和公式。降阶法先拼中心、合并棱块，再按三阶还原。最少步骤会尽量缩短步骤数（不保证严格最短），并显示每步的验证依据。',
         viewOnly: '仅转视角',
         viewOnlyHelp: '开启后在画布上拖动魔方只旋转视角，不拧动魔方层',
         solveMethod: '求解方式',
@@ -753,6 +777,14 @@ const cubeText = {
         formulasUniversal: '层先与三循环公式',
         formulasReduction: '高阶降阶与方向公式（4 阶及以上 / 箭头）',
         formulaFill: '填入',
+        quickFill: '一键填入',
+        fillStage: '填入本段',
+        fillSolution: '填入解法',
+        fillChunk: '本次填入 {n} 步，执行后可继续填入余下步骤。',
+        stageRemaining: '本段还剩 {n} 步',
+        whyReverse: '把打乱和操作合并后倒序撤销。{move} 抵消 {undo}，剩余序列已验证能复原。',
+        whySequence: '已模拟整段解法。执行 {move} 后，与最终状态不同的位置数从 {a} 变为 {b}。中间步骤可能暂时打乱已对齐的位置。',
+        whyLast: '只剩 {move}。模拟这一步后，全部还原条件都成立。',
         formulaRun: '执行',
         stageProgress: '阶段 {i}/{total} · {phase}',
         phaseDirectParity: '调整角块奇偶性',
@@ -775,21 +807,21 @@ const cubeText = {
         phaseTopEdges: '层先 · 顶棱归位',
         phaseArrows: '进阶 · 中心方向归位',
         algXyz: '整体旋转 x / y / z',
-        algCenterComm: "通用换心公式 [iR, U jL' U']",
-        algOllParity: "高阶翻棱奇偶 r2 B2 U2 l U2 r' U2 r U2 F2 r F2 l' B2 r2",
-        algEdgeComm: "通用三循环拼棱 [iR, U R U']",
-        algSliceFlip: "切-翻-回拼棱 Uw (R U R' F R' F' R) Uw'",
+        algCenterComm: '中心块三循环',
+        algOllParity: '高阶翻棱奇偶',
+        algEdgeComm: '翼棱三循环',
+        algSliceFlip: '切片翻棱配对',
         algCross: '底层四棱归位 (Cross)',
-        algSexy: "右手通用公式（上左下右）R U R' U'",
-        algMidEdge: "中层归棱公式 U R U' R' U' F' U F",
-        algTopCross: "顶层十字公式 F R U R' U' F'",
-        algSune: "小鱼公式 (Sune) R U R' U R U2 R'",
-        algTPerm: "顶角归位公式 (T-Perm) R U R' U' R' F R2 U' R' U' R U R' F'",
-        algPllParity: '偶数阶换棱奇偶 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algSexy: '右手式',
+        algMidEdge: '中层归棱',
+        algTopCross: '顶层十字',
+        algSune: '小鱼',
+        algTPerm: 'T-Perm',
+        algPllParity: '偶数阶换棱奇偶',
         algAPerm: '角块三循环（A Perm）',
         descAPerm: '循环交换三个顶层角块，保持棱块不动。层先法会在前后加入准备动作和逆动作，选中需要交换的三个角块。',
-        algUPerm: "三换棱公式 (U-Perm) R2 U R U R' U' R' U' R' U R'",
-        algCenterTwist: "中心转向公式 (R L U2 R' L' U)2",
+        algUPerm: '三换棱（U-Perm）',
+        algCenterTwist: '中心转向 180°',
         descSexy: '最核心的四步通用触发器，反复套用可将顶层角块归入底层并调整朝向。',
         descMidEdge: '不破坏底层，将顶层棱块向右切入中层对应棱槽。',
         descTopCross: '依次将顶面中心点、小拐角、一字横线翻转为顶层十字。',
@@ -840,13 +872,18 @@ const cubeText = {
         phaseSqEdges: '邊塊歸位 (EO + EP)',
         phaseSq4Outer: '多層 SQ · 外層復形與歸位 (CS → CP → EP)',
         phaseSq4Inner: '多層 SQ · 內層歸位（保持外層）',
-        algSqShape: '風箏對風箏復形 (Kite-Kite / CS)',
-        algSqCorner: '鄰角互換 / J-Perm (CP)',
-        algSqEdge: 'M2 換邊公式 (EO / EP)',
-        algSqOpp: '雙對邊互換 (Opp-Opp EP)',
+        algSqCycle: '四角循環',
+        algSqSwap: '交叉換角',
+        algSqDiagonal: '對角互換',
+        descSqCycle: '在上下兩層之間循環移動四個角塊。',
+        descSqSwap: '將上層的一對對角塊與下層的一對對角塊交叉互換。',
+        descSqDiagonal: '上層和下層各交換一對對角塊。',
+        algSqCorner: '角邊循環',
+        algSqEdge: 'M2 換邊',
+        algSqOpp: '雙對邊',
         algSqMid: '中層翻正 (Equator Flip)',
-        descSqCorner: '保持正方形外形，交換上下層角塊與邊塊位置。',
-        descSqEdge: 'SQ-1 最核心的 M2 換邊公式，不改變全部 8 個角塊位置。',
+        descSqCorner: '從標準正方形開始，四個角塊和四個邊塊分別循環換位。',
+        descSqEdge: '保持角塊不動，將上層前、後邊分別與下層後、前邊互換。',
         descSqOpp: '保持所有角塊不動，同時互換頂層前後對邊與底層前後對邊。',
         descSqMid: '保持上下兩層完全不變，單獨將中層翻轉 180°。',
         blocked: '切縫未對齊，請先轉動上層或下層。',
@@ -921,8 +958,8 @@ const cubeText = {
         helpRules: '目標是讓方塊每個面都恢復為同一種顏色。標準配色：白頂黃底、綠前藍後、紅右橙左。',
         helpNotation: '記號：U 上、D 下、R 右、L 左、F 前、B 後，單字母為順時針 90°（面對該面看），加 \' 為逆時針，加 2 為 180°。小寫字母或加 w 表示同時轉動兩層；M/E/S 為中間層；x/y/z 為整體旋轉。',
         helpControls: '在畫布上拖動貼紙可轉動所在層，拖動空白處旋轉視角，滾輪縮放，雙擊空白處重置視角。開啟「僅轉視角」後拖動方塊也不會誤觸轉層。也可以在指令框輸入公式按 Enter 執行，或點擊右側按鈕。',
-        helpSolver: '層先法從底層開始，逐層還原。最少步數會盡量縮短步數（不保證嚴格最短），並且只顯示轉動步驟。',
-        helpLargeSolver: '層先法用三循環從底向上逐層還原，顯示每段的目標層和公式。降階法先拼中心、合併邊塊，再按三階還原。最少步數會盡量縮短步數（不保證嚴格最短），並且只顯示轉動步驟。',
+        helpSolver: '層先法從底層開始，逐層還原。最少步數會盡量縮短步數（不保證嚴格最短），並顯示每步的驗證依據。',
+        helpLargeSolver: '層先法用三循環從底向上逐層還原，顯示每段的目標層和公式。降階法先拼中心、合併邊塊，再按三階還原。最少步數會盡量縮短步數（不保證嚴格最短），並顯示每步的驗證依據。',
         viewOnly: '僅轉視角',
         viewOnlyHelp: '開啟後在畫布上拖動方塊只旋轉視角，不轉動方塊層',
         solveMethod: '求解方式',
@@ -936,6 +973,14 @@ const cubeText = {
         formulasUniversal: '層先與三循環公式',
         formulasReduction: '高階降階與方向公式（4 階及以上 / 箭頭）',
         formulaFill: '填入',
+        quickFill: '一鍵填入',
+        fillStage: '填入本段',
+        fillSolution: '填入解法',
+        fillChunk: '本次填入 {n} 步，執行後可繼續填入剩餘步驟。',
+        stageRemaining: '本段還剩 {n} 步',
+        whyReverse: '把打亂和操作合併後倒序撤銷。{move} 抵消 {undo}，剩餘序列已驗證能復原。',
+        whySequence: '已模擬整段解法。執行 {move} 後，與最終狀態不同的位置數從 {a} 變為 {b}。中間步驟可能暫時打亂已對齊的位置。',
+        whyLast: '只剩 {move}。模擬這一步後，全部還原條件都成立。',
         formulaRun: '執行',
         stageProgress: '階段 {i}/{total} · {phase}',
         phaseDirectParity: '調整角塊奇偶性',
@@ -958,21 +1003,21 @@ const cubeText = {
         phaseTopEdges: '層先 · 頂邊歸位',
         phaseArrows: '進階 · 中心方向歸位',
         algXyz: '整體旋轉 x / y / z',
-        algCenterComm: "通用換心公式 [iR, U jL' U']",
-        algOllParity: "高階翻邊奇偶 r2 B2 U2 l U2 r' U2 r U2 F2 r F2 l' B2 r2",
-        algEdgeComm: "通用三循環拼邊 [iR, U R U']",
-        algSliceFlip: "切-翻-回拼邊 Uw (R U R' F R' F' R) Uw'",
+        algCenterComm: '中心塊三循環',
+        algOllParity: '高階翻邊奇偶',
+        algEdgeComm: '翼邊三循環',
+        algSliceFlip: '切片翻邊配對',
         algCross: '底層四邊歸位 (Cross)',
-        algSexy: "右手通用公式（上左下右）R U R' U'",
-        algMidEdge: "中層歸邊公式 U R U' R' U' F' U F",
-        algTopCross: "頂層十字公式 F R U R' U' F'",
-        algSune: "小魚公式 (Sune) R U R' U R U2 R'",
-        algTPerm: "頂角歸位公式 (T-Perm) R U R' U' R' F R2 U' R' U' R U R' F'",
-        algPllParity: '偶數階換邊奇偶 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algSexy: '右手式',
+        algMidEdge: '中層歸邊',
+        algTopCross: '頂層十字',
+        algSune: '小魚',
+        algTPerm: 'T-Perm',
+        algPllParity: '偶數階換邊奇偶',
         algAPerm: '角塊三循環（A Perm）',
         descAPerm: '循環交換三個頂層角塊，保持邊塊不動。層先法會加入準備動作和逆動作，選中要交換的三個角塊。',
-        algUPerm: "三換邊公式 (U-Perm) R2 U R U R' U' R' U' R' U R'",
-        algCenterTwist: "中心轉向公式 (R L U2 R' L' U)2",
+        algUPerm: '三換邊（U-Perm）',
+        algCenterTwist: '中心轉向 180°',
         descSexy: '最核心的四步通用公式，反覆套用可將頂層角塊歸入底層並調整朝向。',
         descMidEdge: '不破壞底層，將頂層邊塊向右切入中層對應槽位。',
         descTopCross: '依序將頂面中心點、小拐角、一字線翻轉為頂層十字。',
@@ -1023,13 +1068,18 @@ const cubeText = {
         phaseSqEdges: 'Edge Orientation & Perm (EO + EP)',
         phaseSq4Outer: 'Multi-Layer SQ · Outer Layers (CS → CP → EP)',
         phaseSq4Inner: 'Multi-Layer SQ · Inner Layers (Preserve Outer)',
-        algSqShape: 'Kite-Kite Cubeshape (CS)',
-        algSqCorner: 'Adjacent Corner Swap / J-Perm (CP)',
-        algSqEdge: 'M2 Edge Trigger (EO / EP)',
-        algSqOpp: 'Opp-Opp Edge Swap (EP)',
+        algSqCycle: '4-cycle',
+        algSqSwap: 'Cross swap',
+        algSqDiagonal: 'Diagonals',
+        descSqCycle: 'Cycles four corners between the top and bottom layers.',
+        descSqSwap: 'Swaps a diagonal pair of top corners with the opposite corners below.',
+        descSqDiagonal: 'Swaps two diagonally opposite corners on each outer layer.',
+        algSqCorner: '4-cycle',
+        algSqEdge: 'M2',
+        algSqOpp: 'Opp-Opp',
         algSqMid: 'Equator Flip (Middle Layer)',
-        descSqCorner: 'Preserves cube shape while exchanging corner-edge blocks between U and D.',
-        descSqEdge: 'Core Square-1 M2 trigger swapping UF/UB with DF/DB while fixing all 8 corners.',
+        descSqCorner: 'From the standard cube shape, cycles four corners and four edges.',
+        descSqEdge: 'Swaps UF with DB and UB with DF while keeping all corners in place.',
         descSqOpp: 'Swaps opposite edges on both U and D layers while leaving all 8 corners fixed.',
         descSqMid: 'Flips the middle equator piece by 180° without altering the U or D layers.',
         blocked: 'Cuts misaligned. Turn the top or bottom before slicing.',
@@ -1104,8 +1154,8 @@ const cubeText = {
         helpRules: 'Return every face to a single color. Standard scheme: white top, yellow bottom, green front, blue back, red right, orange left.',
         helpNotation: "Notation: U up, D down, R right, L left, F front, B back. A letter alone is a 90° clockwise turn as seen facing that side, ' is counter-clockwise and 2 is a half turn. Lowercase or w turns two layers; M/E/S are slices; x/y/z rotate the whole cube.",
         helpControls: 'Drag a sticker to turn its layer, drag empty space to orbit, scroll to zoom and double-click empty space to reset the view. Turn on View only to orbit anywhere without twisting layers. You can also type moves or use the buttons.',
-        helpSolver: 'Layer by layer starts at the bottom and works up. Minimum steps tries to shorten the solution (not guaranteed strictly shortest) and shows moves only.',
-        helpLargeSolver: 'Layer by layer uses three-cycles from the bottom up and shows the target layer and moves. Reduction solves centers and pairs edges before using 3×3 formulas. Minimum steps tries to shorten the solution (not guaranteed strictly shortest) and shows moves only.',
+        helpSolver: 'Layer by layer starts at the bottom and works up. Minimum steps tries to shorten the solution (not guaranteed strictly shortest) and explains how moves were verified.',
+        helpLargeSolver: 'Layer by layer uses three-cycles from the bottom up and shows the target layer and moves. Reduction solves centers and pairs edges before using 3×3 formulas. Minimum steps tries to shorten the solution (not guaranteed strictly shortest) and explains how moves were verified.',
         viewOnly: 'View only',
         viewOnlyHelp: 'Drag anywhere on the cube to orbit the camera without turning layers',
         solveMethod: 'Solver mode',
@@ -1119,6 +1169,14 @@ const cubeText = {
         formulasUniversal: 'Layer-by-layer formulas and three-cycles',
         formulasReduction: 'Big-Cube Reduction & Supercube Formulas (4×4+ / Arrows)',
         formulaFill: 'Fill',
+        quickFill: 'Quick fill',
+        fillStage: 'Fill stage',
+        fillSolution: 'Fill moves',
+        fillChunk: 'Filled the next {n} moves. Run them to fill the next batch.',
+        stageRemaining: '{n} moves left in this stage',
+        whyReverse: 'Undo the combined scramble and moves in reverse order. {move} cancels {undo}. The remaining sequence has been verified.',
+        whySequence: 'Simulating {move} changes the number of positions differing from the verified final state from {a} to {b}. A sequence can temporarily disturb aligned positions.',
+        whyLast: 'Simulating the last move {move} satisfies every solved-state condition.',
         formulaRun: 'Run',
         stageProgress: 'Stage {i}/{total} · {phase}',
         phaseDirectParity: 'Adjust corner parity',
@@ -1141,21 +1199,21 @@ const cubeText = {
         phaseTopEdges: 'LBL · Permute Top Edges',
         phaseArrows: 'Supercube · Orient Centers',
         algXyz: 'Whole-cube rotation x / y / z',
-        algCenterComm: "Center Commutator [iR, U jL' U']",
-        algOllParity: "OLL Wing Parity r2 B2 U2 l U2 r' U2 r U2 F2 r F2 l' B2 r2",
-        algEdgeComm: "Wing 3-Cycle [iR, U R U']",
-        algSliceFlip: "Slice-Flip-Slice Uw (R U R' F R' F' R) Uw'",
+        algCenterComm: 'Center commutator',
+        algOllParity: 'OLL wing parity',
+        algEdgeComm: 'Wing 3-cycle',
+        algSliceFlip: 'Slice-flip-slice',
         algCross: 'Bottom Cross Insertion',
-        algSexy: "Right Trigger (Sexy Move) R U R' U'",
-        algMidEdge: "Middle Edge Insert U R U' R' U' F' U F",
-        algTopCross: "Top Cross F R U R' U' F'",
-        algSune: "Sune R U R' U R U2 R'",
-        algTPerm: "T-Perm R U R' U' R' F R2 U' R' U' R U R' F'",
-        algPllParity: 'Even-Cube PLL Parity 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algSexy: 'Right trigger',
+        algMidEdge: 'Middle edge insert',
+        algTopCross: 'Top cross',
+        algSune: 'Sune',
+        algTPerm: 'T-Perm',
+        algPllParity: 'Even-cube PLL parity',
         algAPerm: 'Corner 3-cycle (A-perm)',
         descAPerm: 'Cycles three top corners without moving edges. Layer-by-layer mode uses setup moves and their inverses to select the three target corners.',
-        algUPerm: "3-Edge Cycle (U-Perm) R2 U R U R' U' R' U' R' U R'",
-        algCenterTwist: "Center 180° Twist (R L U2 R' L' U)2",
+        algUPerm: '3-edge cycle (U-perm)',
+        algCenterTwist: 'Center 180° twist',
         descSexy: 'Universal 4-move trigger used repeatedly to insert and orient first-layer corners.',
         descMidEdge: 'Inserts a top-layer edge into the front-right middle slot without disturbing the bottom layer.',
         descTopCross: 'Advances the top center from dot → L-shape → line → full top cross.',
@@ -1206,13 +1264,18 @@ const cubeText = {
         phaseSqEdges: 'エッジ揃え (EO + EP)',
         phaseSq4Outer: '多層 SQ · 外層の復形と揃え (CS → CP → EP)',
         phaseSq4Inner: '多層 SQ · 内層の揃え（外層維持）',
-        algSqShape: 'カイト対カイト復形 (Kite-Kite / CS)',
-        algSqCorner: '隣接コーナー交換 / J-Perm (CP)',
-        algSqEdge: 'M2 エッジ交換 (EO / EP)',
-        algSqOpp: '対エッジ同時交換 (Opp-Opp EP)',
+        algSqCycle: '角の4巡回',
+        algSqSwap: '上下交換',
+        algSqDiagonal: '対角交換',
+        descSqCycle: '上下層の間で4つのコーナーを巡回させます。',
+        descSqSwap: '上層の対角の2つを下層の反対側のコーナーと交換します。',
+        descSqDiagonal: '上下層でそれぞれ対角のコーナーを交換します。',
+        algSqCorner: '4巡回',
+        algSqEdge: 'M2',
+        algSqOpp: '対辺交換',
         algSqMid: '中層反転 (Equator Flip)',
-        descSqCorner: '立方体の形を保ったまま上下層のコーナーとエッジを移動します。',
-        descSqEdge: '全8コーナーを保ったまま前後エッジを交換する定番の M2 手順です。',
+        descSqCorner: '標準の立方体の形からコーナーとエッジを4つずつ巡回させます。',
+        descSqEdge: 'コーナーを保ったまま、UF と DB、UB と DF を交換します。',
         descSqOpp: 'コーナーを崩さず上下層の向かい合うエッジを同時に交換します。',
         descSqMid: '上下層を変えずに中層だけを 180° 反転させます。',
         blocked: '切れ目が揃っていません。上段か下段を回してください。',
@@ -1287,8 +1350,8 @@ const cubeText = {
         helpRules: 'すべての面を 1 色に揃えるのが目標です。標準配色：上 白、下 黄、前 緑、後 青、右 赤、左 橙。',
         helpNotation: "記号：U 上、D 下、R 右、L 左、F 前、B 後。文字のみはその面から見て時計回り 90°、' は反時計回り、2 は 180°。小文字または w は 2 層、M/E/S は中層、x/y/z はキューブ全体の持ち替えです。",
         helpControls: 'ステッカーをドラッグでその層を回転、空白のドラッグで視点回転、ホイールでズーム、空白のダブルクリックで視点リセット。「視点のみ」をオンにするとキューブ上をドラッグしても誤回転しません。',
-        helpSolver: '層先法は下から順に揃えます。最短手順は手数をなるべく短くし（厳密な最短は保証しません）、手順のみを表示します。',
-        helpLargeSolver: '層先法は3巡回で下から順に揃え、対象の層と公式を表示します。降階法はセンターとエッジを揃えてから3×3として解きます。最短手順は手数をなるべく短くし（厳密な最短は保証しません）、手順のみを表示します。',
+        helpSolver: '層先法は下から順に揃えます。最短手順は手数をなるべく短くし（厳密な最短は保証しません）、各手の検証内容を表示します。',
+        helpLargeSolver: '層先法は3巡回で下から順に揃え、対象の層と公式を表示します。降階法はセンターとエッジを揃えてから3×3として解きます。最短手順は手数をなるべく短くし（厳密な最短は保証しません）、各手の検証内容を表示します。',
         viewOnly: '視点のみ',
         viewOnlyHelp: 'オンの間はキューブ上をドラッグしても層を回さず視点のみ回転します',
         solveMethod: '解法モード',
@@ -1302,6 +1365,14 @@ const cubeText = {
         formulasUniversal: '層別の公式と3巡回',
         formulasReduction: '多分割降階・矢印公式（4×4 以上 / 矢印）',
         formulaFill: '入力',
+        quickFill: '簡単入力',
+        fillStage: 'この段を入力',
+        fillSolution: '解法を入力',
+        fillChunk: '次の {n} 手を入力しました。実行後に残りの手順を入力できます。',
+        stageRemaining: 'この段は残り {n} 手',
+        whyReverse: 'スクランブルと操作をまとめて逆順に戻します。{move} は {undo} を打ち消します。残りの手順も検証済みです。',
+        whySequence: '{move} を試すと、検証済みの最終状態と異なる位置は {a} から {b} に変わります。途中で一時的に揃った位置を崩す場合があります。',
+        whyLast: '最後の {move} を試すと、すべての完成条件を満たします。',
         formulaRun: '実行',
         stageProgress: 'ステップ {i}/{total} · {phase}',
         phaseDirectParity: 'コーナーのパリティ調整',
@@ -1324,21 +1395,21 @@ const cubeText = {
         phaseTopEdges: 'LBL · 上層エッジ位置',
         phaseArrows: '矢印 · センター向き揃え',
         algXyz: '全体回転 x / y / z',
-        algCenterComm: "汎用センター交換 [iR, U jL' U']",
-        algOllParity: "OLL パリティ r2 B2 U2 l U2 r' U2 r U2 F2 r F2 l' B2 r2",
-        algEdgeComm: "汎用エッジ 3 巡回 [iR, U R U']",
-        algSliceFlip: "スライス・フリップ戻し Uw (R U R' F R' F' R) Uw'",
+        algCenterComm: 'センターの3巡回',
+        algOllParity: 'OLL パリティ',
+        algEdgeComm: 'ウィングの3巡回',
+        algSliceFlip: 'スライス・反転・戻し',
         algCross: '下層クロス挿入',
-        algSexy: "基本トリガー（セクシームーブ）R U R' U'",
-        algMidEdge: "中層エッジ挿入 U R U' R' U' F' U F",
-        algTopCross: "上層クロス公式 F R U R' U' F'",
-        algSune: "スーン (Sune) R U R' U R U2 R'",
-        algTPerm: "T パーム R U R' U' R' F R2 U' R' U' R U R' F'",
-        algPllParity: '偶数階 PLL パリティ 2R2 U2 2R2 Uw2 2R2 Uw2 U2',
+        algSexy: '右手基本',
+        algMidEdge: '中層エッジ挿入',
+        algTopCross: '上層クロス',
+        algSune: 'スーン',
+        algTPerm: 'T パーム',
+        algPllParity: '偶数階 PLL パリティ',
         algAPerm: 'コーナーの3巡回（A パーム）',
         descAPerm: 'エッジを動かさずに上層のコーナー3個を巡回します。層先法では準備手順とその逆手順で対象を選びます。',
-        algUPerm: "3 エッジ巡回 (U パーム) R2 U R U R' U' R' U' R' U R'",
-        algCenterTwist: "センター 180° 回転 (R L U2 R' L' U)2",
+        algUPerm: 'エッジの3巡回（U パーム）',
+        algCenterTwist: 'センター180°回転',
         descSexy: '最も基本的な 4 手トリガー。繰り返すことで下層コーナーの挿入と向き合わせができます。',
         descMidEdge: '下層を崩さずに上層エッジを中層の右スロットへ挿入します。',
         descTopCross: '上面の点 → L 字 → 直線の順に上層クロスを完成させます。',
@@ -1359,6 +1430,48 @@ const cubeText = {
 var Rubik;
 (function (Rubik) {
     Rubik.colors = ['#f8fafc', '#ef3344', '#08bc76', '#ffdb19', '#ff8217', '#1874ee'];
+    // Pointer events often arrive faster than the display refreshes. A turn
+    // rendered in the meantime also consumes the latest camera position.
+    function viewport(canvas, renderer, camera, position, render) {
+        let frame = 0, width = 0, height = 0, ratio = 0;
+        function draw() {
+            if (frame) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+                position();
+            }
+            render();
+        }
+        function schedule() {
+            if (!frame)
+                frame = requestAnimationFrame(draw);
+        }
+        function resize() {
+            const w = canvas.clientWidth, h = canvas.clientHeight;
+            if (!w || !h)
+                return;
+            const scale = renderer ? Math.min(devicePixelRatio, 2) : Math.min(1, 800 / Math.max(w, h));
+            if (width === w && height === h && ratio === scale)
+                return;
+            width = w;
+            height = h;
+            ratio = scale;
+            if (renderer)
+                renderer.setDrawingBufferSize(w, h, scale);
+            else {
+                canvas.width = Math.floor(w * scale);
+                canvas.height = Math.floor(h * scale);
+            }
+            camera.aspect = w / h;
+            position();
+            draw();
+        }
+        new ResizeObserver(resize).observe(canvas);
+        resize();
+        canvas.addEventListener('webglcontextrestored', () => { width = 0; resize(); });
+        return { draw, schedule };
+    }
+    Rubik.viewport = viewport;
     function stickerShape(curveSegments) {
         const path = new THREE.Shape();
         const r = .453, k = .335;
@@ -1426,6 +1539,31 @@ var Rubik;
         let arrowColors = [];
         let marked = false;
         let animating = false;
+        let previous;
+        const bodyHoles = [], stickerHoles = [];
+        // Pack moving instances into the pivot. Fill the holes left at the
+        // front with stationary instances from the tail. The untouched majority
+        // of a 17x17 cube stays in place throughout a narrow turn.
+        function partition(total, moving, holes, move, fill) {
+            let count = 0;
+            for (let i = 0; i < total; i++) {
+                if (moving(i)) {
+                    holes.push(i);
+                    move(i, count++);
+                }
+            }
+            let tail = total - 1;
+            for (let i = 0; i < holes.length; i++) {
+                if (holes[i] >= total - count) {
+                    holes.length = i;
+                    break;
+                }
+                while (moving(tail))
+                    tail--;
+                fill(tail--, holes[i]);
+            }
+            return count;
+        }
         let staticBodies;
         let movingBodies;
         let staticStickers;
@@ -1452,6 +1590,8 @@ var Rubik;
         function rebuild(order) {
             n = order;
             animating = false;
+            previous = undefined;
+            bodyHoles.length = stickerHoles.length = 0;
             pivot.rotation.set(0, 0, 0);
             disposeMesh(staticBodies, scene);
             disposeMesh(movingBodies, pivot);
@@ -1517,7 +1657,10 @@ var Rubik;
             zoom = 1;
         }
         let yaw = .62, pitch = .49, zoom = 1;
-        function draw() { renderer.render(scene, camera); }
+        const { draw, schedule } = viewport(canvas, renderer, camera, orbit, () => {
+            if (n)
+                renderer.render(scene, camera);
+        });
         function orbit() {
             const order = n || 3;
             const r = 10.9 * order / 3 / (Math.min(1, camera.aspect) * zoom);
@@ -1527,21 +1670,8 @@ var Rubik;
             camera.updateProjectionMatrix();
             camera.position.set(r * Math.sin(yaw) * Math.cos(pitch), r * Math.sin(pitch), r * Math.cos(yaw) * Math.cos(pitch));
             camera.lookAt(0, 0, 0);
-            draw();
         }
-        function reset() { yaw = .62; pitch = .49; zoom = 1; orbit(); }
-        function resize() {
-            const w = canvas.clientWidth, h = canvas.clientHeight;
-            if (!w || !h)
-                return;
-            renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-            renderer.setSize(w, h, false);
-            camera.aspect = w / h;
-            orbit();
-        }
-        new ResizeObserver(resize).observe(canvas);
-        resize();
-        canvas.addEventListener('webglcontextrestored', resize);
+        function reset() { yaw = .62; pitch = .49; zoom = 1; orbit(); draw(); }
         // Only the temporary pivot moves. Recolor fixed slots after each turn
         // so the rendered cube never accumulates floating-point rotations.
         function show(state) {
@@ -1556,17 +1686,24 @@ var Rubik;
                 movingArrows.count = 0;
                 movingArrows.visible = false;
                 staticBodies.count = pieceMatrices.length;
-                for (let i = 0; i < pieceMatrices.length; i++)
+                for (const i of bodyHoles)
                     staticBodies.setMatrixAt(i, pieceMatrices[i]);
-                staticBodies.instanceMatrix.needsUpdate = true;
+                if (bodyHoles.length)
+                    staticBodies.instanceMatrix.needsUpdate = true;
                 staticStickers.count = stickerMatrices.length;
-                for (let i = 0; i < stickerMatrices.length; i++)
+                for (const i of stickerHoles)
                     staticStickers.setMatrixAt(i, stickerMatrices[i]);
-                staticStickers.instanceMatrix.needsUpdate = true;
+                if (stickerHoles.length)
+                    staticStickers.instanceMatrix.needsUpdate = true;
             }
             marked = Rubik.directed(state);
             if (staticStickers && staticArrows) {
+                let hole = 0;
                 for (let i = 0; i < state.length; i++) {
+                    if (stickerHoles[hole] === i)
+                        hole++;
+                    else if (previous?.[i] === state[i])
+                        continue;
                     const v = state[i], color = v % 6;
                     const col = palette[color];
                     stickerColors[i] = col;
@@ -1590,54 +1727,42 @@ var Rubik;
                         staticArrows.instanceColor.needsUpdate = true;
                 }
             }
+            previous = state;
+            bodyHoles.length = stickerHoles.length = 0;
             if (changed)
                 orbit();
-            else
-                draw();
+            draw();
         }
+        let rotationKey = 'x', rotationAngle = 0;
         function animate(move, progress) {
             if (!staticBodies || !movingBodies || !staticStickers || !movingStickers || !staticArrows || !movingArrows)
                 return;
-            const { axis, layers } = moveAxis(move, n);
-            const key = ['x', 'y', 'z'][axis];
             if (!animating) {
+                const { axis, layers } = moveAxis(move, n);
+                rotationKey = ['x', 'y', 'z'][axis];
+                rotationAngle = quarterTurns(move) * Math.PI / 2;
                 animating = true;
                 const movingLayer = new Set(layers);
-                let sb = 0, mb = 0;
-                for (let i = 0; i < pieceCoords.length; i++) {
-                    if (movingLayer.has(pieceCoords[i][axis]))
-                        movingBodies.setMatrixAt(mb++, pieceMatrices[i]);
-                    else
-                        staticBodies.setMatrixAt(sb++, pieceMatrices[i]);
-                }
-                staticBodies.count = sb;
+                const mb = partition(pieceCoords.length, i => movingLayer.has(pieceCoords[i][axis]), bodyHoles, (i, j) => movingBodies.setMatrixAt(j, pieceMatrices[i]), (i, j) => staticBodies.setMatrixAt(j, pieceMatrices[i]));
+                staticBodies.count = pieceCoords.length - mb;
                 movingBodies.count = mb;
-                staticBodies.instanceMatrix.needsUpdate = true;
+                if (bodyHoles.length)
+                    staticBodies.instanceMatrix.needsUpdate = true;
                 movingBodies.instanceMatrix.needsUpdate = true;
-                let ss = 0, ms = 0;
-                for (let i = 0; i < faces.length; i++) {
-                    if (movingLayer.has(faces[i].pos[axis])) {
-                        movingStickers.setMatrixAt(ms, stickerMatrices[i]);
-                        movingStickers.setColorAt(ms, stickerColors[i]);
-                        if (marked) {
-                            movingArrows.setMatrixAt(ms, arrowMatrices[i]);
-                            movingArrows.setColorAt(ms, arrowColors[i]);
-                        }
-                        ms++;
-                    }
-                    else {
-                        staticStickers.setMatrixAt(ss, stickerMatrices[i]);
-                        staticStickers.setColorAt(ss, stickerColors[i]);
-                        if (marked) {
-                            staticArrows.setMatrixAt(ss, arrowMatrices[i]);
-                            staticArrows.setColorAt(ss, arrowColors[i]);
-                        }
-                        ss++;
+                function copySticker(stickers, arrows, i, j) {
+                    stickers.setMatrixAt(j, stickerMatrices[i]);
+                    stickers.setColorAt(j, stickerColors[i]);
+                    if (marked) {
+                        arrows.setMatrixAt(j, arrowMatrices[i]);
+                        arrows.setColorAt(j, arrowColors[i]);
                     }
                 }
+                const ms = partition(faces.length, i => movingLayer.has(faces[i].pos[axis]), stickerHoles, (i, j) => copySticker(movingStickers, movingArrows, i, j), (i, j) => copySticker(staticStickers, staticArrows, i, j));
+                const ss = faces.length - ms;
                 staticStickers.count = ss;
                 movingStickers.count = ms;
-                staticStickers.instanceMatrix.needsUpdate = true;
+                if (stickerHoles.length)
+                    staticStickers.instanceMatrix.needsUpdate = true;
                 movingStickers.instanceMatrix.needsUpdate = true;
                 if (staticStickers.instanceColor)
                     staticStickers.instanceColor.needsUpdate = true;
@@ -1656,17 +1781,43 @@ var Rubik;
                         movingArrows.instanceColor.needsUpdate = true;
                 }
             }
-            pivot.rotation[key] = quarterTurns(move) * Math.PI / 2 * progress * progress * (3 - 2 * progress);
+            pivot.rotation[rotationKey] = rotationAngle * progress * progress * (3 - 2 * progress);
             draw();
         }
         const ray = new THREE.Raycaster();
+        const candidate = new THREE.Mesh(stickerGeos[0], stickerMat);
+        const point = new THREE.Vector3();
         function pick(e) {
             if (animating || !staticStickers)
                 return undefined;
             const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height)
+                return undefined;
             ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - rect.left) / rect.width - 1, 1 - 2 * (e.clientY - rect.top) / rect.height), camera);
-            const hit = ray.intersectObjects([staticStickers], false)[0];
-            return hit && hit.instanceId !== undefined ? hit : undefined;
+            // Intersect the six face planes, then test just the candidate sticker
+            // against its actual rounded geometry (including the gaps between tiles).
+            const { origin, direction } = ray.ray;
+            const dot = (v, axis) => v.x * axis[0] + v.y * axis[1] + v.z * axis[2];
+            for (const [face, frame] of Rubik.FACE_FRAMES.entries()) {
+                const speed = dot(direction, frame.n);
+                if (speed >= 0)
+                    continue;
+                const t = (n / 2 - .0025 - dot(origin, frame.n)) / speed;
+                if (t <= 0)
+                    continue;
+                point.copy(direction).multiplyScalar(t).add(origin);
+                const col = Math.floor(dot(point, frame.right) + n / 2);
+                const row = Math.floor(dot(point, frame.down) + n / 2);
+                if (row < 0 || row >= n || col < 0 || col >= n)
+                    continue;
+                const instanceId = (face * n + row) * n + col;
+                candidate.geometry = staticStickers.geometry;
+                candidate.matrixWorld.copy(stickerMatrices[instanceId]);
+                const hit = ray.intersectObjects([candidate], false)[0];
+                if (hit)
+                    return { ...hit, instanceId };
+            }
+            return undefined;
         }
         // Compare the swipe with the two possible positive rotation tangents
         // projected at the actual hit point, including perspective foreshortening.
@@ -1714,7 +1865,7 @@ var Rubik;
                 drag.y = e.clientY;
                 yaw -= dx * .009;
                 pitch = Math.max(-1.56, Math.min(1.56, pitch + dy * .009));
-                orbit();
+                schedule();
             }
         };
         canvas.onlostpointercapture = e => { if (drag?.id === e.pointerId)
@@ -1724,7 +1875,7 @@ var Rubik;
         canvas.onwheel = e => {
             e.preventDefault();
             zoom = Math.max(.72, Math.min(n > 5 ? 2.5 : 1.48, zoom * Math.exp(-e.deltaY * .001)));
-            orbit();
+            schedule();
         };
         return { show, animate, reset, lock };
     }
@@ -5694,7 +5845,7 @@ var Twisty;
                 const span = Math.max(vLen(vSub(a, b)), vLen(vSub(a, c)), vLen(vSub(b, c)));
                 // Adjacent gear sectors must share the same samples along their
                 // radial seams, otherwise the curved projection opens pinholes.
-                const depth = warp === 'ball' || warp === 'cyl' ? 2
+                const depth = warp === 'ball' || warp === 'cyl' ? 1
                     : subdiv ? Math.max(0, Math.min(3, Math.ceil(Math.log2(span / 0.14)))) : 0;
                 triangle(a, b, c, normal, depth);
             }
@@ -5827,10 +5978,10 @@ var Twisty;
         return { ...piece, body, stickers };
     }
     // Canvas fallback uses the same scene transforms, ray picking and animation.
-    function drawProjection(ctx, camera, puzzle, pieces, groups, spins) {
+    function drawProjection(ctx, camera, puzzle, pieces, groups, spins, image, depth) {
         const { width, height } = ctx.canvas;
-        const image = ctx.createImageData(width, height);
-        const depth = new Float32Array(width * height).fill(Infinity);
+        image.data.fill(0);
+        depth.fill(Infinity);
         const colors = puzzle.colors.map(hex => Number.parseInt(hex.slice(1), 16));
         // Average face depth is ambiguous for overlapping cuts. Interpolate
         // projected depth per pixel instead, including the unpainted plastic.
@@ -5861,19 +6012,26 @@ var Twisty;
                 }
             }
         }
+        const points = [];
         for (const [id, group] of groups.entries()) {
             const piece = pieces[id];
+            const spin = spins[id];
+            const transform = (spin ?? group).matrixWorld;
             for (const face of [...piece.body, ...piece.stickers]) {
-                const points = face.verts.map(v => {
-                    const spin = spins[id];
-                    const local = spin ? Twisty.vSub(v, piece.homeCenter) : v;
-                    const p = (spin ?? group).localToWorld(new THREE.Vector3(...local)).project(camera);
+                for (let i = 0; i < face.verts.length; i++) {
+                    const p = points[i] ??= new THREE.Vector3();
+                    p.set(...face.verts[i]);
+                    if (spin) {
+                        p.x -= piece.homeCenter[0];
+                        p.y -= piece.homeCenter[1];
+                        p.z -= piece.homeCenter[2];
+                    }
+                    p.applyMatrix4(transform).project(camera);
                     p.x = (1 + p.x) * width / 2;
                     p.y = (1 - p.y) * height / 2;
-                    return p;
-                });
+                }
                 const color = 'color' in face ? colors[face.color] : 0x151a23;
-                for (let i = 2; i < points.length; i++)
+                for (let i = 2; i < face.verts.length; i++)
                     triangle(points[0], points[i - 1], points[i], color);
             }
         }
@@ -5885,13 +6043,15 @@ var Twisty;
             ? new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }) : undefined;
         const fallback = renderer ? null : canvas.getContext('2d');
         const scene = new THREE.Scene();
-        const pivotA = new THREE.Group(), pivotB = new THREE.Group();
+        // These groups are transform sources for the two batches, not visible
+        // meshes. Keep them out of the renderer's per-frame scene traversal.
+        const rest = new THREE.Group(), pivotA = new THREE.Group(), pivotB = new THREE.Group();
         const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 250);
         const sun = new THREE.DirectionalLight(0xffffff, 2.1);
         sun.position.set(4, 8, 5);
         const fill = new THREE.DirectionalLight(0xdbeaff, 1.15);
         fill.position.set(-4, -2, -5);
-        scene.add(pivotA, pivotB, sun, fill, new THREE.AmbientLight(0xffffff, 1.85));
+        scene.add(sun, fill, new THREE.AmbientLight(0xffffff, 1.85));
         const plastic = new THREE.MeshStandardMaterial({
             color: '#151a23',
             roughness: 0.39,
@@ -5899,8 +6059,12 @@ var Twisty;
             polygonOffsetFactor: 1,
             polygonOffsetUnits: 1,
         });
-        let materials = [];
-        let geometries = [];
+        let paint;
+        const batches = [];
+        const instances = [];
+        let image, depth = new Float32Array(0);
+        let anim;
+        let poses = [];
         let meshes = [];
         let pieceGroups = [];
         let spinGroups = [];
@@ -5909,13 +6073,18 @@ var Twisty;
         let currentState = adapter.solved();
         let locked = false;
         let yaw = 0.58, pitch = 0.46, zoom = 1;
-        function draw() {
+        function render() {
+            if (!meshes.length)
+                return;
             if (renderer)
                 renderer.render(scene, camera);
             else if (fallback) {
-                scene.updateMatrixWorld(true);
                 camera.updateMatrixWorld(true);
-                drawProjection(fallback, camera, adapter, meshes, pieceGroups, spinGroups);
+                if (!image || image.width !== canvas.width || image.height !== canvas.height) {
+                    image = fallback.createImageData(canvas.width, canvas.height);
+                    depth = new Float32Array(canvas.width * canvas.height);
+                }
+                drawProjection(fallback, camera, adapter, meshes, pieceGroups, spinGroups, image, depth);
             }
         }
         function orbit() {
@@ -5925,9 +6094,9 @@ var Twisty;
             camera.updateProjectionMatrix();
             camera.position.set(r * Math.sin(yaw) * Math.cos(pitch), r * Math.sin(pitch), r * Math.cos(yaw) * Math.cos(pitch));
             camera.lookAt(0, 0, 0);
-            draw();
         }
-        function reset() {
+        const { draw, schedule } = Rubik.viewport(canvas, renderer, camera, orbit, render);
+        function resetCamera() {
             const isPyra = adapter.id === 'pyraminx' || adapter.id.startsWith('pyra');
             const isMorph = adapter.id === 'mastermorphix' || adapter.id.startsWith('morph');
             yaw = isPyra ? 0.93 : isMorph ? 0.75 : 0.62;
@@ -5935,24 +6104,60 @@ var Twisty;
             zoom = 1;
             orbit();
         }
+        function reset() { resetCamera(); draw(); }
+        // Group all plastic and all paint into two batches. Instance transforms
+        // follow the existing piece pivots, including independently spinning gears.
+        function batch(parts, material, pickable) {
+            if (!parts.length)
+                return;
+            const vertices = parts.reduce((sum, p) => sum + p.geometry.getAttribute('position').count, 0);
+            const mesh = new THREE.BatchedMesh(parts.length, vertices, 0, material);
+            mesh.frustumCulled = mesh.perObjectFrustumCulled = mesh.sortObjects = false;
+            const ids = [];
+            for (const part of parts) {
+                const index = mesh.addInstance(mesh.addGeometry(part.geometry));
+                ids[index] = part.id;
+                (instances[part.id] ??= []).push({ mesh, index });
+                if (part.color)
+                    mesh.setColorAt(index, part.color);
+                part.geometry.dispose();
+            }
+            mesh.userData.ids = ids;
+            batches.push(mesh);
+            if (pickable)
+                stickerMeshes.push(mesh);
+            scene.add(mesh);
+        }
+        function updatePiece(id) {
+            const world = (spinGroups[id] ?? pieceGroups[id]).matrixWorld;
+            for (const { mesh, index } of instances[id] ?? [])
+                mesh.setMatrixAt(index, world);
+        }
+        function updatePivot(pivot, ids) {
+            pivot.updateMatrixWorld(true);
+            for (const id of ids)
+                updatePiece(id);
+        }
         function detachPivots() {
+            anim = undefined;
             pivotA.quaternion.identity();
             pivotB.quaternion.identity();
             if (pivotA.children.length)
-                scene.add(...pivotA.children);
+                rest.add(...pivotA.children);
             if (pivotB.children.length)
-                scene.add(...pivotB.children);
+                rest.add(...pivotB.children);
         }
         function clearMeshes() {
             detachPivots();
             if (pieceGroups.length)
-                scene.remove(...pieceGroups);
-            for (const g of geometries)
-                g.dispose();
-            for (const m of materials)
-                m.dispose();
-            geometries = [];
-            materials = [];
+                rest.remove(...pieceGroups);
+            for (const mesh of batches) {
+                scene.remove(mesh);
+                mesh.dispose();
+            }
+            batches.length = 0;
+            instances.length = 0;
+            paint?.dispose();
             pieceGroups = [];
             spinGroups = [];
             stickerMeshes = [];
@@ -5962,11 +6167,12 @@ var Twisty;
             adapter = nextAdapter;
             const isMirror = adapter.id === 'mirror';
             const isGear = adapter.id === 'gear' || adapter.id === 'gearcyl' || adapter.id === 'gearball';
-            materials = adapter.colors.map(color => new THREE.MeshStandardMaterial({
-                color,
+            const palette = adapter.colors.map(color => new THREE.Color(color));
+            const bodies = [], stickers = [];
+            paint = new THREE.MeshStandardMaterial({
                 roughness: isMirror ? 0.24 : 0.52,
                 metalness: isMirror ? 0.56 : 0,
-            }));
+            });
             const isMorph = adapter.id === 'mastermorphix' || adapter.id.startsWith('morph');
             const warp = !renderer ? 'none'
                 : isMorph ? 'morph'
@@ -5984,15 +6190,9 @@ var Twisty;
                     target.position.set(shift[0], shift[1], shift[2]);
                     group.add(target);
                 }
-                const bodyGeo = polyGeometry(spec.body, warp, shift);
-                geometries.push(bodyGeo);
-                const bodyMesh = new THREE.Mesh(bodyGeo, plastic);
-                target.add(bodyMesh);
-                if (isGear) {
-                    bodyMesh.userData.meshId = spec.id;
-                    stickerMeshes.push(bodyMesh);
+                if (spec.body.length && (renderer || isGear)) {
+                    bodies.push({ geometry: polyGeometry(spec.body, warp, shift), id: spec.id });
                 }
-                // Batch each color into a single draw call.
                 const byColor = new Map();
                 for (const st of spec.stickers) {
                     const faces = byColor.get(st.color);
@@ -6002,18 +6202,15 @@ var Twisty;
                         byColor.set(st.color, [st]);
                 }
                 for (const [color, faces] of byColor) {
-                    const stGeo = polyGeometry(faces, warp, shift);
-                    geometries.push(stGeo);
-                    const stMesh = new THREE.Mesh(stGeo, materials[color]);
-                    stMesh.userData.meshId = spec.id;
-                    target.add(stMesh);
-                    stickerMeshes.push(stMesh);
+                    stickers.push({ geometry: polyGeometry(faces, warp, shift), id: spec.id, color: palette[color] });
                 }
                 pieceGroups.push(group);
                 spinGroups.push(isGear ? target : undefined);
-                scene.add(group);
+                rest.add(group);
             }
-            reset();
+            batch(bodies, plastic, isGear);
+            batch(stickers, paint, true);
+            resetCamera();
         }
         function show(nextAdapter, state) {
             const changed = nextAdapter.id !== adapter.id || pieceGroups.length !== nextAdapter.pieces.length;
@@ -6022,7 +6219,8 @@ var Twisty;
             else
                 detachPivots();
             currentState = state;
-            for (const pose of adapter.poses(state)) {
+            poses = adapter.poses(state);
+            for (const pose of poses) {
                 const grp = pieceGroups[pose.meshId];
                 if (grp)
                     grp.quaternion.set(pose.quat[0], pose.quat[1], pose.quat[2], pose.quat[3]);
@@ -6034,15 +6232,18 @@ var Twisty;
                         sg.quaternion.identity();
                 }
             }
-            if (changed)
-                orbit();
-            else
-                draw();
+            rest.updateMatrixWorld(true);
+            for (const pose of poses)
+                updatePiece(pose.meshId);
+            draw();
         }
         const tmpAxisA = new THREE.Vector3(), tmpAxisB = new THREE.Vector3();
         function animate(move, progress) {
-            const anim = adapter.animFor(currentState, move);
-            if (!pivotA.children.length && anim.movingMeshIds.length) {
+            if (!anim) {
+                anim = adapter.animFor(currentState, move);
+                tmpAxisA.set(...anim.axis).normalize();
+                if (anim.extra)
+                    tmpAxisB.set(...anim.extra.axis).normalize();
                 for (const id of anim.movingMeshIds) {
                     const grp = pieceGroups[id];
                     if (grp)
@@ -6058,15 +6259,12 @@ var Twisty;
             }
             const ease = progress * progress * (3 - 2 * progress);
             if (anim.movingMeshIds.length) {
-                tmpAxisA.set(anim.axis[0], anim.axis[1], anim.axis[2]).normalize();
                 pivotA.quaternion.setFromAxisAngle(tmpAxisA, anim.angle * ease);
             }
             if (anim.extra && anim.extra.movingMeshIds.length) {
-                tmpAxisB.set(anim.extra.axis[0], anim.extra.axis[1], anim.extra.axis[2]).normalize();
                 pivotB.quaternion.setFromAxisAngle(tmpAxisB, anim.extra.angle * ease);
             }
             if (anim.spins?.length) {
-                const poses = adapter.poses(currentState);
                 for (const { meshId, axis, angle } of anim.spins) {
                     const group = spinGroups[meshId];
                     if (!group)
@@ -6076,28 +6274,11 @@ var Twisty;
                     group.quaternion.set(...(start ? Twisty.qMul(start, delta) : delta));
                 }
             }
+            updatePivot(pivotA, anim.movingMeshIds);
+            if (anim.extra)
+                updatePivot(pivotB, anim.extra.movingMeshIds);
             draw();
         }
-        function resize() {
-            const w = canvas.clientWidth, h = canvas.clientHeight;
-            if (!w || !h)
-                return;
-            const scale = renderer ? Math.min(devicePixelRatio, 2) : Math.min(1, 800 / Math.max(w, h));
-            if (renderer) {
-                renderer.setPixelRatio(scale);
-                renderer.setSize(w, h, false);
-            }
-            else {
-                canvas.width = w * scale;
-                canvas.height = h * scale;
-            }
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-            orbit();
-        }
-        new ResizeObserver(resize).observe(canvas);
-        resize();
-        canvas.addEventListener('webglcontextrestored', resize);
         const ray = new THREE.Raycaster();
         function pick(e) {
             if (pivotA.children.length || pivotB.children.length)
@@ -6109,7 +6290,7 @@ var Twisty;
             return ray.intersectObjects(stickerMeshes, false)[0];
         }
         function swipe(hit, dx, dy) {
-            const meshId = hit.object.userData.meshId;
+            const meshId = hit.object.userData.ids[hit.batchId];
             const candidates = adapter.swipeCandidates(currentState, meshId);
             if (!candidates.length)
                 return;
@@ -6162,7 +6343,7 @@ var Twisty;
                 drag.y = e.clientY;
                 yaw -= dx * 0.009;
                 pitch = Math.max(-1.56, Math.min(1.56, pitch + dy * 0.009));
-                orbit();
+                schedule();
             }
         };
         canvas.onlostpointercapture = e => { if (drag?.id === e.pointerId)
@@ -6172,7 +6353,7 @@ var Twisty;
         canvas.onwheel = e => {
             e.preventDefault();
             zoom = Math.max(0.72, Math.min(1.65, zoom * Math.exp(-e.deltaY * 0.001)));
-            orbit();
+            schedule();
         };
         function lock(value) {
             locked = value;
@@ -7068,9 +7249,6 @@ var Rubik;
     const isMorphPuzzle = (p) => !!p && (p.id === 'mastermorphix' || p.id.startsWith('morph'));
     const entryIdOf = (p) => !p ? 'cube' : isSq0Puzzle(p) ? 'sq0' : isSuperSqPuzzle(p) ? 'ssq' : isSq2Puzzle(p) ? 'sq2' : isSq1Puzzle(p) ? 'sq1' : isPyraPuzzle(p) ? 'pyraminx' : isMorphPuzzle(p) ? 'mastermorphix' : p.id;
     const pyraOrderOf = (p) => p.id === 'pyra2' ? 2 : p.id === 'pyra4' ? 4 : p.id === 'pyra5' ? 5 : 3;
-    const resolveSqId = (kind, layers) => kind === 'sq1' && layers === 3 ? 'sq1' : `${kind}_${layers}`;
-    const resolvePyraId = (ord) => ord === 3 ? 'pyraminx' : `pyra${ord}`;
-    const resolveMorphId = (ord) => ord === 3 ? 'mastermorphix' : `morph${ord}`;
     function games() {
         // The lazy build transpiles each namespace file independently.
         const { solved, isSolved, moveAxis, format, toColorString, parseColorString, parse, validate, applyMoves, applyMove, scrambleFor, invert, FACES, colors, createView, makeNet, setup, text, parseError } = Rubik;
@@ -7106,21 +7284,30 @@ var Rubik;
           </div>
           <div id="cubeTurns"></div>
           <small id="cubeCut" hidden></small>
-          <form id="cubeForm" class="cube-row">
-            <input id="cubeCommand" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4000">
-            <button id="cubeRun"></button>
-          </form>
-          <div class="cube-error" role="alert" id="cubeError"></div>
+          <div class="cube-commands">
+            <div id="cubeShortcuts" class="cube-shortcuts"><span></span><div id="cubeQuick"></div></div>
+            <div id="cubeSolution" hidden>
+              <div class="row">
+                <b></b>
+                <button id="cubeFillSolution"></button>
+                <button id="cubeClose"><svg><use href="#cross"/></svg></button>
+              </div>
+              <div id="cubeStage" hidden><strong></strong><span></span></div>
+              <small id="cubeReason"></small>
+              <div id="cubeSteps"></div>
+              <div class="cube-row"><button id="cubeStep"></button><button id="cubePlay" class="primary"></button><button id="cubeFinish"></button></div>
+            </div>
+            <small id="cubeChunk" hidden></small>
+            <form id="cubeForm" class="cube-row">
+              <textarea id="cubeCommand" rows="1" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4000"></textarea>
+              <button id="cubeRun"></button>
+            </form>
+            <div class="cube-error" role="alert" id="cubeError"></div>
+          </div>
           <div class="cube-row" id="cubeSolveBar">
             <select id="cubeMethod"></select>
             <button id="cubeSolve"><svg><use href="#bulb"/></svg><span></span></button>
             <button id="cubeBook"><svg><use href="#cubeBookIcon"/></svg><span></span></button>
-          </div>
-          <div id="cubeSolution" hidden>
-            <div class="row"><b></b><button id="cubeClose"><svg><use href="#cross"/></svg></button></div>
-            <div id="cubeStage" hidden><strong></strong><span></span></div>
-            <div id="cubeSteps"></div>
-            <div class="cube-row"><button id="cubeStep"></button><button id="cubePlay" class="primary"></button><button id="cubeFinish"></button></div>
           </div>
         </section>
       </div>`;
@@ -7129,30 +7316,8 @@ var Rubik;
         let { n, arrows } = cubeOrder();
         if (!Rubik.validOrder(n))
             n = 3;
-        let sq0Layers = (() => {
-            const v = read('cube.sq0Layers');
-            return v === 2 || v === 3 || v === 4 || v === 5 || v === 6 ? v : 3;
-        })();
-        let sq1Layers = (() => {
-            const v = read('cube.sq1Layers');
-            return v === 2 || v === 3 || v === 4 || v === 5 || v === 6 ? v : 3;
-        })();
-        let sq2Layers = (() => {
-            const v = read('cube.sq2Layers');
-            return v === 2 || v === 3 || v === 4 || v === 5 || v === 6 ? v : 3;
-        })();
-        let ssqLayers = (() => {
-            const v = read('cube.ssqLayers');
-            return v === 2 || v === 3 || v === 4 || v === 5 || v === 6 ? v : 2;
-        })();
-        let pyraOrder = (() => {
-            const v = read('cube.pyraOrder');
-            return v === 2 || v === 3 || v === 4 || v === 5 ? v : 3;
-        })();
-        let morphOrder = (() => {
-            const v = read('cube.morphOrder');
-            return v === 2 || v === 3 || v === 4 || v === 5 ? v : 3;
-        })();
+        // Keep selections in memory when browser storage is unavailable.
+        const selectedVariants = new Map();
         let initialized = false;
         let puzzle;
         let viewOnly = read('cube.lock') === true;
@@ -7163,31 +7328,15 @@ var Rubik;
             if (!puzzle) {
                 order.replaceChildren(...Array.from({ length: Rubik.MAX_ORDER - 1 }, (_, i) => new Option((i + 2) + ' × ' + (i + 2), String(i + 2))));
                 order.value = String(n);
+                return;
             }
-            else if (isSq0Puzzle(puzzle)) {
-                order.replaceChildren(...[2, 3, 4, 5, 6].map(lv => new Option(c.sqLayerOpt.replace('{n}', String(lv)), String(lv))));
-                order.value = String(sq0Layers);
-            }
-            else if (isSq1Puzzle(puzzle)) {
-                order.replaceChildren(...[2, 3, 4, 5, 6].map(lv => new Option(c.sqLayerOpt.replace('{n}', String(lv)), String(lv))));
-                order.value = String(sq1Layers);
-            }
-            else if (isSq2Puzzle(puzzle)) {
-                order.replaceChildren(...[2, 3, 4, 5, 6].map(lv => new Option(c.sqLayerOpt.replace('{n}', String(lv)), String(lv))));
-                order.value = String(sq2Layers);
-            }
-            else if (isSuperSqPuzzle(puzzle)) {
-                order.replaceChildren(...[2, 3, 4, 5, 6].map(lv => new Option(c.sqLayerOpt.replace('{n}', String(lv)), String(lv))));
-                order.value = String(ssqLayers);
-            }
-            else if (isPyraPuzzle(puzzle)) {
-                order.replaceChildren(...[2, 3, 4, 5].map(o => new Option(c.orderOpt.replace('{n}', String(o)), String(o))));
-                order.value = String(pyraOrder);
-            }
-            else if (isMorphPuzzle(puzzle)) {
-                order.replaceChildren(...[2, 3, 4, 5].map(o => new Option(c.orderOpt.replace('{n}', String(o)), String(o))));
-                order.value = String(morphOrder);
-            }
+            const id = entryIdOf(puzzle);
+            if (!hasCubeVariants(id))
+                return;
+            const ids = cubeVariants[id].ids;
+            const label = isSqPuzzle(puzzle) ? c.sqLayerOpt : c.orderOpt;
+            order.replaceChildren(...ids.map((_, i) => new Option(label.replace('{n}', String(i + 2)), String(i + 2))));
+            order.selectedIndex = ids.indexOf(puzzle.id);
         }
         function availableMethods() {
             if (!puzzle)
@@ -7234,12 +7383,18 @@ var Rubik;
         const twistyCanvas = get('#twistyCanvas');
         let twistyView;
         let solution = [], stages = [], step = 0, autoplay = false;
+        // Exclusive end of the editable selection and of the submitted batch.
+        let filledUntil = 0, playUntil = 0;
+        let verifiedEnd;
+        let reverseSolution = false;
         let worker, request = 0, solving = false;
         let queue = [], undoing = false;
         const atHome = (s) => puzzle ? puzzle.isSolved(s) : isSolved(s);
         const playing = () => !atHome(state);
         const won = () => !playing() && history.some(m => 'token' in m ? !'xyz'.includes(m.token[0]) : moveAxis(m, n).layers.length < n);
         const describe = (moves) => puzzle ? puzzle.format(moves) : format(moves);
+        const parseCommand = (alg) => puzzle ? puzzle.parse(alg) : parse(alg, n);
+        const canRun = (moves) => !puzzle || !!Twisty.tryMoves(puzzle, state, moves);
         const turn = (s, move) => 'token' in move ? puzzle.applyMove(s, move) : applyMove(s, move);
         const currentView = () => puzzle ? twistyView : view;
         const elapsedMs = () => elapsed + (since === undefined ? 0 : performance.now() - since);
@@ -7261,8 +7416,15 @@ var Rubik;
         dialog.addEventListener('toggle', () => { if (active)
             syncClock(); });
         function slot() { return cubeSlot(puzzle?.id ?? 'cube', { n, arrows }); }
+        let savedInitial, encodedInitial = '';
         function persist() {
-            save(slot(), { initial: puzzle ? puzzle.serialize(initial) : toColorString(initial),
+            // A full arrow position can have 1,734 stickers. The starting state
+            // is immutable for the whole game, including undo and playback.
+            if (initial !== savedInitial) {
+                encodedInitial = puzzle ? puzzle.serialize(initial) : toColorString(initial);
+                savedInitial = initial;
+            }
+            save(slot(), { initial: encodedInitial,
                 algorithm, history: describe(history), elapsed: elapsedMs(), assisted, playing: playing() });
         }
         function restore(data) {
@@ -7313,6 +7475,7 @@ var Rubik;
             puzzle = next;
             refreshOrderSelect();
             refreshMethods();
+            refreshFormulas();
             since = undefined;
             input.value = '';
             if (fallback && !puzzle)
@@ -7329,54 +7492,17 @@ var Rubik;
                 changeMode(Number(order.value), arrows);
                 return;
             }
-            if (isSq0Puzzle(puzzle)) {
-                const lv = Number(order.value);
-                if (lv >= 2 && lv <= 6) {
-                    sq0Layers = lv;
-                    save('cube.sq0Layers', sq0Layers);
-                    changeMode(n, arrows, Twisty.getPuzzle(resolveSqId('sq0', sq0Layers)));
-                }
-            }
-            else if (isSq1Puzzle(puzzle)) {
-                const lv = Number(order.value);
-                if (lv >= 2 && lv <= 6) {
-                    sq1Layers = lv;
-                    save('cube.sq1Layers', sq1Layers);
-                    changeMode(n, arrows, Twisty.getPuzzle(resolveSqId('sq1', sq1Layers)));
-                }
-            }
-            else if (isSq2Puzzle(puzzle)) {
-                const lv = Number(order.value);
-                if (lv >= 2 && lv <= 6) {
-                    sq2Layers = lv;
-                    save('cube.sq2Layers', sq2Layers);
-                    changeMode(n, arrows, Twisty.getPuzzle(resolveSqId('sq2', sq2Layers)));
-                }
-            }
-            else if (isSuperSqPuzzle(puzzle)) {
-                const lv = Number(order.value);
-                if (lv >= 2 && lv <= 6) {
-                    ssqLayers = lv;
-                    save('cube.ssqLayers', ssqLayers);
-                    changeMode(n, arrows, Twisty.getPuzzle(resolveSqId('ssq', ssqLayers)));
-                }
-            }
-            else if (isPyraPuzzle(puzzle)) {
-                const o = Number(order.value);
-                if (o >= 2 && o <= 5) {
-                    pyraOrder = o;
-                    save('cube.pyraOrder', pyraOrder);
-                    changeMode(n, arrows, Twisty.getPuzzle(resolvePyraId(pyraOrder)));
-                }
-            }
-            else if (isMorphPuzzle(puzzle)) {
-                const o = Number(order.value);
-                if (o >= 2 && o <= 5) {
-                    morphOrder = o;
-                    save('cube.morphOrder', morphOrder);
-                    changeMode(n, arrows, Twisty.getPuzzle(resolveMorphId(morphOrder)));
-                }
-            }
+            const id = entryIdOf(puzzle);
+            if (!hasCubeVariants(id))
+                return;
+            const { key, ids } = cubeVariants[id];
+            const size = Number(order.value);
+            const next = ids[size - 2];
+            if (!next)
+                return;
+            selectedVariants.set(id, next);
+            save(key, size);
+            changeMode(n, arrows, Twisty.getPuzzle(next));
         };
         methodSelect.onchange = () => {
             const selected = availableMethods().find(id => id === methodSelect.value);
@@ -7453,40 +7579,47 @@ var Rubik;
                 crossAlg: c.algCross, sexyMove: c.algSexy, midEdgeAlg: c.algMidEdge, topCrossAlg: c.algTopCross,
                 suneAlg: c.algSune, tPermAlg: c.algTPerm, pllParityAlg: c.algPllParity, uPermAlg: c.algUPerm,
                 centerTwistAlg: c.algCenterTwist,
-                sqShapeAlg: c.algSqShape, sqCornerAlg: c.algSqCorner, sqEdgeAlg: c.algSqEdge, sqMidAlg: c.algSqMid,
             };
             return map[formula] ?? formula;
+        }
+        function solutionReason(c) {
+            const move = solution[step];
+            if (!move || !verifiedEnd)
+                return '';
+            const token = describe([move]);
+            if (step === solution.length - 1)
+                return c.whyLast.replace('{move}', token);
+            if (reverseSolution) {
+                const undo = puzzle ? puzzle.invert([move]) : invert([move]);
+                return c.whyReverse.replace('{move}', token).replace('{undo}', describe(undo));
+            }
+            // Compare with this verified end, not a fixed orientation or a shortest-distance estimate.
+            const target = verifiedEnd;
+            const difference = (s) => s.reduce((sum, v, i) => sum + Number(v !== target[i]), 0);
+            return c.whySequence.replace('{move}', token).replace('{a}', String(difference(state)))
+                .replace('{b}', String(difference(turn(state, move))));
+        }
+        function updateHistory() {
+            get('#cubeCount').textContent = String(history.length);
+            get('#cubeHistory').textContent = describe(history.slice(isSqPuzzle(puzzle) ? -5 : -10));
         }
         function status() {
             const c = text(), done = won(), busy = !!queue.length;
             const showing = solving || solution.length > 0;
-            const isSq = isSqPuzzle(puzzle), isPyra = isPyraPuzzle(puzzle), isMorph = isMorphPuzzle(puzzle);
+            const isSq = isSqPuzzle(puzzle);
             const hasMethods = availableMethods().length > 0;
-            const hasBook = !puzzle || isSq || puzzle.id === 'mirror';
+            const hasBook = formulas.length > 0;
             syncClock();
             refreshTurns();
-            order.hidden = !!puzzle && !isSq && !isPyra && !isMorph;
+            order.hidden = !!puzzle && !hasCubeVariants(entryIdOf(puzzle));
             button('cubeArrows').hidden = !!puzzle;
             methodSelect.hidden = !hasMethods;
             button('cubeBook').hidden = !hasBook;
+            get('#cubeShortcuts').hidden = showing || !hasBook;
             input.placeholder = puzzle ? notation(puzzle).example : c.commandPlaceholder;
-            if (!puzzle)
-                order.value = String(n);
-            else if (isSq0Puzzle(puzzle))
-                order.value = String(sq0Layers);
-            else if (isSq1Puzzle(puzzle))
-                order.value = String(sq1Layers);
-            else if (isSq2Puzzle(puzzle))
-                order.value = String(sq2Layers);
-            else if (isSuperSqPuzzle(puzzle))
-                order.value = String(ssqLayers);
-            else if (isPyra)
-                order.value = String(pyraOrder);
-            else if (isMorph)
-                order.value = String(morphOrder);
             button('cubeLock').setAttribute('aria-pressed', String(viewOnly));
             button('cubeArrows').setAttribute('aria-pressed', String(arrows));
-            get('#cubeCount').textContent = String(history.length);
+            updateHistory();
             if (active)
                 roundControls(host, {
                     level: order.hidden ? '' : order.selectedOptions[0]?.text ?? n + '×' + n, time: clock(elapsedMs()),
@@ -7503,7 +7636,6 @@ var Rubik;
                         action(t.newGame, chooseScramble);
                     },
                 });
-            get('#cubeHistory').textContent = describe(history.slice(isSq ? -5 : -10));
             get('#cubeMessage h2').textContent = done ? c.wonTitle :
                 !puzzle && playing() ? c.playingTitle : cubeTitles[entryIdOf(puzzle)][activeLocale()];
             get('#cubeMessage p').hidden = showing && !done;
@@ -7522,7 +7654,9 @@ var Rubik;
             button('cubeSolve').disabled = busy || !playing();
             button('cubeBook').disabled = busy || solving;
             get('#cubeTurns').hidden = showing;
-            get('#cubeForm').hidden = showing;
+            get('#cubeForm').hidden = showing && !filledUntil;
+            if (!filledUntil)
+                get('#cubeChunk').hidden = true;
             const slashAllowed = !isSq || puzzle.canApply(state, Twisty.SQ1_SLASH_MOVE);
             for (const el of get('#cubeTurns').querySelectorAll('button')) {
                 el.disabled = undoing || (!!puzzle && busy) || (el.textContent === '/' && !slashAllowed);
@@ -7535,19 +7669,26 @@ var Rubik;
             get('#cubeSolution b').textContent = solving ? c.solving : step === solution.length ? c.solutionDone :
                 c.solutionTitle.replace('{n}', String(solution.length)) + ' · ' + (step + 1) + '/' + solution.length;
             const stageBox = get('#cubeStage');
-            const activeIdx = !solving && stages.length ? stages.findIndex(s => step < s.start + s.count) : -1;
-            const activeStage = !solving && stages.length ? stages[activeIdx >= 0 ? activeIdx : stages.length - 1] : undefined;
+            get('#cubeReason').textContent = solutionReason(c);
+            const activeIdx = stages.findIndex(s => step < s.start + s.count);
+            const activeStage = stages[activeIdx];
             stageBox.hidden = !activeStage;
             if (activeStage) {
-                const pos = (activeIdx >= 0 ? activeIdx : stages.length - 1) + 1;
                 const layer = activeStage.layer ? c.layerProgress
                     .replace('{i}', String(activeStage.layer)).replace('{n}', String(n)) + ' · ' : '';
+                const phase = activeStage.formula === 'sqMidAlg' ? c.algSqMid : phaseLabel(activeStage.phase, c);
                 stageBox.querySelector('strong').textContent = c.stageProgress
-                    .replace('{i}', String(pos)).replace('{total}', String(stages.length))
-                    .replace('{phase}', layer + phaseLabel(activeStage.phase, c));
-                stageBox.querySelector('span').textContent = !puzzle && method === 'layer' && n >= 4 ?
-                    activeStage.formula : formulaLabel(activeStage.formula, c);
+                    .replace('{i}', String(activeIdx + 1)).replace('{total}', String(stages.length))
+                    .replace('{phase}', layer + phase);
+                const remaining = c.stageRemaining.replace('{n}', String(activeStage.start + activeStage.count - step));
+                stageBox.querySelector('span').textContent = isSq ? remaining :
+                    formulaLabel(activeStage.formula, c) + ' · ' + remaining;
             }
+            const fill = button('cubeFillSolution');
+            fill.hidden = step >= solution.length;
+            fill.disabled = busy || autoplay || fill.hidden;
+            fill.textContent = activeStage ? c.fillStage : c.fillSolution;
+            fill.onclick = () => fillSolution(activeStage ? activeStage.start + activeStage.count : solution.length);
             const steps = get('#cubeSteps');
             steps.replaceChildren();
             if (solving && !worker && (puzzle || method === 'fast'))
@@ -7567,14 +7708,17 @@ var Rubik;
             if (solution.length > first + windowSize)
                 steps.append('…');
             button('cubeFinish').disabled = step >= solution.length;
-            button('cubeStep').disabled = busy || step >= solution.length;
+            button('cubeStep').disabled = busy || autoplay || step >= solution.length;
             button('cubePlay').disabled = step >= solution.length;
             button('cubePlay').textContent = autoplay ? c.pause : c.play;
         }
         function clearSolution() {
             request++;
             solving = autoplay = false;
+            playUntil = filledUntil = 0;
             solution = [];
+            verifiedEnd = undefined;
+            reverseSolution = false;
             stages = [];
             step = 0;
             error.textContent = '';
@@ -7631,10 +7775,9 @@ var Rubik;
         }
         // Commit one move only when its animation completes. Reset, exit and
         // cancelling a solution can always snap back to the last committed state.
-        function advance() {
+        function advance(startTime = performance.now()) {
             const move = queue[0];
             const duration = currentView() ? speeds[speed] * (move.turns === 2 ? 1.35 : 1) : 0;
-            const startTime = performance.now();
             function renderTurn(now) {
                 if (now - startTime < duration) {
                     const progress = Math.max(0, (now - startTime) / duration);
@@ -7657,13 +7800,27 @@ var Rubik;
                         step++;
                 } while (!duration && queue.length);
                 draw();
-                if (step >= solution.length)
+                if (queue.length) {
+                    // While a formula is running the controls stay locked. Rebuild
+                    // the complete status once at the end, including victory checks.
+                    updateHistory();
+                    persist();
+                    advance(now);
+                    return;
+                }
+                if (step >= (playUntil || solution.length)) {
                     autoplay = false;
-                status();
+                    playUntil = 0;
+                }
                 persist();
-                if (queue.length)
-                    advance();
-                else if (autoplay)
+                if (autoplay && duration) {
+                    queue.push(solution[step]);
+                    status();
+                    advance(now);
+                    return;
+                }
+                status();
+                if (autoplay)
                     frame = requestAnimationFrame(() => { if (autoplay)
                         nextStep(); });
                 else if (won()) {
@@ -7673,16 +7830,19 @@ var Rubik;
                 else if (duration)
                     tone(320);
             }
-            renderTurn(startTime);
+            if (duration)
+                frame = requestAnimationFrame(renderTurn);
+            else
+                renderTurn(startTime);
         }
         function execute(moves, undo = false) {
             if (!moves.length || solving || undoing || (queue.length && (solution.length || puzzle)))
                 return;
-            clearSolution();
-            if (puzzle && !Twisty.tryMoves(puzzle, state, moves)) {
+            if (!canRun(moves)) {
                 error.textContent = text().blocked;
                 return;
             }
+            clearSolution();
             const running = queue.length > 0;
             undoing = undo;
             queue.push(...moves);
@@ -7691,10 +7851,21 @@ var Rubik;
                 advance();
             }
         }
+        function clearFill() {
+            if (filledUntil)
+                input.value = '';
+            filledUntil = 0;
+            error.textContent = '';
+        }
         function nextStep() {
             if (queue.length || step >= solution.length)
                 return;
-            queue.push(solution[step]);
+            clearFill();
+            if (autoplay && playUntil && (!currentView() || !speeds[speed])) {
+                queue.push(...solution.slice(step, playUntil));
+            }
+            else
+                queue.push(solution[step]);
             status();
             advance();
         }
@@ -7705,97 +7876,89 @@ var Rubik;
             error.textContent = text().solveFailed.replace('{error}', () => reason);
             status();
         }
-        function offer(moves, stageList = []) {
+        function offer(moves, end, stageList, reversed = false) {
             solving = false;
             assisted = true;
+            verifiedEnd = end;
+            reverseSolution = reversed;
             solution = moves;
             stages = stageList;
             persist();
             status();
         }
+        async function loadSolver() {
+            if (worker)
+                return worker;
+            await loadScript('dist/games/cube-worker.js');
+            if (worker)
+                return worker;
+            const url = URL.createObjectURL(new Blob(['(', cubeWorkerMain.toString(), ')();'], { type: 'text/javascript' }));
+            try {
+                worker = new Worker(url);
+            }
+            finally {
+                URL.revokeObjectURL(url);
+            }
+            worker.onerror = e => {
+                if (solving)
+                    failure(e.message || text().solve);
+                else {
+                    worker?.terminate();
+                    worker = undefined;
+                }
+            };
+            worker.onmessage = ({ data }) => {
+                if (data.id !== request)
+                    return;
+                const parsed = data.ok && typeof data.solution === 'string'
+                    ? (puzzle ? puzzle.parse(data.solution, 100000) : parse(data.solution, n, 100000)) : null;
+                const end = parsed?.ok && (puzzle
+                    ? Twisty.tryMoves(puzzle, state, parsed.moves)
+                    : applyMoves(state, parsed.moves));
+                if (!parsed?.ok || !end || !atHome(end)) {
+                    // A saved history can be stale. Discard the shortcut and ask
+                    // for a solution from the stickers alone, once.
+                    if (data.reversed)
+                        worker.postMessage({ id: request, state, method, puzzle: puzzle?.id });
+                    else
+                        failure(data.error || text().solve);
+                    return;
+                }
+                const stageList = Array.isArray(data.stages) ? data.stages : [];
+                offer(parsed.moves, end, stageList, data.reversed === true);
+            };
+            return worker;
+        }
+        // Hide WASM startup behind explicit interest in solving. A failed
+        // speculative load is handled normally if the user later clicks.
+        function warmSolver() {
+            if (solving || !playing() || queue.length)
+                return;
+            void loadSolver().then(w => {
+                if (solving || w !== worker || !playing())
+                    return;
+                const fast = method === 'fast';
+                const warmup = fast && !puzzle && n === 3 && !arrows ? '333'
+                    : fast && puzzle?.id === 'sq1' ? 'sq1' : 'engine';
+                w.postMessage({ warmup });
+            }).catch(() => { });
+        }
+        button('cubeSolve').onpointerenter = warmSolver;
+        button('cubeSolve').onfocus = warmSolver;
         async function solve() {
             if (!playing() || solving || queue.length)
                 return;
             clearSolution();
-            // A verified reverse path is often much shorter than thousands of
-            // piece cycles in Fast mode. Both guided methods solve from the current state.
-            if (puzzle && (puzzle.id === 'megaminx' || puzzle.id === 'pyra4' || puzzle.id === 'pyra5' ||
-                puzzle.id === 'morph4' || puzzle.id === 'morph5' || puzzle.id.startsWith('sq2_') ||
-                puzzle.id === 'sq0_4' || puzzle.id === 'sq0_5' || puzzle.id === 'sq0_6' ||
-                (puzzle.id.startsWith('ssq_') && method === 'fast') ||
-                (puzzle.id === 'mirror' && method === 'fast'))) {
-                const startMoves = puzzle.parse(algorithm);
-                if (startMoves.ok && (algorithm || puzzle.isSolved(initial))) {
-                    const back = puzzle.simplify(puzzle.invert([...startMoves.moves, ...history]));
-                    const end = Twisty.tryMoves(puzzle, state, back);
-                    const maxReverse = puzzle.id === 'mirror' ? 28 : Infinity;
-                    if (back.length && back.length <= maxReverse && end && puzzle.isSolved(end)) {
-                        if (method === 'layer' && isSqPuzzle(puzzle)) {
-                            const half = Math.max(1, Math.floor(back.length / 2));
-                            const staged = back.length >= 4
-                                ? [
-                                    { phase: 'sqShape', formula: 'sqShapeAlg', start: 0, count: half },
-                                    { phase: 'sqEdges', formula: 'sqEdgeAlg', start: half, count: back.length - half },
-                                ]
-                                : [{ phase: 'sqEdges', formula: 'sqEdgeAlg', start: 0, count: back.length }];
-                            offer(back, staged);
-                        }
-                        else {
-                            offer(back);
-                        }
-                        return;
-                    }
-                }
-            }
-            if (!puzzle && method === 'fast' && (n !== 3 || arrows)) {
-                const startMoves = parse(algorithm, n);
-                if (startMoves.ok && (algorithm || isSolved(initial))) {
-                    const back = Rubik.simplify(invert([...startMoves.moves, ...history]));
-                    if (back.length && back.length <= Math.max(12, n * n * 8) && isSolved(applyMoves(state, back))) {
-                        offer(back);
-                        return;
-                    }
-                }
-            }
             const id = request;
             solving = true;
             status();
             try {
-                if (!worker) {
-                    await Promise.all([loadScript('dist/vendor/cube-solver.js'), loadScript('dist/games/cube-worker.js')]);
-                    if (id !== request)
-                        return;
-                    const url = URL.createObjectURL(new Blob(['(', cubeSolverWorker.toString(), ').call(self);(', cubeWorkerMain.toString(), ')();'], { type: 'text/javascript' }));
-                    try {
-                        worker = new Worker(url);
-                    }
-                    finally {
-                        URL.revokeObjectURL(url);
-                    }
-                    worker.onerror = e => failure(e.message || text().solve);
-                    worker.onmessage = ({ data }) => {
-                        if (data.id !== request)
-                            return;
-                        if (puzzle) {
-                            const parsed = data.ok && typeof data.solution === 'string' ? puzzle.parse(data.solution, 100000) : null;
-                            const end = parsed?.ok && Twisty.tryMoves(puzzle, state, parsed.moves);
-                            const stageList = Array.isArray(data.stages) ? data.stages : [];
-                            if (!parsed?.ok || !end || !puzzle.isSolved(end))
-                                failure(data.error || text().solve);
-                            else
-                                offer(parsed.moves, stageList);
-                            return;
-                        }
-                        const result = data.ok && typeof data.solution === 'string' ? parse(data.solution, n, 100000) : null;
-                        if (!result?.ok || !isSolved(applyMoves(state, result.moves))) {
-                            failure(data.error || text().solve);
-                            return;
-                        }
-                        const stageList = Array.isArray(data.stages) ? data.stages : [];
-                        offer(result.moves, stageList);
-                    };
-                }
-                worker.postMessage({ id, state, method, puzzle: puzzle?.id });
+                const solver = await loadSolver();
+                if (id !== request)
+                    return;
+                const useHistory = method === 'fast' && (puzzle || n !== 3 || arrows) && (algorithm || atHome(initial));
+                solver.postMessage({ id, state, method, puzzle: puzzle?.id,
+                    history: useHistory ? algorithm + ' ' + describe(history) : '' });
             }
             catch (err) {
                 if (id === request)
@@ -7836,15 +7999,47 @@ var Rubik;
                 }
             }
         }
+        function fillCommand(alg) {
+            error.textContent = '';
+            input.value = alg;
+            input.focus();
+            input.select();
+        }
+        function fillSolution(end) {
+            if (queue.length || autoplay || step >= end)
+                return;
+            // Stage labels can be examples. Use the verified moves, including setups
+            // and inverses, and split long reductions only between complete moves.
+            const tokens = [];
+            let length = 0;
+            for (let i = step; i < end && tokens.length < 1000; i++) {
+                const token = describe([solution[i]]);
+                length += token.length + (tokens.length ? 1 : 0);
+                if (length > input.maxLength)
+                    break;
+                tokens.push(token);
+            }
+            filledUntil = step + tokens.length;
+            const chunk = get('#cubeChunk');
+            chunk.hidden = filledUntil === end;
+            chunk.textContent = text().fillChunk.replace('{n}', String(tokens.length));
+            get('#cubeForm').hidden = false;
+            fillCommand(tokens.join(' '));
+        }
         get('#cubeForm').onsubmit = e => {
             e.preventDefault();
             if (queue.length || solving)
                 return;
-            const parsed = puzzle ? puzzle.parse(input.value) : parse(input.value, n);
+            const parsed = parseCommand(input.value);
             if (!parsed.ok) {
                 error.textContent = parseError(parsed);
                 input.focus();
                 input.setSelectionRange(parsed.index, parsed.index + parsed.token.length);
+            }
+            else if (filledUntil && describe(parsed.moves) === describe(solution.slice(step, filledUntil))) {
+                playUntil = filledUntil;
+                autoplay = true;
+                nextStep();
             }
             else {
                 error.textContent = '';
@@ -7852,7 +8047,13 @@ var Rubik;
                 input.select();
             }
         };
-        input.oninput = () => { error.textContent = ''; };
+        input.oninput = () => { error.textContent = ''; get('#cubeChunk').hidden = true; };
+        input.onkeydown = e => {
+            if (e.key !== 'Enter' || e.shiftKey || e.isComposing)
+                return;
+            e.preventDefault();
+            input.form.requestSubmit();
+        };
         button('cubeView').onclick = () => currentView()?.reset();
         button('cubeScramble').onclick = scramble;
         button('cubeReset').onclick = () => start(initial, algorithm);
@@ -7864,6 +8065,7 @@ var Rubik;
         button('cubeCustom').onclick = () => {
             if (!puzzle) {
                 setup(state, start);
+                addSetupShortcuts();
                 return;
             }
             const p = puzzle, c = text(), { example, help } = notation(p);
@@ -7889,6 +8091,7 @@ var Rubik;
           <button id="cubeApply" class="primary">${c.apply}</button>
         </div>`;
             const alg = get('#cubeAlg'), msg = get('#cubeSetupError');
+            addSetupShortcuts();
             alg.oninput = () => { msg.textContent = ''; };
             button('cubeRandom').onclick = () => { alg.value = p.format(p.scramble()); msg.textContent = ''; };
             button('cubeApply').onclick = () => {
@@ -7910,11 +8113,15 @@ var Rubik;
         button('cubeClose').onclick = () => { stop(); status(); };
         button('cubeStep').onclick = nextStep;
         button('cubeFinish').onclick = () => {
+            if (!verifiedEnd)
+                return;
             cancelAnimationFrame(frame);
             queue = [];
+            playUntil = 0;
             autoplay = false;
+            clearFill();
             const rest = solution.slice(step);
-            state = rest.reduce(turn, state);
+            state = verifiedEnd;
             history.push(...rest);
             step = solution.length;
             draw();
@@ -7929,98 +8136,100 @@ var Rubik;
             else
                 status();
         };
-        function showFormulas() {
+        let formulas = [];
+        function formulaGroups() {
             const c = text();
             if (isSqPuzzle(puzzle)) {
-                const sq = puzzle;
-                const items = [
-                    { name: c.algSqCorner, alg: '(1,0) / (3,0) / (-1,0)', desc: c.descSqCorner },
-                    { name: c.algSqEdge, alg: '(1,0) / (-1,-1) / (0,1)', desc: c.descSqEdge },
-                    { name: c.algSqOpp, alg: '(1,0) / (-1,-1) / (0,1) (6,0) (1,0) / (-1,-1) / (0,1) (6,0)', desc: c.descSqOpp },
-                    ...(sq.id === 'sq1' ? [{ name: c.algSqMid, alg: '/ (6,0) / (6,0) / (6,0)', desc: c.descSqMid }] : []),
+                const cornersOnly = isSq0Puzzle(puzzle);
+                const items = cornersOnly ? [
+                    { name: c.algSqCycle, alg: '(1,0) / (-1,0) / (-1,0)', desc: c.descSqCycle, quick: true },
+                    { name: c.algSqSwap, alg: '(1,0) / (-1,-1) / (0,1)', desc: c.descSqSwap, quick: true },
+                    { name: c.algSqDiagonal, alg: '(1,0) / (-1,-1) / (-1,1) / (-1,-1) / (2,1)', desc: c.descSqDiagonal, quick: true },
+                ] : [
+                    { name: c.algSqCorner, alg: '(1,0) / (3,0) / (-1,0)', desc: c.descSqCorner, quick: true },
+                    { name: c.algSqEdge, alg: '(1,0) / (-1,-1) / (0,1)', desc: c.descSqEdge, quick: true },
+                    { name: c.algSqOpp, alg: '(1,0) / (-1,-1) / (-5,1) / (-1,-1) / (6,1)', desc: c.descSqOpp, quick: true },
                 ];
-                modal(c.sqFormulasTitle);
-                const wrap = document.createElement('div');
-                wrap.className = 'cube-formulas';
-                const h3 = document.createElement('h3');
-                h3.textContent = c.sqFormulaGroup;
-                wrap.append(h3);
-                for (const item of items) {
-                    const card = document.createElement('div');
-                    card.className = 'cube-formula-card';
-                    const head = document.createElement('div');
-                    head.className = 'cube-formula-head';
-                    const title = document.createElement('strong');
-                    title.textContent = item.name;
-                    const actions = document.createElement('div');
-                    actions.className = 'cube-formula-actions';
-                    const parsed = sq.parse(item.alg);
-                    const ok = parsed.ok;
-                    const fillBtn = document.createElement('button');
-                    fillBtn.textContent = c.formulaFill;
-                    fillBtn.disabled = !ok;
-                    fillBtn.onclick = () => { input.value = item.alg; error.textContent = ''; closeModal(); input.focus(); };
-                    const runBtn = document.createElement('button');
-                    runBtn.className = 'primary';
-                    runBtn.textContent = c.formulaRun;
-                    runBtn.disabled = !ok || queue.length > 0 || solving || !Twisty.tryMoves(sq, state, parsed.ok ? parsed.moves : []);
-                    runBtn.onclick = () => {
-                        if (!parsed.ok)
-                            return;
-                        closeModal();
-                        execute(parsed.moves);
-                    };
-                    actions.append(fillBtn, runBtn);
-                    head.append(title, actions);
-                    const code = document.createElement('code');
-                    code.textContent = item.alg;
-                    const desc = document.createElement('p');
-                    desc.textContent = item.desc;
-                    card.append(head, code, desc);
-                    wrap.append(card);
+                const id = puzzle.id;
+                if (!isSuperSqPuzzle(puzzle) && (id === 'sq1' || id.endsWith('_3') || id.endsWith('_5'))) {
+                    const half = cornersOnly ? 2 : 6;
+                    const turn = `/ (${half},0)` + (id.endsWith('_5') ? ` [${half},0]` : '');
+                    items.push({ name: c.algSqMid, alg: [turn, turn, turn].join(' '), desc: c.descSqMid });
                 }
-                content.replaceChildren(wrap);
-                return;
+                return [{ heading: cornersOnly ? c.phaseSqCorners : c.sqFormulaGroup, items }];
             }
-            const orderN = puzzle?.id === 'mirror' ? 3 : n;
-            const evenK = orderN >= 4 && orderN % 2 === 0 ? orderN / 2 : 2;
-            const pllH = Array.from({ length: evenK - 1 }, (_, i) => (i + 2) + 'R2').join(' ');
-            const pllW = (evenK === 2 ? '' : String(evenK)) + 'Uw2';
-            const pllAlg = `${pllH} U2 ${pllH} ${pllW} ${pllH} ${pllW} U2`;
-            const groups = [
-                {
-                    heading: c.formulasUniversal,
-                    items: [
-                        { name: c.algSexy, alg: "R U R' U'", desc: c.descSexy, min: 2 },
-                        { name: c.algMidEdge, alg: "U R U' R' U' F' U F", desc: c.descMidEdge, min: 3 },
-                        { name: c.algTopCross, alg: "F R U R' U' F'", desc: c.descTopCross, min: 3 },
-                        { name: c.algSune, alg: "R U R' U R U2 R'", desc: c.descSune, min: 2 },
-                        { name: c.algTPerm, alg: "R U R' U' R' F R2 U' R' U' R U R' F'", desc: c.descTPerm, min: 2 },
-                        { name: c.algAPerm, alg: Rubik.A_PERM, desc: c.descAPerm, min: 2 },
-                        { name: c.algUPerm, alg: Rubik.U_PERM, desc: c.descUPerm, min: 3 },
-                    ],
-                },
-                {
-                    heading: orderN >= 4 ? c.formulasReduction : c.phaseArrows,
-                    items: [
-                        { name: c.algCenterComm, alg: "2R U 2L' U' 2R' U 2L U'", desc: c.descCenterComm, min: 4 },
-                        { name: c.algEdgeComm, alg: "2R U R U' 2R' U R' U'", desc: c.descEdgeComm, min: 4 },
-                        { name: c.algSliceFlip, alg: "Uw R U R' F R' F' R Uw'", desc: c.descSliceFlip, min: 4 },
-                        { name: c.algOllParity, alg: "2R2 B2 U2 2L U2 2R' U2 2R U2 F2 2R F2 2L' B2 2R2", desc: c.descOllParity, min: 4 },
-                        { name: c.algPllParity, alg: pllAlg, desc: c.descPllParity, min: 4 },
-                        { name: c.algCenterTwist, alg: "(R L U2 R' L' U)2", desc: c.descCenterTwist, min: 3 },
-                    ],
-                },
+            if (puzzle && puzzle.id !== 'mirror')
+                return [];
+            const size = puzzle ? 3 : n;
+            const basic = [
+                { name: c.algSexy, alg: "R U R' U'", desc: c.descSexy, quick: true },
+                { name: c.algSune, alg: "R U R' U R U2 R'", desc: c.descSune, quick: true },
+                { name: c.algTPerm, alg: "R U R' U' R' F R2 U' R' U' R U R' F'", desc: c.descTPerm, quick: true },
+                { name: c.algAPerm, alg: Rubik.A_PERM, desc: c.descAPerm },
             ];
-            modal((orderN >= 4 ? c.formulasTitle : c.formulasBtn) + ' · ' + orderN + '×' + orderN);
+            if (size >= 3)
+                basic.push({ name: c.algMidEdge, alg: "U R U' R' U' F' U F", desc: c.descMidEdge }, { name: c.algTopCross, alg: "F R U R' U' F'", desc: c.descTopCross }, { name: c.algUPerm, alg: Rubik.U_PERM, desc: c.descUPerm });
+            const extra = [];
+            if (size >= 4) {
+                extra.push({ name: c.algCenterComm, alg: "2R U 2L' U' 2R' U 2L U'", desc: c.descCenterComm }, { name: c.algEdgeComm, alg: "2R U R U' 2R' U R' U'", desc: c.descEdgeComm }, { name: c.algSliceFlip, alg: "Uw R U R' F R' F' R Uw'", desc: c.descSliceFlip }, { name: c.algOllParity, alg: "2R2 B2 U2 2L U2 2R' U2 2R U2 F2 2R F2 2L' B2 2R2", desc: c.descOllParity });
+                if (size % 2 === 0) {
+                    const k = size / 2;
+                    const h = Array.from({ length: k - 1 }, (_, i) => (i + 2) + 'R2').join(' ');
+                    const w = (k === 2 ? '' : String(k)) + 'Uw2';
+                    extra.push({ name: c.algPllParity, alg: `${h} U2 ${h} ${w} ${h} ${w} U2`, desc: c.descPllParity });
+                }
+            }
+            if (!puzzle && arrows && size >= 3) {
+                extra.push({ name: c.algCenterTwist, alg: "(R L U2 R' L' U)2", desc: c.descCenterTwist });
+            }
+            return [
+                { heading: c.formulasUniversal, items: basic },
+                { heading: size >= 4 ? c.formulasReduction : c.phaseArrows, items: extra },
+            ];
+        }
+        function shortcutButtons(fill) {
+            return formulas.flatMap(group => group.items).filter(item => item.quick).map(({ name, alg }) => {
+                const el = document.createElement('button');
+                el.textContent = name;
+                el.title = alg;
+                el.setAttribute('aria-label', text().formulaFill + ' · ' + name + ' · ' + alg);
+                el.onclick = () => fill(alg);
+                return el;
+            });
+        }
+        function refreshFormulas() {
+            formulas = formulaGroups();
+            get('#cubeShortcuts span').textContent = text().quickFill;
+            get('#cubeQuick').replaceChildren(...shortcutButtons(fillCommand));
+        }
+        function addSetupShortcuts() {
+            if (!formulas.length)
+                return;
+            const alg = get('#cubeAlg');
+            const row = document.createElement('div');
+            row.className = 'cube-shortcuts';
+            const label = document.createElement('span'), buttons = document.createElement('div');
+            label.textContent = text().quickFill;
+            buttons.append(...shortcutButtons(value => {
+                alg.value = value;
+                get('#cubeSetupError').textContent = '';
+                alg.focus();
+                alg.select();
+            }));
+            row.append(label, buttons);
+            alg.before(row);
+        }
+        function showFormulas() {
+            const c = text(), size = puzzle ? 3 : n;
+            modal(isSqPuzzle(puzzle) ? c.sqFormulasTitle :
+                (size >= 4 ? c.formulasTitle : c.formulasBtn) + ' · ' + size + '×' + size);
             const wrap = document.createElement('div');
             wrap.className = 'cube-formulas';
-            for (const group of groups) {
-                const items = group.items.filter(item => orderN >= item.min);
+            for (const { heading, items } of formulas) {
                 if (!items.length)
                     continue;
                 const h3 = document.createElement('h3');
-                h3.textContent = group.heading;
+                h3.textContent = heading;
                 wrap.append(h3);
                 for (const item of items) {
                     const card = document.createElement('div');
@@ -8031,22 +8240,16 @@ var Rubik;
                     title.textContent = item.name;
                     const actions = document.createElement('div');
                     actions.className = 'cube-formula-actions';
-                    const ok = puzzle ? puzzle.parse(item.alg).ok : parse(item.alg, orderN).ok;
+                    const parsed = parseCommand(item.alg);
                     const fillBtn = document.createElement('button');
                     fillBtn.textContent = c.formulaFill;
-                    fillBtn.disabled = !ok;
-                    fillBtn.onclick = () => {
-                        input.value = item.alg;
-                        error.textContent = '';
-                        closeModal();
-                        input.focus();
-                    };
+                    fillBtn.disabled = !parsed.ok;
+                    fillBtn.onclick = () => { closeModal(); fillCommand(item.alg); };
                     const runBtn = document.createElement('button');
                     runBtn.className = 'primary';
                     runBtn.textContent = c.formulaRun;
-                    runBtn.disabled = !ok || queue.length > 0 || solving;
+                    runBtn.disabled = !parsed.ok || !!queue.length || solving || !canRun(parsed.moves);
                     runBtn.onclick = () => {
-                        const parsed = puzzle ? puzzle.parse(item.alg) : parse(item.alg, orderN);
                         if (!parsed.ok)
                             return;
                         closeModal();
@@ -8083,6 +8286,7 @@ var Rubik;
             get('#cubeArrows span').textContent = c.arrows;
             label('cubeMethod', c.solveMethod);
             refreshMethods();
+            refreshFormulas();
             get('#cubeBook span').textContent = c.formulasBtn;
             get('#cubeFinish').textContent = c.finish;
             label('cubeUndo', c.undo);
@@ -8160,13 +8364,7 @@ var Rubik;
         // Share the canvases and controller. A deep link can launch before the first render.
         return cubeEntries.map(({ id, view, titles, preview, resumable }) => {
             const resolveAdapter = () => id === 'cube' ? undefined
-                : id === 'sq0' ? Twisty.getPuzzle(resolveSqId('sq0', sq0Layers))
-                    : id === 'sq1' ? Twisty.getPuzzle(resolveSqId('sq1', sq1Layers))
-                        : id === 'sq2' ? Twisty.getPuzzle(resolveSqId('sq2', sq2Layers))
-                            : id === 'ssq' ? Twisty.getPuzzle(resolveSqId('ssq', ssqLayers))
-                                : id === 'pyraminx' ? Twisty.getPuzzle(resolvePyraId(pyraOrder))
-                                    : id === 'mastermorphix' ? Twisty.getPuzzle(resolveMorphId(morphOrder))
-                                        : Twisty.getPuzzle(id);
+                : Twisty.getPuzzle(selectedVariants.get(id) ?? cubePuzzleId(id));
             const select = () => changeMode(n, arrows, resolveAdapter());
             const title = () => titles[activeLocale()];
             return {

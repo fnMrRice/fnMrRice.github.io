@@ -119,7 +119,7 @@ var Loopy;
         return count === activeVertices;
     }
     Loopy.isSingleClosedLoop = isSingleClosedLoop;
-    function countSolutions(w, h, clues, limit = 2, nodeLimit = 22000) {
+    function countSolutions(w, h, clues, limit = 2, nodeLimit = 22000, assumption) {
         const topo = buildTopology(w, h);
         const state = new Int8Array(topo.edgeCount); // 0 unknown, 1 on, -1 off
         const trail = [];
@@ -375,8 +375,9 @@ var Loopy;
             }
             undo(mark);
         }
-        search();
-        return { count: solutions, solution: firstSol };
+        if (!assumption || assign(assumption.index, assumption.on ? 1 : -1))
+            search();
+        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
     }
     Loopy.countSolutions = countSolutions;
     function isSimplyConnected(w, h, inside) {
@@ -540,7 +541,8 @@ var Loopy;
             }
         }
         // Verify full clue board is unique
-        if (countSolutions(w, h, clues, 2, 12000).count !== 1)
+        const full = countSolutions(w, h, clues, 2, 12000);
+        if (full.count !== 1 || full.truncated)
             return null;
         // Prune clues while maintaining uniqueness
         PuzzleCore.shuffle(order, rng);
@@ -552,7 +554,7 @@ var Loopy;
             const saved = clues[idx];
             clues[idx] = -1;
             const res = countSolutions(w, h, clues, 2, 7000);
-            if (res.count === 1) {
+            if (res.count === 1 && !res.truncated) {
                 kept--;
             }
             else {
@@ -715,30 +717,8 @@ var Loopy;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            // 1. Remove wrong line
-            for (let e = 0; e < this.edges.length; e++) {
-                if (this.edges[e] === 1 && !sol[e])
-                    return { edge: e, action: 'remove' };
-            }
-            // 2. Add missing line (prefer near unsatisfied clue)
-            const st = this.status;
-            for (let r = 0; r < this.puzzle.height; r++) {
-                for (let c = 0; c < this.puzzle.width; c++) {
-                    const ci = r * this.puzzle.width + c;
-                    if (this.puzzle.clues[ci] >= 0 && st.clueState[ci] !== 1) {
-                        for (const e of cellEdges(this.puzzle.width, this.puzzle.height, r, c)) {
-                            if (sol[e] && this.edges[e] !== 1)
-                                return { edge: e, action: 'line' };
-                        }
-                    }
-                }
-            }
-            for (let e = 0; e < this.edges.length; e++) {
-                if (sol[e] && this.edges[e] !== 1)
-                    return { edge: e, action: 'line' };
-            }
-            return null;
+            const h = PathHints.loopy(this, true);
+            return h && { ...h, edge: h.index, action: h.on ? 'line' : 'remove' };
         }
         toJSON() {
             return {
@@ -894,16 +874,13 @@ function loopyGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = PathHints.loopy(game);
             if (!h)
                 return null;
-            hintEdge = h.edge;
+            hintEdge = h.index;
             hintAt = performance.now();
-            return h.action === 'remove'
-                ? tx.loopyHintRemove
-                : h.action === 'line'
-                    ? tx.loopyHintLine
-                    : tx.loopyHintCross;
+            const action = h.on ? tx.loopyHintLine : game.edges[h.index] === 1 ? tx.loopyHintRemove : tx.loopyHintCross;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, ox, oy } = layout(width, height);

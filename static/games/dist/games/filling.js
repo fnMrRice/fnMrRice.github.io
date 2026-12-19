@@ -368,17 +368,11 @@ var Filling;
                 return { width: w, height: h, maxDigit, difficulty, seed: actualSeed, givens, solution: sol };
             }
         }
-        // Fallback: deterministic checkerboard of 1s and 2s
-        const sol = new Array(n).fill(1);
-        for (let r = 0; r < h; r++) {
-            for (let c = 0; c < w; c += 2) {
-                if (c + 1 < w && r % 2 === 0) {
-                    sol[r * w + c] = 2;
-                    sol[r * w + c + 1] = 2;
-                }
-            }
-        }
-        return { width: w, height: h, maxDigit, difficulty, seed: actualSeed, givens: sol.slice(), solution: sol };
+        // Alternate a full-width group with a singleton and a (w-1)-cell
+        // group. The last cell of each row is its only possible extension.
+        const sol = Array.from({ length: n }, (_, i) => Math.floor(i / w) % 2 === 0 ? w : i % w === 0 ? 1 : w - 1);
+        const givens = sol.map((d, i) => i % w === w - 1 ? 0 : d);
+        return { width: w, height: h, maxDigit, difficulty, seed: actualSeed, givens, solution: sol };
     }
     Filling.generate = generate;
     function validate(puzzle, values) {
@@ -439,18 +433,116 @@ var Filling;
     }
     Filling.validate = validate;
     function getHint(puzzle, values) {
-        const n = puzzle.width * puzzle.height;
-        for (let i = 0; i < n; i++) {
-            if (values[i] > 0 && values[i] !== puzzle.solution[i]) {
-                return { index: i, value: puzzle.solution[i], fix: true };
+        const { width: w, height: h, maxDigit } = puzzle;
+        // Check the live grid before suggesting a correction. Rebuild from
+        // givens only if every continuation of the live grid was ruled out.
+        const live = countSolutions(w, h, values, maxDigit, 2, 25000);
+        if (!live.sample && live.truncated)
+            return null;
+        const checked = live.sample ? live : countSolutions(w, h, puzzle.givens, maxDigit, 2, 25000);
+        const witness = checked.sample;
+        if (!witness)
+            return null;
+        const wrong = values.findIndex((v, i) => v && v !== witness[i]);
+        const board = values.map((v, i) => v === witness[i] ? v : 0);
+        if (!board.includes(0))
+            return null;
+        const preface = wrong < 0 ? '' : hintText('现有填写无法组成合规区域。从已知数字重新推导。\n', '現有填寫無法組成合規區域。從已知數字重新推導。\n', 'The entries cannot form valid groups. Rebuild from the givens.\n', '記入に矛盾があります。与えられた数字から再計算します。\n');
+        const neighbors = board.map((_, i) => DIRS.flatMap(([dr, dc]) => {
+            const r = Math.floor(i / w) + dr;
+            const c = i % w + dc;
+            return r >= 0 && r < h && c >= 0 && c < w ? [r * w + c] : [];
+        }));
+        const cell = (i) => NumberHints.coord(i, w);
+        const component = (i, includeBlanks) => {
+            const found = new Set([i]);
+            for (const k of found) {
+                for (const j of neighbors[k]) {
+                    if (board[j] === board[i] || (includeBlanks && !board[j]))
+                        found.add(j);
+                }
             }
+            return found;
+        };
+        const seen = new Set();
+        for (const [i, d] of board.entries()) {
+            if (!d || seen.has(i))
+                continue;
+            const group = component(i, false);
+            group.forEach(j => seen.add(j));
+            if (group.size >= d)
+                continue;
+            const edge = [...new Set([...group].flatMap(k => neighbors[k].filter(j => !board[j])))];
+            const onlyEdge = edge.length === 1;
+            const space = onlyEdge ? edge : [...component(i, true)];
+            if (!onlyEdge && space.length !== d)
+                continue;
+            const forced = space.find(j => !board[j] && (wrong < 0 || j === wrong));
+            if (forced === undefined)
+                continue;
+            const size = `${cell(i)} (${d}) · ${group.size}/${d}`;
+            const why = onlyEdge
+                ? hintText('区域未满，只有一个相邻空格可以扩展。', '區域未滿，只有一個相鄰空格可以擴展。', 'The group needs more cells and has just one empty neighbor.', '領域が未完成で、隣接する空きマスは一つだけです。')
+                : hintText(`可达区域正好 ${d} 格，必须全部占用。`, `可達區域正好 ${d} 格，必須全部佔用。`, `Exactly ${d} cells are reachable. The group needs all of them.`, `到達できる ${d} マスすべてが必要です。`);
+            return NumberHints.conclude(forced, w, values[forced], d, `${preface}${size} → ${why}`, true);
         }
-        for (let i = 0; i < n; i++) {
-            if (values[i] === 0) {
-                return { index: i, value: puzzle.solution[i], fix: false };
+        // Prefer cells whose local size/space bounds already exclude most digits.
+        let target = -1;
+        let rejected = [];
+        let candidates = [];
+        for (const [i, v] of board.entries()) {
+            if (v || (wrong >= 0 && wrong !== i))
+                continue;
+            const exclusions = [];
+            const possible = [];
+            for (let d = 1; d <= maxDigit; d++) {
+                board[i] = d;
+                const size = component(i, false).size;
+                const room = component(i, true).size;
+                if (size > d)
+                    exclusions.push(`${d} → ${size} > ${d}`);
+                else if (room < d)
+                    exclusions.push(`${d} → ${room} < ${d}`);
+                else
+                    possible.push(d);
             }
+            board[i] = 0;
+            if (target < 0 || possible.length < candidates.length) {
+                target = i;
+                rejected = exclusions;
+                candidates = possible;
+            }
+            if (possible.length === 1)
+                break;
         }
-        return null;
+        if (target < 0 || !candidates.length)
+            return null;
+        const value = candidates.length === 1 ? candidates[0] : witness[target];
+        const alternatives = candidates.filter(d => d !== value);
+        // Added entries can change the solver's branching order, making a
+        // restricted search slower. A complete proof on the givens also rules
+        // out alternatives on this known-consistent, more restricted grid.
+        const proof = checked.truncated && alternatives.length && checked === live
+            ? countSolutions(w, h, puzzle.givens, maxDigit, 2, 25000) : checked;
+        const exhaustive = proof.count === 1 && !proof.truncated;
+        const evidence = [preface + cell(target) + ' · ' + hintText('连通区域的格数必须等于数字。', '連通區域的格數必須等於數字。', 'Each connected group must have as many cells as its digit.', '連結した領域のマス数は数字と一致します。')];
+        if (rejected.length)
+            evidence.push(rejected.join(', '));
+        if (alternatives.length) {
+            evidence.push(`${cell(target)} ∈ {${candidates.join(',')}}`);
+            if (exhaustive)
+                evidence.push(`{${alternatives.join(',')}} → ` + hintText('逐格试填，排除超大或空间不足的区域。完整划分只有一种，这些数字均不成立。', '逐格試填，排除過大或空間不足的區域。完整劃分只有一種，這些數字均不成立。', 'Discard oversized groups and groups with too little space. The only complete partition excludes these digits.', '領域が大きすぎる場合や空き不足の場合を除くと、唯一の解ではこれらの数字を使えません。'));
+            // Show what the proposed region looks like, without implying other
+            // digits were disproved when a branch reached the search budget.
+            const group = new Set([target]);
+            for (const i of group)
+                for (const j of neighbors[i])
+                    if (witness[j] === value)
+                        group.add(j);
+            const cells = [...group].map(cell).join(', ');
+            evidence.push(hintText(`试填后 ${value} 格相连`, `試填後 ${value} 格相連`, `${value} connected cells in a verified completion`, `試した解でつながる ${value} マス`) + ` [${cells}]`);
+        }
+        return NumberHints.conclude(target, w, values[target], value, evidence.join('\n'), !alternatives.length || exhaustive, String, alternatives.length > 0);
     }
     Filling.getHint = getHint;
 })(Filling || (Filling = {}));
@@ -578,14 +670,14 @@ const fillingGame = () => {
             persist();
             return true;
         },
-        hint: tx => {
+        hint: () => {
             const h = Filling.getHint(puzzle, values);
             if (!h)
                 return null;
             selected = h.index;
             hintCell = h.index;
             hintTimer = performance.now() + 2600;
-            return h.fix ? tx.fillingHintFix : tx.fillingHintPlace.replace('{n}', String(h.value));
+            return h.reason;
         },
         onPointerDown: (x, y, button, _altMode, w, h) => {
             const idx = cellAt(x, y, w, h);

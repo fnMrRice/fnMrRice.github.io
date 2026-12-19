@@ -29,7 +29,13 @@ const knightsEnglish = {
     won: 'Logic Verified!',
     wonSub: 'Every statement is completely consistent ({time}).',
     checkConflict: 'Some statements contradict your current assignments.',
-    hintMsg: '{name} must be a {role}.',
+    hintRule: 'Keep confirmed roles. Reject any assignment where a Knight lies or a Knave tells the truth.',
+    hintRecheck: 'The marked roles conflict with the statements. Recheck from the statements alone.',
+    hintAssume: 'Suppose {name} is a {role}. Possible assignments · {n}.',
+    hintKnightLies: 'Knight lying × {n}',
+    hintKnaveTruth: 'Knave telling the truth × {n}',
+    hintLeft: '{n} left',
+    hintMsg: 'The assumption fails. {name} must be a {role}.',
     statusOk: 'Consistent ✓',
     statusBad: 'Contradiction ✗',
     statusPending: 'Pending…',
@@ -78,7 +84,13 @@ const knightsText = {
         won: '逻辑自洽！',
         wonSub: '你已推导出唯一真相（{time}）。',
         checkConflict: '当前指派下存在自相矛盾的发言。',
-        hintMsg: '逻辑可确定：{name} 必定是「{role}」。',
+        hintRule: '保留已确认的身份，排除骑士说假话或无赖说真话的组合。',
+        hintRecheck: '已有标记与发言冲突，先忽略标记，只核对发言。',
+        hintAssume: '假设{name}是{role}，共有 {n} 种身份组合。',
+        hintKnightLies: '骑士说假话 {n} 种',
+        hintKnaveTruth: '无赖说真话 {n} 种',
+        hintLeft: '余下 {n} 种',
+        hintMsg: '假设不成立，所以{name}只能是{role}。',
         statusOk: '自洽 ✓',
         statusBad: '矛盾 ✗',
         statusPending: '待验证…',
@@ -124,7 +136,13 @@ const knightsText = {
         won: '邏輯自洽！',
         wonSub: '你已推導出唯一真相（{time}）。',
         checkConflict: '目前指派下存在自相矛盾的發言。',
-        hintMsg: '邏輯可確定：{name} 必定是「{role}」。',
+        hintRule: '保留已確認的身分，排除騎士說假話或無賴說真話的組合。',
+        hintRecheck: '已有標記與發言衝突，先忽略標記，只核對發言。',
+        hintAssume: '假設{name}是{role}，共有 {n} 種身分組合。',
+        hintKnightLies: '騎士說假話 {n} 種',
+        hintKnaveTruth: '無賴說真話 {n} 種',
+        hintLeft: '剩下 {n} 種',
+        hintMsg: '假設不成立，所以{name}只能是{role}。',
         statusOk: '自洽 ✓',
         statusBad: '矛盾 ✗',
         statusPending: '待驗證…',
@@ -170,7 +188,13 @@ const knightsText = {
         won: '完全解決！',
         wonSub: '矛盾のない唯一の答えを導きました（{time}）。',
         checkConflict: '現在の割り当てに矛盾する発言があります。',
-        hintMsg: '論理的に {name} は「{role}」と確定します。',
+        hintRule: '確定した役を保ち、騎士が嘘をつく場合と悪党が本当のことを言う場合を除きます。',
+        hintRecheck: '記入した役に矛盾があります。発言だけで確かめ直します。',
+        hintAssume: '{name} が{role}だと仮定すると、組み合わせは {n} 通りです。',
+        hintKnightLies: '騎士が嘘をつく {n} 通り',
+        hintKnaveTruth: '悪党が真実を言う {n} 通り',
+        hintLeft: '残り {n} 通り',
+        hintMsg: '仮定は矛盾します。よって {name} は{role}です。',
         statusOk: '整合 ✓',
         statusBad: '矛盾 ✗',
         statusPending: '未確定…',
@@ -343,10 +367,11 @@ var Knights;
                 }
             }
         }
-        // Deterministic unique fallback
+        // If speaker 0 were a Knave, everyone else would be a Knight, so
+        // "at least one" would still be true. "Exactly one" allowed both cases.
         const sol = 1; // only speaker 0 is Knight
         const statements = [
-            { speaker: 0, kind: 'exact_knights', a: 0, b: 0, k: 1 },
+            { speaker: 0, kind: 'at_least_knights', a: 0, b: 0, k: 1 },
         ];
         for (let i = 1; i < n; i++) {
             statements.push({ speaker: i, kind: 'is_knave', a: 0, b: 0, k: 0 });
@@ -413,19 +438,56 @@ var Knights;
     }
     Knights.validate = validate;
     function getHint(puzzle, guesses) {
-        for (let i = 0; i < puzzle.count; i++) {
-            const truth = ((puzzle.solutionMask >>> i) & 1) === 1 ? 1 : 2;
-            if (guesses[i] !== 0 && guesses[i] !== truth)
-                return { index: i, role: truth };
+        const { count, statements } = puzzle;
+        const solutions = findSolutions(count, statements);
+        if (!solutions.length)
+            return null;
+        const roleOf = (world, i) => (world & (1 << i)) ? 1 : 2;
+        const forced = Array.from({ length: count }, (_, i) => {
+            const role = roleOf(solutions[0], i);
+            return solutions.every(w => roleOf(w, i) === role) ? role : 0;
+        });
+        const correcting = forced.some((role, i) => role && guesses[i] && guesses[i] !== role);
+        const worlds = Array.from({ length: 1 << count }, (_, w) => w).filter(w => correcting || guesses.every((g, i) => !g || !forced[i] || roleOf(w, i) === g));
+        let best = null;
+        for (let index = 0; index < count; index++) {
+            const role = forced[index];
+            if (!role || guesses[index] === role || (correcting && !guesses[index]))
+                continue;
+            const contrary = worlds.filter(w => roleOf(w, index) !== role);
+            const proof = PuzzleCore.traceContradiction(contrary, statements, (s, w) => isSpeakerConsistent(count, s, w));
+            if (best && best.steps.length <= proof.length)
+                continue;
+            const steps = proof.map(({ rule: statement, eliminated, remaining }) => {
+                const knightLies = eliminated.filter(w => roleOf(w, statement.speaker) === 1).length;
+                return { statement, knightLies, knaveTruth: eliminated.length - knightLies, remaining };
+            });
+            best = { index, role, initial: contrary.length, correcting, steps };
         }
-        for (let i = 0; i < puzzle.count; i++) {
-            const truth = ((puzzle.solutionMask >>> i) & 1) === 1 ? 1 : 2;
-            if (guesses[i] === 0)
-                return { index: i, role: truth };
-        }
-        return null;
+        return best;
     }
     Knights.getHint = getHint;
+    function formatHint(hint, tx) {
+        const names = tx.names.split(',');
+        const name = names[hint.index];
+        const lines = [
+            hint.correcting ? tx.hintRecheck : tx.hintRule,
+            tx.hintAssume.replace('{name}', name).replace('{role}', hint.role === 1 ? tx.knave : tx.knight)
+                .replace('{n}', String(hint.initial)),
+        ];
+        for (const { statement, knightLies, knaveTruth, remaining } of hint.steps) {
+            const reasons = [];
+            if (knightLies)
+                reasons.push(tx.hintKnightLies.replace('{n}', String(knightLies)));
+            if (knaveTruth)
+                reasons.push(tx.hintKnaveTruth.replace('{n}', String(knaveTruth)));
+            lines.push(`${names[statement.speaker]} · ${formatStatement(statement, tx)}`);
+            lines.push(`${reasons.join(' + ')} → ${tx.hintLeft.replace('{n}', String(remaining))}`);
+        }
+        lines.push(tx.hintMsg.replace('{name}', name).replace('{role}', hint.role === 1 ? tx.knight : tx.knave));
+        return lines.join('\n');
+    }
+    Knights.formatHint = formatHint;
     function formatStatement(stmt, tx) {
         const names = tx.names.split(',');
         const na = names[stmt.a % names.length];
@@ -460,8 +522,7 @@ const knightsGame = () => {
     let guesses = new Array(puzzle.count).fill(0);
     let history = [];
     let elapsed = 0;
-    let hintIdx = -1;
-    let banner = null;
+    let hint = null;
     let timerHandle = 0;
     let lastTick = 0;
     let mounted = false;
@@ -478,8 +539,7 @@ const knightsGame = () => {
         const view = get('#knightsView');
         if (view.inert)
             pauseRound(view, false);
-        hintIdx = -1;
-        banner = null;
+        hint = null;
     }
     function loadSave() {
         const raw = read(SAVE_KEY);
@@ -494,8 +554,7 @@ const knightsGame = () => {
         guesses = raw.guesses.map(v => (v === 1 || v === 2 ? v : 0));
         history = [];
         elapsed = typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed) ? Math.max(0, raw.elapsed) : 0;
-        hintIdx = -1;
-        banner = null;
+        hint = null;
         return true;
     }
     function persist() {
@@ -591,8 +650,7 @@ const knightsGame = () => {
         if (history.length > 100)
             history.shift();
         guesses[idx] = guesses[idx] === role ? 0 : role;
-        hintIdx = -1;
-        banner = null;
+        hint = null;
         persist();
         renderView();
     }
@@ -615,7 +673,7 @@ const knightsGame = () => {
             const st = v.statuses[i];
             if (st === 'bad')
                 card.classList.add('bad');
-            if (i === hintIdx)
+            if (i === hint?.index)
                 card.classList.add('hinted');
             const top = document.createElement('div');
             top.className = 'kn-top';
@@ -682,8 +740,7 @@ const knightsGame = () => {
             if (!prev)
                 return;
             guesses = prev;
-            hintIdx = -1;
-            banner = null;
+            hint = null;
             persist();
             renderView();
         };
@@ -696,11 +753,9 @@ const knightsGame = () => {
             const h = Knights.getHint(puzzle, guesses);
             if (!h)
                 return;
-            hintIdx = h.index;
-            banner = m.hintMsg
-                .replace('{name}', names[h.index % names.length])
-                .replace('{role}', h.role === 1 ? m.knight : m.knave);
+            hint = h;
             renderView();
+            root.querySelector('.cl-feedback')?.scrollIntoView({ block: 'nearest' });
         };
         tools.appendChild(hintBtn);
         const resetBtn = document.createElement('button');
@@ -710,8 +765,7 @@ const knightsGame = () => {
         resetBtn.onclick = () => {
             history.push(guesses.slice());
             guesses = new Array(puzzle.count).fill(0);
-            hintIdx = -1;
-            banner = null;
+            hint = null;
             persist();
             renderView();
         };
@@ -742,10 +796,11 @@ const knightsGame = () => {
         msgBox.appendChild(h2);
         msgBox.appendChild(pEl);
         msgPanel.appendChild(msgBox);
-        if (banner) {
+        if (hint) {
             const fb = document.createElement('div');
             fb.className = 'cl-feedback';
-            fb.textContent = banner;
+            fb.setAttribute('role', 'status');
+            fb.textContent = Knights.formatHint(hint, m);
             msgPanel.appendChild(fb);
         }
         const prog = document.createElement('progress');

@@ -367,23 +367,49 @@ var Undead;
         };
     }
     Undead.validate = validate;
+    function sumRule(cells, weights, target, label) {
+        return {
+            cells, label,
+            supports(masks) {
+                const terms = cells.map((i, k) => NumberHints.digits(masks[i]).map(d => weights[k][d - 1]));
+                const mins = terms.map(row => Math.min(...row));
+                const maxes = terms.map(row => Math.max(...row));
+                const min = mins.reduce((a, b) => a + b, 0);
+                const max = maxes.reduce((a, b) => a + b, 0);
+                const allowed = weights.map((row, k) => row.reduce((mask, contribution, j) => min - mins[k] + contribution <= target && target <= max - maxes[k] + contribution
+                    ? mask | NumberHints.bit(j + 1) : mask, 0));
+                return {
+                    allowed,
+                    detail(k) {
+                        const lo = Math.max(0, target - (max - maxes[k]));
+                        const hi = Math.min(target - (min - mins[k]), Math.max(...weights[k]));
+                        return `G/V/Z = ${weights[k].join('/')} · ` + hintText('需', '需', 'need ', '必要 ') +
+                            (lo === hi ? String(lo) : `${lo}–${hi}`);
+                    },
+                };
+            },
+        };
+    }
     function getHint(puzzle, values) {
-        const n = puzzle.width * puzzle.height;
-        for (let i = 0; i < n; i++) {
-            if (puzzle.mirrors[i] !== 0)
-                continue;
-            if (values[i] !== 0 && values[i] !== puzzle.solution[i]) {
-                return { index: i, value: puzzle.solution[i] };
-            }
-        }
-        for (let i = 0; i < n; i++) {
-            if (puzzle.mirrors[i] !== 0)
-                continue;
-            if (values[i] === 0) {
-                return { index: i, value: puzzle.solution[i] };
-            }
-        }
-        return null;
+        const { width: w, height: h, mirrors, top, right, bottom, left, totals } = puzzle;
+        const symbol = (d) => ['', 'G', 'V', 'Z'][d];
+        const targets = [...top, ...right, ...bottom, ...left];
+        const labels = [top, right, bottom, left].flatMap((edge, side) => edge.map((_, k) => (side % 2 ? 'R' : 'C') + (k + 1) + '↓←↑→'[side]));
+        const rules = buildAllRays(w, h, mirrors).map((ray, k) => {
+            // A reflected path can revisit a cell. Count all visits with the same
+            // monster, never as independent choices.
+            const cells = [...new Set(ray.map(ob => ob.cell))];
+            const weights = cells.map(i => [1, 2, 3].map(d => ray.filter(ob => ob.cell === i && isVisible(d, ob.reflected)).length));
+            return sumRule(cells, weights, targets[k], `${labels[k]} = ${targets[k]}`);
+        });
+        const slots = mirrors.flatMap((mirror, i) => mirror ? [] : [i]);
+        totals.forEach((target, k) => {
+            const weights = slots.map(() => [0, 1, 2].map(j => j === k ? 1 : 0));
+            rules.push(sumRule(slots, weights, target, `Σ ${symbol(k + 1)} = ${target}`));
+        });
+        const principle = hintText('直视可见 V、Z，反射后可见 G、Z。扣除沿途其他格的可见数。', '直視可見 V、Z，反射後可見 G、Z。扣除沿途其他格的可見數。', 'Direct views count V and Z. Reflections count G and Z. Subtract the contributions of other cells.', '直視では V と Z、反射後は G と Z を数え、ほかのマスの分を引きます。');
+        const move = NumberHints.explain(w, 3, values, rules, principle, [], symbol);
+        return move && { index: move.index, value: move.value, reason: move.reason, kind: move.kind };
     }
     Undead.getHint = getHint;
 })(Undead || (Undead = {}));
@@ -495,14 +521,14 @@ const undeadGame = () => {
             persist();
             return true;
         },
-        hint: tx => {
+        hint: () => {
             const h = Undead.getHint(puzzle, values);
             if (!h)
                 return null;
             selected = h.index;
             hintCell = h.index;
             hintTimer = performance.now() + 2600;
-            return `${tx.undeadHintPlace} (${MONSTER_LABELS[h.value]})`;
+            return h.reason;
         },
         onPointerDown: (x, y, button, altMode, w, h) => {
             const idx = cellAt(x, y, w, h);

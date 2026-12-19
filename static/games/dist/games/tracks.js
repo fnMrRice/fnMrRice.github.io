@@ -48,7 +48,7 @@ var Tracks;
         return -1;
     }
     Tracks.edgeBetween = edgeBetween;
-    function countSolutions(w, h, start, end, rowClues, colClues, lockedEdges, limit = 2, nodeLimit = 22000) {
+    function countSolutions(w, h, start, end, rowClues, colClues, lockedEdges, limit = 2, nodeLimit = 22000, forbiddenEdge = -1) {
         const n = w * h;
         const edgeCount = totalEdgeCount(w, h);
         const totalTargetCells = rowClues.reduce((a, b) => a + b, 0);
@@ -106,6 +106,8 @@ var Tracks;
                 if (rowUsed[nr] + 1 > rowClues[nr] || colUsed[nc] + 1 > colClues[nc])
                     continue;
                 const e = edgeBetween(w, h, cur, ni);
+                if (e === forbiddenEdge)
+                    continue;
                 visited[ni] = 1;
                 usedEdge[e] = 1;
                 rowUsed[nr] = rowUsed[nr] + 1;
@@ -366,16 +368,8 @@ var Tracks;
         hint() {
             if (this.won)
                 return null;
-            const sol = this.puzzle.solution;
-            for (let e = 0; e < this.edges.length; e++) {
-                if (this.edges[e] === 1 && !sol[e])
-                    return { edge: e, action: 'remove' };
-            }
-            for (let e = 0; e < this.edges.length; e++) {
-                if (sol[e] && this.edges[e] !== 1)
-                    return { edge: e, action: 'add' };
-            }
-            return null;
+            const h = PathHints.tracks(this, true);
+            return h && { ...h, edge: h.index, action: h.on ? 'add' : 'remove' };
         }
         toJSON() {
             return {
@@ -518,12 +512,17 @@ function tracksGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = PathHints.tracks(game);
             if (!h)
                 return null;
-            hintEdge = h.edge;
-            hintAt = performance.now();
-            return h.action === 'remove' ? tx.tracksHintRemove : tx.tracksHintAdd;
+            const intro = hintText('用每行、每列的格数减去提示数，算出要留几个空格。空格不接轨道，起终点各接一段，其他经过的格子各接两段。', '用每行、每列的格數減去提示數，算出要留幾個空格。空格不接軌道，起終點各接一段，其他經過的格子各接兩段。', 'Subtract each row or column clue from its length to count empty cells. An empty cell has no track, an endpoint has one connection, and every other track cell has two.', '行や列のマス数からヒントの数を引くと空きマス数が分かります。空きマスの線路は 0 本、始点と終点は各 1 本、他の通過マスは各 2 本です。');
+            const next = h.on ? 1 : game.edges[h.index] === 1 ? 0 : 2;
+            const action = next === 1 ? tx.tracksHintAdd : next === 0 ? tx.tracksHintRemove : tx.loopyHintCross;
+            return puzzleShell.countHint(h, intro, action, visible => {
+                hintEdge = visible ? h.index : -1;
+                if (visible)
+                    hintAt = performance.now();
+            }, () => game.setEdge(h.index, next));
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, ox, oy, gx, gy, gw, gh } = layout(width, height);

@@ -38,6 +38,7 @@ var Galaxies;
         }
         return cells;
     }
+    Galaxies.dotSeedCells = dotSeedCells;
     function edgesFromOwners(w, h, owner) {
         const edges = new Array(totalWallCount(w, h)).fill(false);
         for (let r = 0; r < h; r++) {
@@ -55,6 +56,17 @@ var Galaxies;
         return edges;
     }
     function countSolutions(w, h, dots, limit = 2, nodeLimit = 22000) {
+        let first = null;
+        const result = enumerate(w, h, dots, limit, nodeLimit, owners => {
+            if (!first)
+                first = Array.from(owners);
+        });
+        return { ...result, solution: first };
+    }
+    Galaxies.countSolutions = countSolutions;
+    // The same search verifies generated puzzles and checks hypothetical walls.
+    // A visitor may inspect the live assignment only until the next backtrack.
+    function enumerate(w, h, dots, limit, nodeLimit, visit) {
         const n = w * h;
         const owner = new Int32Array(n).fill(-1);
         const trail = [];
@@ -90,7 +102,7 @@ var Galaxies;
         for (const dot of dots) {
             for (const idx of dotSeedCells(w, h, dot.dx, dot.dy)) {
                 if (!assign(idx, dot.id))
-                    return { count: 0, solution: null, truncated: false };
+                    return { count: 0, truncated: false };
             }
         }
         // Precompute valid candidate dots for each cell
@@ -144,7 +156,6 @@ var Galaxies;
             return true;
         }
         let solutions = 0;
-        let firstSol = null;
         let nodes = 0;
         function propagate() {
             let prevLen = -1;
@@ -219,8 +230,7 @@ var Galaxies;
             if (pick < 0) {
                 if (allGalaxiesConnected()) {
                     solutions++;
-                    if (!firstSol)
-                        firstSol = Array.from(owner);
+                    visit(owner);
                 }
                 undo(mark);
                 return;
@@ -236,9 +246,8 @@ var Galaxies;
             undo(mark);
         }
         search();
-        return { count: solutions, solution: firstSol, truncated: nodes >= nodeLimit && solutions < limit };
+        return { count: solutions, truncated: nodes >= nodeLimit && solutions < limit };
     }
-    Galaxies.countSolutions = countSolutions;
     function tryBuildCandidate(w, h, rng) {
         const n = w * h;
         const owner = new Array(n).fill(-1);
@@ -441,6 +450,17 @@ var Galaxies;
                     }
                 }
                 if (sym) {
+                    // A dangling wall can leave the two adjacent cells connected by a
+                    // detour. Such a line is not a boundary between two galaxies.
+                    const internalWall = q.some(j => {
+                        const r = Math.floor(j / w), c = j % w;
+                        return (c + 1 < w && cellSet.has(j + 1) && edges[vWallId(w, r, c)]) ||
+                            (r + 1 < h && cellSet.has(j + w) && edges[hWallId(w, h, r, c)]);
+                    });
+                    if (internalWall) {
+                        errorCount++;
+                        continue;
+                    }
                     validGalaxies++;
                     for (const ci of q)
                         cellValid[ci] = true;
@@ -472,6 +492,181 @@ var Galaxies;
         return { cellValid, validGalaxies, totalGalaxies: dots.length, errorCount, solved };
     }
     Galaxies.evaluate = evaluate;
+    /** Only dots and player walls are inputs. A missing wall is undecided, not
+     * a requirement that its neighbors already belong to the same galaxy. */
+    function explain(game) {
+        if (game.won || game.status.solved)
+            return null;
+        const { width: w, height: h, dots } = game.puzzle;
+        const n = w * h;
+        const at = (i) => `R${Math.floor(i / w) + 1}C${i % w + 1}`;
+        const center = (id) => `R${(dots[id].dy + 1) / 2}C${(dots[id].dx + 1) / 2}`;
+        const pair = [];
+        const adj = Array.from({ length: n }, () => []);
+        function connect(e, i, j) {
+            pair[e] = [i, j];
+            adj[i].push(j);
+            adj[j].push(i);
+        }
+        for (let i = 0; i < n; i++) {
+            const r = Math.floor(i / w), c = i % w;
+            if (c + 1 < w)
+                connect(vWallId(w, r, c), i, i + 1);
+            if (r + 1 < h)
+                connect(hWallId(w, h, r, c), i, i + w);
+        }
+        const seeds = dots.map(d => dotSeedCells(w, h, d.dx, d.dy));
+        const fixed = new Int32Array(n).fill(-1);
+        for (const d of dots)
+            for (const i of seeds[d.id])
+                fixed[i] = d.id;
+        const mirrors = dots.map(d => Array.from({ length: n }, (_, i) => {
+            const r = d.dy - Math.floor(i / w) - 1;
+            const c = d.dx - i % w - 1;
+            return r < 0 || r >= h || c < 0 || c >= w ? -1 : r * w + c;
+        }));
+        const options = Array.from({ length: n }, (_, i) => new Set(dots.filter(({ id }) => {
+            const j = mirrors[id][i];
+            return j >= 0 && (fixed[i] === -1 || fixed[i] === id) && (fixed[j] === -1 || fixed[j] === id);
+        }).map(d => d.id)));
+        const facts = options.map(() => new Set());
+        const premise = hintText('中心覆盖的格必须归该中心。绕中心旋转 180° 后不能出界或占用别的中心。', '中心覆蓋的格必須歸該中心。繞中心旋轉 180° 後不能出界或佔用別的中心。', 'Each center owns the cells it touches. A half-turn must stay inside and avoid other centers.', '中心に接するマスはその中心に属し、180°回転後に盤外や別の中心に重なることはできません。');
+        const show = (i) => `${at(i)} → {${[...options[i]].map(center).join(', ')}}`;
+        const relation = (on) => on ? hintText('没有共同中心，必须分开。', '沒有共同中心，必須分開。', 'No common center, so separate them.', '共通の中心がないので区切ります。')
+            : hintText('只能属于同一中心，移除隔墙。', '只能屬於同一中心，移除隔牆。', 'Both must use the same center. Remove the wall.', '同じ中心に属するため、壁を消します。');
+        // A rule proved without assuming any player wall is safe even if another
+        // edge was marked incorrectly. Prefer a correction and then a short proof.
+        let add = null;
+        function localStep() {
+            for (const [index, [a, b]] of pair.entries()) {
+                const left = options[a], right = options[b];
+                const on = ![...left].some(id => right.has(id));
+                if (on === game.edges[index] || (!on && (left.size !== 1 || right.size !== 1)))
+                    continue;
+                const proof = new Set([premise, ...facts[a], ...facts[b], show(a), show(b), relation(on)]);
+                const step = { index, on, kind: 'rule', reason: [...proof].join('\n') };
+                if (!on)
+                    return step;
+                if (!add || step.reason.length < add.reason.length)
+                    add = step;
+            }
+            return null;
+        }
+        let changed;
+        do {
+            if (options.some(s => !s.size))
+                return null;
+            const correction = localStep();
+            if (correction)
+                return correction;
+            changed = false;
+            for (const { id } of dots) {
+                // A forced assignment fixes its partner. Conversely, a cell cannot
+                // use a center if its partner has already lost that possibility.
+                for (const [i, domain] of options.entries()) {
+                    if (!domain.has(id))
+                        continue;
+                    const j = mirrors[id][i];
+                    const other = options[j];
+                    if (!other.has(id)) {
+                        domain.delete(id);
+                        facts[j].forEach(reason => facts[i].add(reason));
+                        facts[i].add(`${show(j)} → ${at(i)} ↻ ${at(j)} · ` +
+                            hintText('排除中心 ', '排除中心 ', 'exclude center ', '中心を除外 ') + center(id));
+                        changed = true;
+                    }
+                    else if (domain.size === 1 && other.size > 1) {
+                        other.clear();
+                        other.add(id);
+                        facts[i].forEach(reason => facts[j].add(reason));
+                        facts[j].add(`${show(i)} → ${at(i)} ↻ ${at(j)} · ` +
+                            hintText('同属中心 ', '同屬中心 ', 'same center ', '同じ中心 ') + center(id));
+                        changed = true;
+                    }
+                }
+                // Flood only cells that can still use this center. No future move can
+                // connect a cell outside that set, since candidates only disappear.
+                const reached = new Set([seeds[id][0]]);
+                for (const i of reached)
+                    for (const j of adj[i])
+                        if (options[j].has(id))
+                            reached.add(j);
+                for (const [i, domain] of options.entries()) {
+                    if (reached.has(i) || !domain.delete(id))
+                        continue;
+                    const cells = [...reached].map(at).join(', ');
+                    facts[i].add(center(id) + hintText(' 沿候选格只能到达', ' 沿候選格只能到達', ' can reach only', ' から候補をたどれる範囲') + ` {${cells}} → × ${at(i)}`);
+                    changed = true;
+                }
+            }
+        } while (changed);
+        // A drawn wall with a common candidate might be inconsistent with the
+        // other marks. Resolve that possibility before proposing another wall.
+        const uncertain = pair.some(([a, b], e) => game.edges[e] && [...options[a]].some(d => options[b].has(d)));
+        if (add && !uncertain)
+            return add;
+        // Summarize legal partitions without storing the search tree. The closest
+        // ones respect all player marks whenever a consistent continuation exists.
+        const limit = 256;
+        let fewest = Infinity;
+        let seen = 0;
+        const separated = pair.map(() => 0);
+        const allSeparated = pair.map(() => 0);
+        let sample = [];
+        const scan = enumerate(w, h, dots, limit, 18000, owners => {
+            const cuts = pair.map(([a, b]) => owners[a] !== owners[b]);
+            cuts.forEach((cut, e) => { if (cut)
+                allSeparated[e]++; });
+            const missing = cuts.filter((cut, e) => !cut && game.edges[e]).length;
+            if (missing > fewest)
+                return;
+            if (missing < fewest) {
+                fewest = missing;
+                seen = 0;
+                separated.fill(0);
+                sample = Array.from(owners);
+            }
+            seen++;
+            cuts.forEach((cut, e) => { if (cut)
+                separated[e]++; });
+        });
+        if (!seen)
+            return add;
+        if (fewest === 0 && add)
+            return add;
+        const complete = !scan.truncated && scan.count < limit;
+        const on = fewest === 0;
+        const matches = (e) => game.edges[e] !== on;
+        // If the marks conflict, only call an individual removal necessary when
+        // every partition rejects it, not merely the closest partition.
+        const forced = complete ? separated.findIndex((count, e) => matches(e) && (on ? count === seen : allSeparated[e] === 0)) : -1;
+        const index = forced >= 0 ? forced : pair.findIndex(([a, b], e) => matches(e) && (sample[a] !== sample[b]) === on);
+        if (index < 0)
+            return null;
+        const [a, b] = pair[index];
+        const method = hintText('逐格试分中心，同时分配旋转对应格，淘汰不连通的星系。', '逐格試分中心，同時分配旋轉對應格，淘汰不連通的星系。', 'Try each center with its rotated partner. Discard disconnected galaxies.', '各マスと回転先を同じ中心に割り当て、つながらない領域を除きます。');
+        const witness = (i) => {
+            const id = sample[i];
+            return `${center(id)} → {${sample.flatMap((d, j) => d === id ? [at(j)] : []).join(', ')}}`;
+        };
+        const examples = [witness(a)];
+        if (on)
+            examples.push(witness(b));
+        const action = on ? hintText('分开', '分開', 'Separate', '区切る') : hintText('合并', '合併', 'Join', 'つなぐ');
+        const edge = `${action} ${at(a)} ${on ? '|' : '↔'} ${at(b)}`;
+        let finding;
+        if (forced >= 0) {
+            finding = on
+                ? hintText(`保留已画的墙，${seen} 个可行划分中，两格同区的有 0 个。`, `保留已畫的牆，${seen} 個可行劃分中，兩格同區的有 0 個。`, `With the drawn walls, 0 of ${seen} partitions put these cells together.`, `現在の壁を保つ ${seen} 通りのうち、両マスが同じ領域になるのは 0 通りです。`)
+                : hintText(`全部 ${scan.count} 个可行划分中，两格分区的有 0 个。`, `全部 ${scan.count} 個可行劃分中，兩格分區的有 0 個。`, `Across all ${scan.count} partitions, none separates these cells.`, `全 ${scan.count} 通りのうち、両マスが別領域になるのは 0 通りです。`);
+        }
+        else {
+            finding = hintText('这是可行划分的一个示例，未证明该步唯一。', '這是可行劃分的一個範例，未證明該步唯一。', 'One valid partition. This move is not proven necessary.', '有効な領域分けの一例です。この手が必須とは限りません。');
+        }
+        return { index, on, kind: forced >= 0 ? 'contradiction' : 'choice',
+            reason: [method, finding, ...examples, edge].join('\n') };
+    }
+    Galaxies.explain = explain;
     class Game {
         puzzle;
         edges;
@@ -520,18 +715,8 @@ var Galaxies;
             this.won = false;
         }
         hint() {
-            if (this.won)
-                return null;
-            const sol = this.puzzle.solutionEdges;
-            for (let e = 0; e < this.edges.length; e++) {
-                if (this.edges[e] && !sol[e])
-                    return { edge: e, action: 'remove' };
-            }
-            for (let e = 0; e < this.edges.length; e++) {
-                if (sol[e] && !this.edges[e])
-                    return { edge: e, action: 'add' };
-            }
-            return null;
+            const step = explain(this);
+            return step && { ...step, edge: step.index, action: step.on ? 'add' : 'remove' };
         }
         toJSON() {
             return {
@@ -674,9 +859,10 @@ function galaxiesGame() {
             const h = game.hint();
             if (!h)
                 return null;
-            hintEdge = h.edge;
+            hintEdge = h.index;
             hintAt = performance.now();
-            return h.action === 'remove' ? tx.galaxiesHintRemove : tx.galaxiesHintAdd;
+            const action = h.on ? tx.galaxiesHintAdd : tx.galaxiesHintRemove;
+            return h.reason + '\n' + action;
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, bh, ox, oy } = layout(width, height);

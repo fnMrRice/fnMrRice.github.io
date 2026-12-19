@@ -73,7 +73,7 @@ var Dominosa;
         }
         return pairs;
     }
-    function countSolutions(maxNum, w, h, grid, limit = 2, nodeLimit = 22000) {
+    function countSolutions(maxNum, w, h, grid, limit = 2, nodeLimit = 22000, assumption) {
         const n = w * h;
         const numTypes = ((maxNum + 1) * (maxNum + 2)) / 2;
         const typeIndex = new Map();
@@ -117,6 +117,13 @@ var Dominosa;
                     continue;
                 const opts = [];
                 for (const p of typeEdges[t]) {
+                    if (assumption) {
+                        const { a, b } = assumption.pair;
+                        const same = edgeKey(p.a, p.b) === edgeKey(a, b);
+                        const touches = p.a === a || p.a === b || p.b === a || p.b === b;
+                        if (assumption.on ? touches && !same : same)
+                            continue;
+                    }
                     if (!usedCell[p.a] && !usedCell[p.b])
                         opts.push(p);
                 }
@@ -327,17 +334,8 @@ var Dominosa;
         hint() {
             if (this.won)
                 return null;
-            const solSet = new Set(this.puzzle.solution.map(p => edgeKey(p.a, p.b)));
-            for (let i = 0; i < this.partner.length; i++) {
-                const p = this.partner[i];
-                if (p > i && !solSet.has(edgeKey(i, p)))
-                    return { a: i, b: p, action: 'split' };
-            }
-            for (const pr of this.puzzle.solution) {
-                if (this.partner[pr.a] !== pr.b)
-                    return { a: pr.a, b: pr.b, action: 'pair' };
-            }
-            return null;
+            const h = GridHints.dominosa(this);
+            return h && { ...h, action: h.on ? 'pair' : 'split' };
         }
         toJSON() {
             return {
@@ -480,12 +478,16 @@ function dominosaGame() {
             return game.undo();
         },
         hint: tx => {
-            const h = game.hint();
+            const h = GridHints.dominosa(game);
             if (!h)
                 return null;
-            hintEdge = { a: h.a, b: h.b };
-            hintAt = performance.now();
-            return h.action === 'split' ? tx.dominosaHintSplit : tx.dominosaHintPair;
+            const intro = hintText('列出上下或左右相邻的点数组合，交换顺序仍算同一种骨牌。每种骨牌只用一次，每格也只能参与一次配对。', '列出上下或左右相鄰的點數組合，交換順序仍算同一種骨牌。每種骨牌只用一次，每格也只能參與一次配對。', 'List the pairs of numbers on horizontal or vertical neighbors. Reversing a pair gives the same domino. Use each domino and cover each cell exactly once.', '上下左右に隣り合う数字の組を探します。順序が逆でも同じドミノです。各種類を一度ずつ使い、各マスを一度だけ覆います。');
+            const action = h.on ? tx.dominosaHintPair : tx.dominosaHintSplit;
+            return puzzleShell.countHint(h, intro, action, visible => {
+                hintEdge = visible ? { a: h.a, b: h.b } : null;
+                if (visible)
+                    hintAt = performance.now();
+            }, () => (game.partner[h.a] === h.b) !== h.on && game.togglePair(h.a, h.b));
         },
         draw: (ctx, width, height, colors, now) => {
             const { cell, bw, bh, ox, oy } = layout(width, height);
